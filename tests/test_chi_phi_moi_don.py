@@ -224,3 +224,16 @@ def test_dispatcher_adds_on_ticket_page_and_technician_delivery_screen(client, d
     assert r.status_code == 303
     assert db.scalar(select(ServiceExpense).where(ServiceExpense.order_id == o.id)).technician_id == p['technician'].id
     assert 'Gửi xe' in client.get(f'/giao-don/{o.id}?return_to=tho').text
+
+
+def test_my_work_page_renders_expense_groups(client, db, people):
+    """30/11/2026: Việc của tôi lỗi 500 khi có chi phí phát sinh chờ duyệt/chờ trả (thiếu nhãn trạng thái 'expense')."""
+    p = people; stock(db, p, 10); o = order(db, p, 2)
+    on_order(db, p, o, amount='110.000'); approve(db, p['director'], on_order(db, p, o, amount='220.000'))
+    service_login(client, p['director'])
+    assert client.get('/viec-cua-toi').status_code == 200
+    service_login(client, p['finance'])
+    for url in ('/viec-cua-toi', '/viec-cua-toi?xem=money', '/viec-cua-toi?nhom=expenses_pending', '/viec-cua-toi?nhom=expenses_unpaid'):
+        assert client.get(url).status_code == 200, url
+    assert 'Chờ duyệt' in client.get('/viec-cua-toi?nhom=expenses_pending').text
+    assert 'Đã duyệt · chờ trả tiền' in client.get('/viec-cua-toi?nhom=expenses_unpaid').text

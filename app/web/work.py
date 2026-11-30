@@ -12,9 +12,10 @@ from .orders import STATUSES as ORDER_STATUSES
 from .quotes import STATUSES as QUOTE_STATUSES
 from .purchases import STATUSES as PURCHASE_STATUSES
 from .receipts import STATUSES as RECEIPT_STATUSES
+from ..service_expenses import STATUSES as EXPENSE_STATUSES
 
 LABELS = dict(zalo_inbox={'XONG':'Cần trả lời','LOI':'AI chưa đọc được'},zalo_draft={'CHO':'Chờ duyệt'},customer_message={'CHO':'Chờ gửi','DA_GUI':'Khách trả lời'},device_report={'MO':'Chờ sửa'},production={'MOI':'Mới','DANG_LAM':'Đang làm','HOAN_THANH':'Chờ nhập kho','DA_NHAP':'Đã nhập kho','DA_HUY':'Đã hủy'},supplier_debt={'CON_NO':'Còn nợ'},pending_supplier_return={'CHO_DUYET':'Chờ duyệt'},pending_disposition={'CHO_DUYET':'Chờ duyệt'},stock_doc={'NHAP':'Chờ duyệt'},technician_return={'CHO_NHAN':'Chờ nhận','DA_NHAN':'Đã nhận','DA_HUY':'Đã hủy'},refund={'CHO_DUYET':'Chờ duyệt','DA_CHI':'Đã chi','TU_CHOI':'Từ chối'}, delivery=ORDER_STATUSES, service=SERVICE_STATUSES, order=ORDER_STATUSES, quote=QUOTE_STATUSES,
-              purchase=PURCHASE_STATUSES, receipt=RECEIPT_STATUSES, stock={'SAP_HET':'Sắp hết'}, part={'CHO_CAP':'Chờ cấp'}, custody={'THO_GIU':'Thợ giữ','CHO_NHAN':'Chờ nhận'})
+              purchase=PURCHASE_STATUSES, receipt=RECEIPT_STATUSES, stock={'SAP_HET':'Sắp hết'}, part={'CHO_CAP':'Chờ cấp'}, custody={'THO_GIU':'Thợ giữ','CHO_NHAN':'Chờ nhận'}, expense=EXPENSE_STATUSES)
 # Khuôn 1: nhãn nút hành động trên thẻ việc, theo nhóm. Chỉ là chữ; link vẫn do my_work quyết định.
 VERBS = dict(production_work='Làm hàng',production_receive='Nhận vào kho',service_workshop='Xử lý tại xưởng',supplier_debts_due='Trả tiền', parts_pending='Cấp linh kiện', delivery_handover='Bàn giao cho thợ', delivery_unclaimed='Giao thợ', orders_waiting='Giao hàng', orders_pickup_late='Giao hàng',
     technician_returns='Nhận trả', purchases_waiting='Nhận hàng', machines_warehouse='Nhận máy', machines_pending='Nhận máy', machines_held='Xem máy',
