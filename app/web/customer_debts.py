@@ -251,11 +251,15 @@ def pay_page(request, session, user, code, form=None, error=None, error_code='',
     for d in docs:
         d['href'] = (f"/don-ban/{d['id']}#thu-tien" if d['kind'] == 'DB' else opening_url(code, '#thu-tien') if d['kind'] == 'DK'
                      else nav.ticket_url(user, d['id'], '#thu-tien'))
-    shown = form or dict(amount='', method='TIEN_MAT', received_at=_today().isoformat(), note='')
+    shown = form or dict(amount='', method='TIEN_MAT', received_at=_today().isoformat(), note='', confirm_now='', bank_ref='')
     done = request.query_params.get('da_bao', '')
+    is_director = has_role(user, 'director')
+    can_now = sales_receipts.can_confirm_customer_now(session, user)
     return render(request, 'cong_no_khach_bao_thu.jinja', c=c, docs=docs, total=total, shown=shown, methods=METHODS,
                   url=pay_url(code), error=error, error_code=error_code, status=status,
-                  done=dict(n=done, amount=request.query_params.get('tong', '')) if done.isdigit() and not error else None)
+                  can_confirm_now=can_now, confirm_limit=0 if is_director or not can_now else sales_receipts.self_confirm_limit(session),
+                  done=dict(n=done, amount=request.query_params.get('tong', ''), confirmed=request.query_params.get('xn') == '1')
+                  if done.isdigit() and not error else None)
 
 
 @router.get('/cong-no-khach-hang/bao-thu/{code}')
@@ -269,14 +273,16 @@ def pay_submit(request: Request, code: str, form=Depends(checked_form), session:
     from ..schemas import CustomerReceiptReport
     user = request.state.user
     finance_reports.check_reader(user)
-    raw = {k: str(form.get(k, '')) for k in ('amount', 'method', 'received_at', 'note', 'expected_total')}
+    raw = {k: str(form.get(k, '')) for k in ('amount', 'method', 'received_at', 'note', 'expected_total', 'confirm_now', 'bank_ref')}
     try:
         amount = _parse_amount(raw['amount'])
         expected = int(raw['expected_total']) if raw['expected_total'].isdigit() else None
+        now = raw['confirm_now'] == '1' and raw['method'] == 'CHUYEN_KHOAN'
         body = CustomerReceiptReport(method=raw['method'], amount=amount, received_at=raw['received_at'] or None,
-                                     note=raw['note'], expected_total=expected)
+                                     note=raw['note'], expected_total=expected, confirm_now=now,
+                                     bank_ref=sales_receipts.clean_bank_ref(raw['bank_ref']) if now else '')
         receipts = sales_receipts.report_for_customer(session, user, code, body)
     except (BusinessError, ValidationError) as exc:
         message, error_code, status = _error(exc)
         return pay_page(request, session, user, code, form=raw, error=message, error_code=error_code, status=status)
-    return RedirectResponse(pay_url(code, f'?da_bao={len(receipts)}&tong={amount}'), status_code=303)
+    return RedirectResponse(pay_url(code, f'?da_bao={len(receipts)}&tong={amount}' + ('&xn=1' if body.confirm_now else '')), status_code=303)

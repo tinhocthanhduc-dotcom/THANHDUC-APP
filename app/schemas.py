@@ -1050,6 +1050,8 @@ class CustomerReceiptReport(BaseModel):
     received_at: date | None = None
     note: str = Field(default='', max_length=4000)
     expected_total: int | None = None
+    confirm_now: bool = False  # 30/11/2026: GĐ/KT đã thấy tiền trên sao kê, xác nhận luôn (chỉ chuyển khoản)
+    bank_ref: str = Field(default='', max_length=200)
 
 
 class SalesReceiptDecision(QuoteVersion):

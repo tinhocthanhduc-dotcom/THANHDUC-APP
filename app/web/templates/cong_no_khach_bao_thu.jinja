@@ -5,7 +5,8 @@
    Mỗi chứng từ sinh một báo thu chờ xác nhận như báo thu trên từng đơn. Dư so với tổng nợ thì chặn, không ghi ứng trước. #}
 {% call ui.page_head(c.name, sub=c.code ~ ' · khách còn chưa trả ' ~ (total|money) ~ ' đ', back='/cong-no-khach-hang', kicker='Báo thu theo khách') %}<a class="btn btn-ghost" href="/bao-cao/tai-chinh?khach={{ c.code|urlencode }}#chung-tu">Sổ nợ</a>{% endcall %}
 {% if error %}<p class="alert bad form-alert" data-error-code="{{ error_code }}" role="alert">{{ error }}</p>{% if error_code=='MAPPING_REQUIRED' %}<a href="/ghep-tai-chinh">Giám đốc ghép quỹ và danh mục</a>{% endif %}{% endif %}
-{% if done %}{{ ui.toast('Đã báo thu') }}<p class="alert ok" data-pay-done>Đã báo thu <b>{{ done.amount|int|money }} đ</b> vào {{ done.n }} chứng từ. Chờ kế toán xác nhận ở <a href="/bao-thu">Báo thu</a>.</p>{% endif %}
+{% if done and done.confirmed %}{{ ui.toast('Đã báo thu và xác nhận') }}<p class="alert ok" data-pay-done data-pay-confirmed>Đã báo thu và xác nhận <b>{{ done.amount|int|money }} đ</b> vào {{ done.n }} chứng từ. Phiếu thu đã vào quỹ Thu chuyển khoản, công nợ đã trừ.</p>
+{% elif done %}{{ ui.toast('Đã báo thu') }}<p class="alert ok" data-pay-done>Đã báo thu <b>{{ done.amount|int|money }} đ</b> vào {{ done.n }} chứng từ. Chờ kế toán xác nhận ở <a href="/bao-thu">Báo thu</a>.</p>{% endif %}
 <div class="doc-grid"><div class="doc-main">
 <section class="card doc-card"><div class="doc-card-head"><h2 class="doc-h">Trừ vào chứng từ nào</h2></div>
 {% if docs %}<div class="table-scroll cbt-scroll"><table class="list-table cbt-table" data-alloc>
@@ -21,11 +22,15 @@
 <label><b>Số tiền khách đưa (đồng)</b><input name="amount" value="{{ shown.amount }}" inputmode="numeric" data-money required autocomplete="off" data-pay-amount></label>
 <div class="cbt-quick"><button type="button" class="btn btn-ghost cnk-sm" data-fill="{{ total|money }}">Đủ {{ total|money }}</button></div>
 <div class="cbt-field"><b>Cách thu</b><div class="seg stock-seg">{% for value, label in methods.items() %}<label><input type="radio" name="method" value="{{ value }}"{% if shown.method == value %} checked{% endif %} required><span>{{ label }}</span></label>{% endfor %}</div></div>
-<label><b>Ngày thu</b><input type="date" name="received_at" value="{{ shown.received_at }}" required></label>
+<label><b data-date-label>Ngày thu</b><input type="date" name="received_at" value="{{ shown.received_at }}" required></label>
+{% if can_confirm_now %}<div class="cbt-now" data-confirm-box hidden>
+<label class="cbt-now-tick"><input type="checkbox" name="confirm_now" value="1"{% if shown.confirm_now=='1' %} checked{% endif %} data-confirm-now><span><b>Đã thấy tiền trên sao kê, xác nhận luôn</b><small>Ra phiếu thu vào quỹ Thu chuyển khoản và trừ công nợ ngay, không phải vào Báo thu bấm lại.{% if confirm_limit %} Kế toán chỉ dùng khi tổng lần này không quá {{ confirm_limit|money }} đ.{% endif %}</small></span></label>
+<label data-bank-ref-wrap><b>Mã giao dịch / nội dung CK</b><input name="bank_ref" maxlength="200" value="{{ shown.bank_ref }}" placeholder="Không bắt buộc, để sau tra sao kê" autocomplete="off"></label>
+</div>{% endif %}
 <label><b>Ghi chú</b><textarea name="note" maxlength="4000" placeholder="Không bắt buộc">{{ shown.note }}</textarea></label>
 <p class="alert bad cbt-over" data-over hidden></p>
 <button class="primary" data-pay-submit>Báo thu</button>
-<p class="hint">Mỗi chứng từ sinh một báo thu riêng, chờ kế toán xác nhận như cũ.</p>
+<p class="hint" data-pay-hint>Mỗi chứng từ sinh một báo thu riêng, chờ kế toán xác nhận như cũ.</p>
 </form>{% endif %}
 </aside></div>
 </div>
@@ -34,6 +39,7 @@
   var form = document.querySelector('[data-customer-pay-form]'); if (!form) return;
   var input = form.querySelector('[data-pay-amount]'), btn = form.querySelector('[data-pay-submit]'), over = form.querySelector('[data-over]');
   var total = parseInt(form.dataset.total, 10) || 0, rows = document.querySelectorAll('[data-alloc] tbody tr'), after = document.querySelector('[data-after]');
+  var box = form.querySelector('[data-confirm-box]'), now = form.querySelector('[data-confirm-now]'), dateLabel = form.querySelector('[data-date-label]'), hint = form.querySelector('[data-pay-hint]');
   var fmt = function (n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
   function update() {
     var amount = parseInt((input.value || '').replace(/\D/g, ''), 10) || 0, left = Math.min(amount, total), used = 0;
@@ -43,9 +49,14 @@
     var bad = amount > total;
     over.hidden = !bad; if (bad) over.textContent = 'Khách đưa dư ' + fmt(amount - total) + ' đ so với tổng nợ ' + fmt(total) + ' đ. Sửa lại số tiền.';
     btn.disabled = bad || amount <= 0;
-    btn.textContent = amount > 0 && !bad ? 'Báo thu ' + fmt(amount) + ' đ · ' + used + ' chứng từ' : 'Báo thu';
+    var ck = (form.querySelector('[name=method]:checked') || {}).value === 'CHUYEN_KHOAN', yes = !!(box && ck && now.checked);
+    if (box) { box.hidden = !ck; box.querySelector('[data-bank-ref-wrap]').hidden = !now.checked; }
+    if (dateLabel) dateLabel.textContent = ck ? 'Ngày tiền vào tài khoản' : 'Ngày thu';
+    if (hint) hint.textContent = yes ? 'Mỗi chứng từ một báo thu và một phiếu thu, xác nhận ngay. Giám đốc soát lại được ở Báo thu › Tự xác nhận.' : 'Mỗi chứng từ sinh một báo thu riêng, chờ kế toán xác nhận như cũ.';
+    btn.textContent = amount > 0 && !bad ? (yes ? 'Báo thu và xác nhận ' : 'Báo thu ') + fmt(amount) + ' đ · ' + used + ' chứng từ' : 'Báo thu';
   }
   input.addEventListener('input', update);
+  form.addEventListener('change', update);
   form.querySelectorAll('[data-fill]').forEach(function (b) { b.addEventListener('click', function () { input.value = b.dataset.fill; update(); input.focus(); }); });
   update();
 })();

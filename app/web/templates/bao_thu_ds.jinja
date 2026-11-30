@@ -1,7 +1,7 @@
 {% extends 'base.jinja' %}
 {% block title %}Báo thu{% endblock %}
 {# Màn Báo thu (TUẤN duyệt mẫu 07/11/2026): "Ai đang giữ tiền" bên trái, chi tiết một người bên phải; điện thoại: danh sách người → màn một người.
-   Tiền mặt: chọn khoản + đếm một lần + Xác nhận (confirm_cash_group). Chuyển khoản: xác nhận từng giao dịch. Luật tiền không đổi. #}
+   Tiền mặt: chọn khoản + đếm một lần + Xác nhận (confirm_cash_group). Chuyển khoản: gom theo khách, tick nhiều khoản + số tiền sao kê (confirm_bank_group, 30/11/2026). Luật tiền không đổi. #}
 {% macro keep(extra={}) %}{% for key in ['method','from','to','nguoi'] %}<input type="hidden" name="filter_{{ key }}" value="{{ extra.get(key, receipt_filters.get(key,'')) }}">{% endfor %}{% endmacro %}
 {% macro reject_form(r, key) %}<details class="rq-reject"{% if failed_receipt_id==r.id and failed_receipt_action=='reject' %} open{% endif %}><summary>Từ chối</summary><form id="receipt-reject-{{ r.id }}" method="post" action="/bao-thu/{{ r.id }}/reject" class="rq-reject-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ receipt_decision.get('version',r.version) if failed_receipt_id==r.id else r.version }}"><input type="hidden" name="origin" value="queue"><input type="hidden" name="return_anchor" value="bt-{{ r.id }}">{{ keep({'nguoi': key}) }}<label>Lý do từ chối <small>(người báo thấy và làm lại, không ghi gì vào quỹ)</small><textarea name="reason" required maxlength="2000">{{ receipt_decision.get('reason','') if failed_receipt_id==r.id else '' }}</textarea></label><button class="btn-danger">Từ chối khoản này</button></form></details>{% endmacro %}
 {% macro source(r) %}<a href="{{ receipt_sources[r.id].url }}">{{ receipt_sources[r.id].number }}</a>{% endmacro %}
@@ -36,7 +36,7 @@
 <div class="rq-panels">
 {% for g in groups %}<section class="rq-panel card" id="{{ 'cash-group-'~g.reporter_id if g.kind=='cash' else 'bank-receipts' }}" data-rq-panel="{{ g.key }}"{% if g.key!=current_group %} hidden{% endif %}>
 <a class="rq-back" href="/bao-thu?{{ dict(receipt_filters, nguoi='')|urlencode }}">‹ Ai đang giữ tiền</a>
-<div class="rq-head"><span class="rq-av{% if g.kind=='ck' %} ck{% endif %}">{{ g.initials }}</span><div class="rq-head-name"><h2>{% if g.kind=='ck' %}Chuyển khoản chờ đối soát{% else %}{{ g.name }}{% endif %}</h2><p class="hint">{% if g.kind=='ck' %}Mở sao kê ngân hàng, thấy tiền vào thì xác nhận từng giao dịch.{% else %}{{ g.rows|length }} khoản tiền mặt · cũ nhất {{ g.days }} ngày{% endif %}</p></div><div class="rq-head-amt"><small>{{ 'Chờ đối soát' if g.kind=='ck' else 'Đang giữ' }}</small><b>{{ g.total|money }} đ</b></div></div>
+<div class="rq-head"><span class="rq-av{% if g.kind=='ck' %} ck{% endif %}">{{ g.initials }}</span><div class="rq-head-name"><h2>{% if g.kind=='ck' %}Chuyển khoản chờ đối soát{% else %}{{ g.name }}{% endif %}</h2><p class="hint">{% if g.kind=='ck' %}Gom theo khách. Khách chuyển gộp: tick các khoản, nhập số tiền trên sao kê, khớp thì xác nhận một lần.{% else %}{{ g.rows|length }} khoản tiền mặt · cũ nhất {{ g.days }} ngày{% endif %}</p></div><div class="rq-head-amt"><small>{{ 'Chờ đối soát' if g.kind=='ck' else 'Đang giữ' }}</small><b>{{ g.total|money }} đ</b></div></div>
 {% if g.kind=='cash' and g.own %}<p class="rq-own">{% if receipt_self(g.rows[0]).limit > 0 %}Các khoản này do bạn lập. Khoản trong hạn mức tự xác nhận có nút "Đã nhận đủ tiền" ở từng dòng; khoản còn lại chờ giám đốc hoặc kế toán khác đếm và xác nhận.{% else %}Các khoản này do bạn lập nên không tự xác nhận được. Người khác có quyền kế toán đếm và xác nhận.{% endif %}</p>
 {% elif g.kind=='cash' %}<form method="post" action="/bao-thu/xac-nhan-nhom" class="rq-count" id="cash-confirm-{{ g.reporter_id }}" data-rq-count><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="reporter_id" value="{{ g.reporter_id }}">{{ keep({'nguoi': g.key}) }}
 {% for r in g.eligible %}<input type="hidden" name="version_{{ r.id }}" value="{{ r.version }}">{% endfor %}
@@ -44,7 +44,29 @@
 <span class="rq-match" data-rq-match data-need="{{ g.checked_total }}">Cần {{ g.checked_total|money }}</span>
 <button class="btn-ok" data-rq-ok>Xác nhận <span data-rq-n>{{ g.checked|length }}</span> khoản</button>
 <p class="hint">Chọn các khoản thợ nộp (mặc định chọn hết), đếm một lần, khớp tổng mới xác nhận được. Không gồm báo thu mới phát sinh sau khi mở trang.</p></form>{% endif %}
+{% if g.kind=='ck' %}{% for c in g.customers %}<div class="rq-ckc{% if c.grouped %} grouped{% endif %}" id="ck-{{ c.index }}" data-rq-scope>
+<div class="rq-ckc-head"><b>{{ c.name }}</b><small>{{ c.code }} · {{ c.rows|length }} khoản</small><b class="rq-ckc-amt">{{ c.total|money }} đ</b></div>
+{% if c.grouped %}<form method="post" action="/bao-thu/xac-nhan-ck" class="rq-count rq-count-ck" id="ck-confirm-{{ c.index }}" data-rq-count><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="customer_code" value="{{ c.code }}">{{ keep({'nguoi': 'ck'}) }}
+{% for r in c.eligible %}<input type="hidden" name="version_{{ r.id }}" value="{{ r.version }}">{% endfor %}
+<label for="ck-amt-{{ c.index }}">Số tiền trên sao kê</label><input id="ck-amt-{{ c.index }}" name="counted_amount" inputmode="numeric" data-money required autocomplete="off" value="{{ c.form.get('counted_amount','') }}">
+<span class="rq-match" data-rq-match data-need="{{ c.checked_total }}">Cần {{ c.checked_total|money }}</span>
+<button class="btn-ok" data-rq-ok>Xác nhận <span data-rq-n>{{ c.checked|length }}</span> khoản</button>
+<label class="rq-ref"><span>Mã giao dịch / nội dung CK</span><input name="bank_ref" maxlength="200" autocomplete="off" placeholder="Không bắt buộc" value="{{ c.form.get('bank_ref','') }}"></label>
+<p class="hint">Sao kê ít hơn: bỏ tick khoản khách chưa trả (vẫn còn nợ) hoặc Từ chối khoản báo sai. Sao kê nhiều hơn: báo thu thêm khoản khách trả rồi tick vào cho khớp. Mỗi khoản vẫn ra một phiếu thu riêng.</p></form>{% endif %}
 <div class="rq-table-wrap"><table class="rq-table">
+<thead><tr>{% if c.grouped %}<th class="rq-cb"><input type="checkbox" aria-label="Chọn tất cả" data-rq-all{% if c.checked|length==c.eligible|length %} checked{% endif %}></th>{% endif %}<th>Ngày thu</th><th>Báo thu</th><th>Nguồn</th><th>Người báo</th><th class="num">Số tiền</th><th></th></tr></thead>
+<tbody>{% for r in c.rows %}<tr id="bt-{{ r.id }}" data-receipt-row data-rq-row data-amount="{{ r.amount }}" data-search="{{ (r.number ~ ' ' ~ receipt_sources[r.id].number ~ ' ' ~ c.name)|lower }}">
+{% if c.grouped %}<td class="rq-cb">{% if r in c.eligible %}<input type="checkbox" name="receipt_id" value="{{ r.id }}" form="ck-confirm-{{ c.index }}" aria-label="Chọn {{ r.number }}" data-rq-cb{% if r.id in c.checked %} checked{% endif %}>{% endif %}</td>{% endif %}
+<td class="rq-nowrap rq-date">{{ r.received_at.strftime('%d/%m') }}</td>
+<td class="rq-nowrap rq-bt"><a href="/bao-thu/{{ r.id }}">{{ r.number }}</a>{% if is_collected(r.note) %} <span class="kts-tag" data-receipt-collect>Thu hộ</span>{% endif %}</td>
+<td class="rq-nowrap"><span class="rq-src">Nguồn: </span>{{ source(r) }}</td>
+<td class="rq-nowrap">{{ receipt_people.get(r.reported_by,r.reported_by) }}</td>
+<td class="num rq-nowrap">{{ r.amount|money }}</td>
+<td class="rq-act">{% set self_ok=receipt_self(r) %}{% if not (c.grouped and r in c.eligible) %}{% if r.reported_by!=user.id or self_ok.can %}<form id="receipt-confirm-{{ r.id }}" method="post" action="/bao-thu/{{ r.id }}/confirm"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ r.version }}"><input type="hidden" name="origin" value="queue"><input type="hidden" name="return_anchor" value="bt-{{ r.id }}">{{ keep({'nguoi': g.key}) }}<button class="btn-ok"{% if self_ok.can and not self_ok.director %} data-self-confirm{% endif %}>Đã vào tài khoản</button></form>{% if self_ok.can and not self_ok.director %}<small class="hint">Bạn lập · tự xác nhận trong hạn mức</small>{% endif %}{% else %}<small class="hint">{{ 'Trên hạn mức tự xác nhận, chờ giám đốc' if self_ok.over else 'Bạn lập, người khác xác nhận' }}</small>{% endif %}{% endif %}{{ reject_form(r, g.key) }}</td>
+</tr>{% endfor %}</tbody>
+{% if c.grouped %}<tfoot><tr><td></td><td colspan="3">Đã chọn <span data-rq-n>{{ c.checked|length }}</span>/{{ c.eligible|length }} khoản</td><td class="num" data-rq-sum>{{ c.checked_total|money }}</td><td></td></tr></tfoot>{% endif %}
+</table></div></div>{% endfor %}
+{% else %}<div class="rq-table-wrap"><table class="rq-table">
 <thead><tr>{% if g.kind=='cash' and not g.own %}<th class="rq-cb"><input type="checkbox" aria-label="Chọn tất cả" data-rq-all{% if g.checked|length==g.eligible|length %} checked{% endif %}></th>{% endif %}<th>Ngày thu</th><th>Báo thu</th><th>Nguồn</th><th>Khách</th>{% if g.kind=='ck' %}<th>Người báo</th>{% endif %}<th class="num">Số tiền</th><th></th></tr></thead>
 <tbody>{% for r in g.rows %}<tr id="bt-{{ r.id }}" data-receipt-row data-rq-row data-amount="{{ r.amount }}" data-search="{{ (r.number ~ ' ' ~ receipt_sources[r.id].number ~ ' ' ~ names.get(receipt_sources[r.id].customer_code,''))|lower }}">
 {% if g.kind=='cash' and not g.own %}<td class="rq-cb">{% if r in g.eligible %}<input type="checkbox" name="receipt_id" value="{{ r.id }}" form="cash-confirm-{{ g.reporter_id }}" aria-label="Chọn {{ r.number }}" data-rq-cb{% if r.id in g.checked %} checked{% endif %}>{% endif %}</td>{% endif %}
@@ -57,7 +79,7 @@
 <td class="rq-act">{% set self_ok=receipt_self(r) %}{% if g.kind=='ck' or self_ok.can or self_ok.over %}{% if r.reported_by!=user.id or self_ok.can %}<form id="receipt-confirm-{{ r.id }}" method="post" action="/bao-thu/{{ r.id }}/confirm"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ r.version }}"><input type="hidden" name="origin" value="queue"><input type="hidden" name="return_anchor" value="bt-{{ r.id }}">{{ keep({'nguoi': g.key}) }}<button class="btn-ok"{% if self_ok.can and not self_ok.director %} data-self-confirm{% endif %}>{{ 'Đã vào tài khoản' if g.kind=='ck' else 'Đã nhận đủ tiền' }}</button></form>{% if self_ok.can and not self_ok.director %}<small class="hint">Bạn lập · tự xác nhận trong hạn mức</small>{% endif %}{% else %}<small class="hint">{{ 'Trên hạn mức tự xác nhận, chờ giám đốc' if self_ok.over else 'Bạn lập, người khác xác nhận' }}</small>{% endif %}{% endif %}{{ reject_form(r, g.key) }}</td>
 </tr>{% endfor %}</tbody>
 {% if g.kind=='cash' and not g.own %}<tfoot><tr><td></td><td colspan="4">Đã chọn <span data-rq-n>{{ g.checked|length }}</span>/{{ g.eligible|length }} khoản</td><td class="num" data-rq-sum>{{ g.checked_total|money }}</td><td></td></tr></tfoot>{% endif %}
-</table></div>
+</table></div>{% endif %}
 <p class="hint rq-note">Bấm số báo thu để xem chi tiết, bấm số phiếu để mở đơn bán hoặc phiếu dịch vụ.</p>
 </section>{% endfor %}
 </div>

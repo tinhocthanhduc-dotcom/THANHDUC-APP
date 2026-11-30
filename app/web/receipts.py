@@ -177,6 +177,25 @@ def _groups(rows,user,people,group_form):
     return cash,cash+([found['ck']] if 'ck' in found else [])
 
 
+def _ck_customers(g,sources,names,group_form):
+    """Chuyển khoản gom theo khách (TUẤN duyệt 30/11/2026): khách chuyển gộp thì tick nhiều khoản, so tổng với sao kê."""
+    found={}
+    for row in g['rows']:
+        code=sources[row.id]['customer_code']
+        c=found.setdefault(code,dict(code=code,name=names.get(code,code),rows=[],eligible=[],total=0))
+        c['rows'].append(row);c['total']+=row.amount
+        if row in g['eligible']:c['eligible'].append(row)
+    chosen={str(v) for v in group_form.get('receipt_ids',[])}
+    for i,c in enumerate(found.values()):
+        c['index']=i
+        mine=chosen and str(group_form.get('customer_code',''))==c['code']
+        c['checked']={r.id for r in c['eligible'] if not mine or str(r.id) in chosen}
+        c['checked_total']=sum(r.amount for r in c['eligible'] if r.id in c['checked'])
+        c['grouped']=len(c['eligible'])>=2
+        c['form']=group_form if mine else {}
+    return list(found.values())
+
+
 def _queue(request,session,user,filters=None,error=None,code='',status=200,decision=None,failed=None,action='',selected=None,group_form=None):
     filters=filters if filters is not None else {k:request.query_params.get(k,'') for k in FILTER_KEYS}
     try:
@@ -200,6 +219,8 @@ def _queue(request,session,user,filters=None,error=None,code='',status=200,decis
     names=dict(session.execute(select(Customer.code,Customer.name).where(Customer.code.in_({p.customer_code for p in parents.values()}))).all())
     people=dict(session.execute(select(User.id,User.full_name).where(User.id.in_({v for r in rows for v in (r.reported_by,r.decided_by) if v}))).all())
     cash_groups,groups=_groups(rows,user,people,group_form or {})
+    for g in groups:
+        if g['kind']=='ck':g['customers']=_ck_customers(g,receipt_sources,names,group_form or {})
     totals={method:sum(row.amount for row in rows if row.method==method) for method in METHODS}
     keys=[g['key'] for g in groups]
     pick=str(filters.get('nguoi') or '')
@@ -272,6 +293,36 @@ def confirm_group(request:Request,form=Depends(checked_form),session:Session=Dep
         failed=session.get(SalesReceipt,exc.details['receipt_id']) if exc.details.get('receipt_id') else None
         return _queue(request,session,user,filters,message,code,status,failed=failed,group_form=raw)
     return _queue_redirect(filters,'cash-group-'+reporter)
+
+
+@router.post('/bao-thu/xac-nhan-ck')
+def confirm_bank(request:Request,form=Depends(checked_form),session:Session=Depends(get_session)):
+    """Xác nhận gộp chuyển khoản một khách (TUẤN duyệt 30/11/2026)."""
+    user=request.state.user
+    svc.check_finance(user)
+    filters={k:str(form.get('filter_'+k,'')) for k in FILTER_KEYS}
+    code=str(form.get('customer_code',''))[:64]
+    raw=dict(form)|{'receipt_ids':[str(v) for v in form.getlist('receipt_id')],'reporter_id':'ck'}
+    try:
+        identifiers=form.getlist('receipt_id')
+        if not identifiers:raise BusinessError('BAD_GROUP','Chưa chọn khoản nào để xác nhận.')
+        items=[]
+        for value in identifiers:
+            value=str(value)
+            if not value.isdigit() or len(value)>19 or not 0<int(value)<=9_223_372_036_854_775_807:raise BusinessError('BAD_GROUP','Mã báo thu trong nhóm chưa hợp lệ.')
+            items.append((int(value),_version({'version':form.get('version_'+value)})))
+        if not code:raise BusinessError('BAD_GROUP','Chưa chọn khách.')
+        amount=str(form.get('counted_amount','')).strip()
+        if not re.fullmatch(r'(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)',amount) or len(amount.replace('.',''))>19:
+            raise BusinessError('BAD_AMOUNT','Phải nhập số tiền trên sao kê bằng số nguyên đồng.')
+        svc.confirm_bank_group(session,user,items,int(amount.replace('.','')),code,str(form.get('bank_ref','')))
+    except BusinessError as exc:
+        message,error_code,status=_error(exc)
+        if exc.details.get('number') and not message.startswith(exc.details['number']+':'):
+            message=exc.details['number']+': '+message
+        failed=session.get(SalesReceipt,exc.details['receipt_id']) if exc.details.get('receipt_id') else None
+        return _queue(request,session,user,filters,message,error_code,status,failed=failed,group_form=raw)
+    return _queue_redirect(filters,'bank-receipts')
 
 
 @router.get('/bao-thu/{receipt_id}')
