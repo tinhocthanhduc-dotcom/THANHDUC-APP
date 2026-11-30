@@ -306,6 +306,13 @@ def report_for_customer(session, user, customer_code, body: CustomerReceiptRepor
                                 {'total': total, 'amount': body.amount}, status=409)
         if not thu_ho:
             check_customer_reporter(user, docs)
+        if body.confirm_now:
+            if thu_ho or body.method != 'CHUYEN_KHOAN':
+                raise BusinessError('BAD_CONFIRM_NOW', 'Chỉ báo thu chuyển khoản mới xác nhận luôn được.')
+            if not can_confirm_customer_now(session, user, body.amount):
+                limit = self_confirm_limit(session)
+                raise BusinessError('SELF_CONFIRM', f'Tổng lần này trên hạn mức tự xác nhận {limit:,} đ; bỏ tick "xác nhận luôn" để người khác đối soát.'.replace(',', '.')
+                                    if has_role(user, 'finance') and limit > 0 else 'Bạn không được xác nhận luôn; bỏ tick để kế toán đối soát.', status=403)
         plan = allocate(docs, body.amount)
         tag = f'{COLLECT_TAG if thu_ho else "Báo thu theo khách"}: tổng {body.amount:,} đ chia {len(plan)} chứng từ'.replace(',', '.')
         note = (tag + ' · ' + body.note.strip() if thu_ho else body.note.strip() + ' · ' + tag) if body.note.strip() else tag
@@ -319,6 +326,9 @@ def report_for_customer(session, user, customer_code, body: CustomerReceiptRepor
                 receipts.append(report_for_ticket_in_tx(session, user, row, sub, permit))
             else:
                 receipts.append(report_for_opening_in_tx(session, user, row, sub, permit))
+        if body.confirm_now:
+            for receipt in receipts:
+                confirm_in_tx(session, user, receipt.id, receipt.version, body.bank_ref)
         return receipts
 
 
@@ -413,13 +423,15 @@ def _locked(session, receipt_id):
     return parent,receipt
 
 
-def _post_cash(session,user,parent,receipt,doc_date=None):
+def _post_cash(session,user,parent,receipt,doc_date=None,bank_ref=''):
     fund_key = 'THU_TIEN_MAT' if receipt.method=='TIEN_MAT' else 'THU_CHUYEN_KHOAN'
     category_key = 'DANH_MUC_DICH_VU' if receipt.ticket_id is not None else 'DANH_MUC_BAN_HANG'  # nợ đầu kỳ thu như bán hàng
     fund = finance_mappings.require(session,fund_key)
     category = finance_mappings.require(session,category_key)
     day = doc_date or receipt.received_at
     note = '' if day == receipt.received_at else f' (ngày thu {receipt.received_at:%d/%m/%Y}, ngày đó đã chốt sổ)'
+    if bank_ref:
+        note += f' · Mã GD {bank_ref}'
     doc = cash_docs.insert(session,user,CashDocIn(kind='PT',doc_date=day,fund_code=fund,
         category_code=category,amount=receipt.amount,customer_code=parent.customer_code,
         description=f'Thu {receipt.number} cho {parent.number}{note}',source_type='SALES_RECEIPT',source_id=str(receipt.id)))
@@ -435,7 +447,7 @@ def _decide(session, user, receipt_id, version, target, reason=''):
         return decide_in_tx(session,user,receipt_id,version,target,reason)
 
 
-def decide_in_tx(session,user,receipt_id,version,target,reason=''):
+def decide_in_tx(session,user,receipt_id,version,target,reason='',bank_ref=''):
     if target=='DA_HUY' and not has_role(user,'director'):
         raise BusinessError('FORBIDDEN','Chỉ giám đốc được hủy báo thu đã xác nhận.',status=403)
     parent,receipt = _locked(session, receipt_id)
@@ -458,10 +470,14 @@ def decide_in_tx(session,user,receipt_id,version,target,reason=''):
     if target in ('TU_CHOI', 'DA_HUY') and not reason:
         raise BusinessError('REASON_REQUIRED', 'Phải nhập lý do từ chối hoặc hủy báo thu.')
     before = snapshot(receipt)
+    bank_ref = clean_bank_ref(bank_ref)
+    if target=='DA_XAC_NHAN' and bank_ref:
+        receipt.note = ((receipt.note + ' · ') if receipt.note else '') + f'Mã GD: {bank_ref}'
+        receipt.note = receipt.note[:4000]
     if target=='DA_HUY' and receipt.order_id is not None and balance(parent)['paid']<receipt.amount:
         raise BusinessError('REFUND_PAID','Đã hoàn tiền, không thể hủy báo thu làm số thu thuần âm.',status=409)
     if target=='DA_XAC_NHAN':
-        _post_cash(session,user,parent,receipt)
+        _post_cash(session,user,parent,receipt,bank_ref=bank_ref)
     elif target=='DA_HUY' and receipt.cash_doc_id is not None:
         doc = cash_docs._load(session,receipt.cash_doc_id)
         cash_posting.void_in_tx(session,user,doc.id,reason,doc.version)
@@ -629,8 +645,72 @@ def receivables(session: Session, user):
             for o,pay,wait,first,due in session.execute(stmt)]
 
 
-def confirm_in_tx(session,user,receipt_id,version):
-    return decide_in_tx(session,user,receipt_id,version,'DA_XAC_NHAN')
+def confirm_in_tx(session,user,receipt_id,version,bank_ref=''):
+    return decide_in_tx(session,user,receipt_id,version,'DA_XAC_NHAN',bank_ref=bank_ref)
+
+
+def clean_bank_ref(value):
+    """Mã giao dịch / nội dung chuyển khoản: một dòng, tối đa 200 ký tự (lưu vào ghi chú BT + diễn giải phiếu thu)."""
+    return ' '.join(str(value or '').split())[:200]
+
+
+def can_confirm_customer_now(session, user, amount=None):
+    """Báo thu theo khách 'xác nhận luôn' (TUẤN duyệt 30/11/2026): giám đốc mọi số tiền;
+    kế toán (không phải thợ) khi tổng lần này không quá hạn mức tự xác nhận. amount=None: chỉ hỏi có hiện ô không."""
+    if not user.active:
+        return False
+    if has_role(user, 'director'):
+        return True
+    if not has_role(user, 'finance') or has_role(user, 'technician'):
+        return False
+    limit = self_confirm_limit(session)
+    return limit > 0 and (amount is None or 0 < amount <= limit)
+
+
+def confirm_bank_group(session, user, items, statement, customer_code, bank_ref=''):
+    """Xác nhận gộp chuyển khoản của một khách (TUẤN duyệt 30/11/2026): khách chuyển một lần cho nhiều báo thu.
+    Số tiền trên sao kê phải bằng đúng tổng các khoản chọn. Mỗi báo thu vẫn ra một phiếu thu riêng (trừ đúng từng chứng từ)."""
+    check_finance(user)
+    bank_ref = clean_bank_ref(bank_ref)
+    with _transaction(session):
+        if not items or len({ident for ident, version in items}) != len(items):
+            raise BusinessError('BAD_GROUP', 'Nhóm phải có báo thu và không được lặp phiếu.')
+        if isinstance(statement, bool) or not isinstance(statement, int) or not 0 <= statement <= 9_223_372_036_854_775_807:
+            raise BusinessError('BAD_AMOUNT', 'Số tiền trên sao kê phải là số nguyên đồng hợp lệ.')
+        versions = dict(items)
+        rows = list(session.scalars(select(SalesReceipt).where(SalesReceipt.id.in_(versions)).order_by(SalesReceipt.reported_at, SalesReceipt.id)))
+        if len(rows) != len(items):
+            raise BusinessError('NOT_FOUND', 'Có báo thu trong nhóm không còn tồn tại.', status=404)
+        for ident in sorted({row.order_id for row in rows if row.order_id is not None}):
+            sales_orders._load(session, ident, lock=True)
+        for ident in sorted({row.ticket_id for row in rows if row.ticket_id is not None}):
+            _ticket(session, ident)
+        for ident in sorted({row.opening_id for row in rows if row.opening_id is not None}):
+            _opening(session, ident)
+        locked = []
+        for source in rows:
+            try:
+                parent, row = _locked(session, source.id)
+                _version(row, versions[row.id])
+                if row.status != 'CHO_XAC_NHAN':
+                    raise BusinessError('BAD_STATUS', 'Báo thu không còn chờ xác nhận.', status=409)
+                if row.method != 'CHUYEN_KHOAN' or parent.customer_code != customer_code:
+                    raise BusinessError('BAD_GROUP', 'Chỉ xác nhận gộp chuyển khoản của cùng một khách.')
+                locked.append(row)
+            except BusinessError as exc:
+                raise BusinessError(exc.code, source.number + ': ' + exc.message, {**exc.details, 'receipt_id': source.id, 'number': source.number}, status=exc.status) from exc
+        total = sum(row.amount for row in locked)
+        if statement != total:
+            difference = statement - total
+            amount = format(abs(difference), ',').replace(',', '.')
+            raise BusinessError('BANK_AMOUNT_MISMATCH', 'Số tiền trên sao kê ' + ('dư ' if difference > 0 else 'thiếu ') + amount + ' đồng so với tổng các khoản đã chọn.',
+                                dict(expected=total, counted=statement, difference=difference))
+        for row in locked:
+            try:
+                confirm_in_tx(session, user, row.id, versions[row.id], bank_ref)
+            except BusinessError as exc:
+                raise BusinessError(exc.code, row.number + ': ' + exc.message, {**exc.details, 'receipt_id': row.id, 'number': row.number}, status=exc.status) from exc
+        return locked
 
 
 def confirm_cash_group(session,user,items,counted,reporter_id):

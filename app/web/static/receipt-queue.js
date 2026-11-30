@@ -77,7 +77,13 @@
       } catch (_) {}
     }
   });
+  /* Chuyển khoản (30/11/2026): mỗi khách một khung [data-rq-scope] có ô đếm riêng. */
   function sync(panel) {
+    var scopes = panel.querySelectorAll("[data-rq-scope]");
+    if (scopes.length) scopes.forEach(syncOne);
+    else syncOne(panel);
+  }
+  function syncOne(panel) {
     var form = panel.querySelector("[data-rq-count]");
     if (!form) return;
     var boxes = Array.from(panel.querySelectorAll("[data-rq-cb]")),
@@ -123,7 +129,7 @@
   queue.querySelectorAll("[data-rq-panel]").forEach(function (panel) {
     panel.addEventListener("change", function (e) {
       if (e.target.matches("[data-rq-all]"))
-        panel.querySelectorAll("[data-rq-cb]").forEach(function (b) {
+        (e.target.closest("[data-rq-scope]") || panel).querySelectorAll("[data-rq-cb]").forEach(function (b) {
           b.checked = e.target.checked;
         });
       sync(panel);
@@ -149,6 +155,9 @@
           var hit = !q || fold(r.getAttribute("data-search")).indexOf(q) >= 0;
           r.hidden = !hit;
           if (hit) hits++;
+        });
+        p.querySelectorAll("[data-rq-scope]").forEach(function (c) {
+          c.hidden = !!q && !c.querySelector("[data-rq-row]:not([hidden])");
         });
         p.hidden = q ? hits === 0 : p.getAttribute("data-rq-panel") !== current;
       });
