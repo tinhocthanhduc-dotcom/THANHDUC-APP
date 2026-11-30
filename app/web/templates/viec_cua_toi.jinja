@@ -37,7 +37,7 @@
 <span class="work-go">{{ verb }} ›</span></a>{% endif %}{% endmacro %}
 {% macro box(group, whole=false) %}{% if whole or group.key in calm %}{% set rest = group.rows %}{% set late_n = 0 %}{% else %}{% set rest = group.rows|rejectattr('overdue')|list %}{% set late_n = group.rows|selectattr('overdue')|list|length %}{% endif %}<div class="work-box" data-work-group="{{ group.key }}">
 <div class="wk-grp"><b>{{ group.title }} · <span class="work-count" data-work-count>{{ group.count - late_n }}</span></b>{% if hints.get(group.key) %}<small>{{ hints[group.key] }}</small>{% endif %}{% if group.count > 5 %}<a class="wk-all" href="{{ group.link }}">Xem tất cả {{ group.count }} ›</a>{% endif %}</div>
-<div class="work-list">{% for row in rest[:5] %}{{ item(row, row.next_label or verbs.get(group.key, 'Mở'), labels[row.kind].get(row.status,row.status)) }}{% endfor %}{% if late_n %}<p class="wk-moved">{{ late_n }} việc quá hạn của nhóm này ở khung Làm ngay.</p>{% endif %}</div>
+<div class="work-list">{% for row in rest[:5] %}{{ item(row, row.next_label or verbs.get(group.key, 'Mở'), labels.get(row.kind, {}).get(row.status, row.status)) }}{% endfor %}{% if late_n %}<p class="wk-moved">{{ late_n }} việc quá hạn của nhóm này ở khung Làm ngay.</p>{% endif %}</div>
 </div>{% endmacro %}
 {% macro hot_row(row) %}<a class="work-hot{% if row.red %} work-overdue{% endif %}" href="{{ row.link }}">
 <span class="wh-when"><b>{{ row.when }}</b><small>{{ row.group_title }}</small></span>
@@ -86,7 +86,7 @@
 {% if selected_group %}
 {% for group in groups %}<section class="card work-area work-one" data-work-group="{{ group.key }}">
 <div class="wk-grp"><b>{{ group.title }} · <span class="work-count" data-work-count>{{ group.count }}</span></b>{% if hints.get(group.key) %}<small>{{ hints[group.key] }}</small>{% endif %}</div>
-<div class="work-list">{% for row in group.rows %}{{ item(row, row.next_label or verbs.get(group.key, 'Mở'), labels[row.kind].get(row.status,row.status)) }}{% else %}<p class="empty">Không có việc trong nhóm này.</p>{% endfor %}</div>
+<div class="work-list">{% for row in group.rows %}{{ item(row, row.next_label or verbs.get(group.key, 'Mở'), labels.get(row.kind, {}).get(row.status, row.status)) }}{% else %}<p class="empty">Không có việc trong nhóm này.</p>{% endfor %}</div>
 <nav class="bar work-pages" aria-label="Phân trang việc">{% if page>1 %}<a class="btn" href="{{ group.link }}&trang={{ page-1 }}">Trang trước</a>{% endif %}<span>Trang {{ page }}</span>{% if page*group.page_size<group.count %}<a class="btn" href="{{ group.link }}&trang={{ page+1 }}">Trang sau</a>{% endif %}</nav>
 </section>{% endfor %}
 {% else %}
