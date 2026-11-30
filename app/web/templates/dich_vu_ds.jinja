@@ -10,6 +10,7 @@
 {% call ui.list_bar('/dich-vu', q, 'Tìm số DV, serial, tên khách (không dấu)…', active=chips|length) %}{% if selected_group %}<input type="hidden" name="nhom" value="{{ selected_group }}">{% endif %}{% if selected_status %}<input type="hidden" name="status" value="{{ selected_status }}">{% endif %}
 {% if not own_only %}<select name="assignee_id" aria-label="Thợ"><option value="">Tất cả thợ</option>{% for tech in technicians %}<option value="{{ tech.id }}" {% if selected_assignee == tech.id %}selected{% endif %}>{{ tech.full_name }}</option>{% endfor %}<option value="chua" {% if unassigned %}selected{% endif %}>Chưa giao thợ</option></select>{% endif %}
 <select name="loai" aria-label="Loại dịch vụ"><option value="">Mọi loại</option>{% for value, label in service_kind_choices.items() %}<option value="{{ value }}" {% if selected_kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}<option value="chua" {% if selected_kind == 'chua' %}selected{% endif %}>Chưa phân loại</option></select>
+{{ ui.date_range('Ngày nhận', 'tu', tu, 'den', den, presets=date_presets) }}
 <label class="check"><input type="checkbox" name="overdue" value="1" {% if overdue %}checked{% endif %}>Quá hạn</label>{% endcall %}
 {{ ui.filter_chips(chips, clear_href) }}
 <div id="rows">{% include "dich_vu_dong.jinja" %}</div>

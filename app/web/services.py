@@ -1,7 +1,7 @@
 """Màn hình D3: đọc danh mục để chọn, mọi thay đổi phiếu đi qua lõi D2."""
 import re
 from urllib.parse import quote, urlencode
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
@@ -165,12 +165,47 @@ def _list_rows(session, rows):
     return customers, phones, sites, machines
 
 
+def _service_today() -> date:
+    return svc._now().astimezone(TZ).date()
+
+
+def _received_range(tu: str, den: str):
+    """Ngày nhận từ–đến (giờ VN). Ô sai định dạng thì bỏ qua; đảo ngược thì đổi chỗ.
+    Trả (ngày từ, ngày đến, mốc giờ bắt đầu, mốc giờ kết thúc không tính)."""
+    def parse(value):
+        try:
+            return date.fromisoformat(value[:10]) if value else None
+        except ValueError:
+            return None
+    start, end = parse(tu), parse(den)
+    if start and end and start > end:
+        start, end = end, start
+    begin = datetime.combine(start, datetime.min.time(), tzinfo=TZ) if start else None
+    stop = datetime.combine(end + timedelta(days=1), datetime.min.time(), tzinfo=TZ) if end else None
+    return start, end, begin, stop
+
+
+def _date_presets():
+    today = _service_today()
+    return [("Hôm nay", today, today), ("Hôm qua", today - timedelta(days=1), today - timedelta(days=1)),
+            ("7 ngày", today - timedelta(days=6), today), ("Tháng này", today.replace(day=1), today)]
+
+
+def _vn_range(start, end):
+    fmt = lambda d: d.strftime("%d/%m/%Y")
+    if start and end:
+        return fmt(start) if start == end else f"{fmt(start)} – {fmt(end)}"
+    return f"từ {fmt(start)}" if start else f"đến {fmt(end)}"
+
+
 @router.get("/dich-vu")
 def listing(request: Request, q: str = "", status: str = "", assignee_id: str = "", overdue: bool = False,
-            phan: int = 0, nhom: str = "", loai: str = "", trang: str = "", so: str = "",
+            phan: int = 0, nhom: str = "", loai: str = "", trang: str = "", so: str = "", tu: str = "", den: str = "",
             user: User = Depends(web_user), session: Session = Depends(get_session)):
     from . import paging
     q = q[:200]
+    day_from, day_to, received_from, received_to = _received_range(tu, den)
+    tu, den = (day_from.isoformat() if day_from else ""), (day_to.isoformat() if day_to else "")
     own_only = _own_only(user)
     unassigned = assignee_id == "chua" and not own_only
     selected = int(assignee_id) if assignee_id.isdigit() and len(assignee_id) <= 18 else None
@@ -179,7 +214,8 @@ def listing(request: Request, q: str = "", status: str = "", assignee_id: str = 
         kind, loai = svc._ANY, ""
     group = nhom if nhom in LIST_GROUPS else ""
     status = status if status in STATUSES else ""
-    filters = dict(assignee_id=selected, overdue=overdue, q=q, kind=kind, unassigned=unassigned)
+    filters = dict(assignee_id=selected, overdue=overdue, q=q, kind=kind, unassigned=unassigned,
+                   received_from=received_from, received_to=received_to)
     counts = svc.count_by_status(session, user, **filters)
     if status:
         statuses, total = (status,), counts.get(status, 0)
@@ -189,10 +225,11 @@ def listing(request: Request, q: str = "", status: str = "", assignee_id: str = 
     else:
         statuses, total = None, sum(counts.values())
     query = dict(q=q, status=status, nhom=group, assignee_id=assignee_id if (selected or unassigned) else "",
-                 loai=loai, overdue="1" if overdue else "")
+                 loai=loai, overdue="1" if overdue else "", tu=tu, den=den)
     page = paging.build(trang, so, total, query)
     rows = svc.search(session, user, None, selected, overdue, q, page["size"], statuses=statuses, kind=kind,
-                      unassigned=unassigned, offset=page["offset"], by_priority=group in ("moi", "lam")) if total else []
+                      unassigned=unassigned, offset=page["offset"], by_priority=group in ("moi", "lam"),
+                      received_from=received_from, received_to=received_to) if total else []
     customers, phones, sites, machines = _list_rows(session, rows)
     ctx = dict(rows=rows, q=q, selected_status=status, selected_group=group, selected_assignee=selected,
                unassigned=unassigned, selected_kind=loai, overdue=overdue, page=page,
@@ -230,8 +267,13 @@ def listing(request: Request, q: str = "", status: str = "", assignee_id: str = 
     elif selected:chips.append(dict(label=f"Thợ: {ctx["users"].get(selected, "")}", href=link(assignee_id="")))
     if loai:chips.append(dict(label="Chưa phân loại" if loai == "chua" else f"Loại: {KINDS[loai]}", href=link(loai="")))
     if overdue:chips.append(dict(label="Quá hạn", href=link(overdue="")))
-    return render(request, "dich_vu_ds.jinja", **ctx, tiles=tiles, tabs=tabs, link=link, chips=chips, clear_href=link(assignee_id="", loai="", overdue=""),
-                  technicians=technicians,
+    if tu or den:chips.append(dict(label=f"Ngày nhận: {_vn_range(day_from, day_to)}", href=link(tu="", den="")))
+    keep = {k: v for k, v in query.items() if k in ("nhom", "status")}
+    def date_link(start, end):
+        return link(**keep, tu=start.isoformat(), den=end.isoformat())
+    presets = [dict(label=label, href=date_link(a, b), on=(day_from, day_to) == (a, b)) for label, a, b in _date_presets()]
+    return render(request, "dich_vu_ds.jinja", **ctx, tiles=tiles, tabs=tabs, link=link, chips=chips, clear_href=link(assignee_id="", loai="", overdue="", tu="", den=""),
+                  technicians=technicians, tu=tu, den=den, date_presets=presets,
                   heading="Việc của tôi" if own_only else "Dịch vụ",
                   can_create=has_role(user, *svc.CREATORS), can_receivables=nav.allowed(user, "/dich-vu/can-thu"))
 

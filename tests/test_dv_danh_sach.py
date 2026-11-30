@@ -87,3 +87,39 @@ def test_technician_sees_only_own_with_paging(client, db, service_people):
     assert '<h1>Việc của tôi</h1>' in page and 'name="assignee_id"' not in page
     assert 'Hiện <b>1–25</b> / 27 phiếu' in page and other.number not in page
     assert other.number not in client.get('/dich-vu?assignee_id=chua&trang=2').text
+
+
+def test_filter_by_received_date_with_presets(client, db, service_people, monkeypatch):
+    """Lọc ngày nhận (giờ VN): mốc nút nhanh, khoảng từ–đến, tab đếm theo bộ lọc, ô sai bị bỏ qua."""
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo('Asia/Ho_Chi_Minh')
+    p = service_people
+    today, yesterday, older = many(db, p, 3)
+    now = datetime(2026, 11, 30, 9, 0, tzinfo=tz)
+    monkeypatch.setattr(svc, '_now', lambda: now)
+    stamps = {today.id: now, yesterday.id: datetime(2026, 11, 29, 23, 30, tzinfo=tz),
+              older.id: datetime(2026, 10, 31, 10, 0, tzinfo=tz)}
+    for tid, at in stamps.items():
+        db.query(ServiceTicket).filter_by(id=tid).update(dict(created_at=at))
+    db.commit()
+    svc.assign(db, p['dispatcher'], older.id, p['technician'].id, older.version)
+    db.query(ServiceTicket).filter_by(id=older.id).update(dict(status='DA_DONG'))
+    db.commit()
+    service_login(client, p['dispatcher'])
+    page = client.get('/dich-vu').text
+    assert 'Ngày nhận ▾' in page and 'tu=2026-11-30&amp;den=2026-11-30' in page and '>7 ngày</a>' in page
+    assert numbers(client.get('/dich-vu?tu=2026-11-30&den=2026-11-30').text) == [today.number]
+    # 23:30 giờ VN ngày 29 vẫn là "Hôm qua" dù đã sang ngày 29 theo UTC muộn.
+    assert numbers(client.get('/dich-vu?tu=2026-11-29&den=2026-11-29').text) == [yesterday.number]
+    month = client.get('/dich-vu?tu=2026-11-01&den=2026-11-30').text
+    assert set(numbers(month)) == {today.number, yesterday.number}
+    assert re.search(r'Tất cả <span>2</span>', month) and re.search(r'Hoàn thành <span>0</span>', month)
+    assert 'Ngày nhận: 01/11/2026 – 30/11/2026' in month and 'class="chip on"' in month
+    # Tab giữ bộ lọc ngày; đảo ngược tự đổi chỗ; chỉ "từ"; ô sai bị bỏ qua.
+    assert 'tu=2026-11-01&amp;den=2026-11-30&amp;nhom=xong' in month
+    assert set(numbers(client.get('/dich-vu?tu=2026-11-30&den=2026-11-01').text)) == {today.number, yesterday.number}
+    assert numbers(client.get('/dich-vu?tu=2026-11-30').text) == [today.number]
+    assert numbers(client.get('/dich-vu?den=2026-10-31').text) == [older.number]
+    assert len(numbers(client.get('/dich-vu?tu=abc&den=2026-13-40').text)) == 3
+    # Ô số đầu trang vẫn đếm toàn bộ phiếu.
+    assert '<span class="t-label">Chưa giao thợ</span><span class="t-n">2</span>' in client.get('/dich-vu?tu=2026-11-30&den=2026-11-30').text
