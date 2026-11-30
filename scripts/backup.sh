@@ -17,7 +17,14 @@ FILE="$DIR/daily/thanhduc-$STAMP.dump"
 mv "$FILE.tmp" "$FILE"
 # Tệp đính kèm (ảnh nghiệm thu, biên bản) đi cùng bản sao lưu database.
 FILES="$DIR/daily/thanhduc-files-$STAMP.tar.gz"
-"${DC[@]}" exec -T api tar -czf - -C /app/data files > "$FILES.tmp"
+# App vẫn ghi file trong lúc nén (vd nhật ký _toc-do/*.jsonl): GNU tar trả mã 1 "file changed as we read it"
+# nhưng bản nén vẫn dùng được. Chỉ coi mã >= 2 là lỗi thật (đêm 30/11/2026 hỏng sao lưu vì mã 1).
+rc=0
+"${DC[@]}" exec -T api tar --warning=no-file-changed -czf - -C /app/data files > "$FILES.tmp" || rc=$?
+if [ "$rc" -gt 1 ]; then
+  echo "$(date -Is) LỖI nén tệp đính kèm (tar mã $rc)"
+  exit "$rc"
+fi
 mv "$FILES.tmp" "$FILES"
 # Dữ liệu n8n (workflow, mật khẩu đã mã hóa và khóa mã hóa) nếu máy có chạy n8n. Lỗi thì bỏ qua, không làm hỏng bản sao lưu chính.
 N8N=${N8N_CONTAINER:-$(env_get CANH_MAY_N8N_CONTAINER)}
