@@ -20,7 +20,7 @@ document.querySelectorAll('[data-commission-user-search]').forEach(function(inpu
     var replacing=!!q('[name=replaces_id]').value,target=replacing?form.dataset.target:val('target');
     var kind=replacing?form.dataset.kind:val('service_kind');
     if(!replacing){target=val('target');kind=val('service_kind');}
-    var sales=target==='KINH_DOANH',perUnit=!sales&&(kind==='SAN_XUAT'||kind==='GIAO_DON');
+    var sales=target==='KINH_DOANH',perUnit=!sales&&(kind==='SAN_XUAT'||kind==='GIAO_DON'||kind==='CHUYEN_MAY');
     q('[data-hh-kinds]').hidden=sales;
     if(sales&&!replacing)setRadio('service_kind','');
     q('[data-hh-fixed]').hidden=sales;
@@ -28,7 +28,7 @@ document.querySelectorAll('[data-commission-user-search]').forEach(function(inpu
     q('[data-hh-pct]').hidden=perUnit;
     if(perUnit)q('[name=pct]').value='0';
     q('[data-hh-pct-hint]').textContent=sales?'% lãi gộp đơn bán':'% tiền công phiếu';
-    q('[data-hh-fixed-hint]').textContent=kind==='SAN_XUAT'?'mỗi sản phẩm đạt':kind==='GIAO_DON'?'mỗi lần giao':'mỗi phiếu';
+    q('[data-hh-fixed-hint]').textContent=kind==='SAN_XUAT'?'mỗi sản phẩm đạt':kind==='GIAO_DON'?'mỗi lần giao':kind==='CHUYEN_MAY'?'mỗi chuyến nhận hoặc trả máy':'mỗi phiếu';
     var role=sales?'sales':'technician';
     q('[data-hh-user]').querySelectorAll('option[data-roles]').forEach(function(o){
       var ok=(' '+o.dataset.roles+' ').indexOf(' '+role+' ')>=0;o.hidden=!ok;o.disabled=!ok;

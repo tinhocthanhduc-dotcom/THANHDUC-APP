@@ -1918,7 +1918,7 @@ class CommissionRule(Base):
         CheckConstraint('pct between 0 and 50 and fixed_amount >= 0',name='ck_commission_rule_money'),
         CheckConstraint("target <> 'KINH_DOANH' or (fixed_amount=0 and service_kind is null)",name='ck_commission_rule_sales'),
         CheckConstraint("length(trim(reason))>0",name='ck_commission_rule_reason'),
-        CheckConstraint(_in('service_kind',(*SERVICE_KINDS,'SAN_XUAT','GIAO_DON')),name='ck_commission_rule_kind'),
+        CheckConstraint(_in('service_kind',(*SERVICE_KINDS,'SAN_XUAT','GIAO_DON','CHUYEN_MAY')),name='ck_commission_rule_kind'),
         Index('uq_commission_rule_effective','target',text('coalesce(user_id,0)'),text("coalesce(service_kind,'')"),'effective_from',unique=True,postgresql_where=text('replaced_at is null')),
     )
     id: Mapped[int] = mapped_column(BigInteger,primary_key=True)
@@ -1945,10 +1945,12 @@ class CommissionMonth(Base):
 
 
 # Mỗi nguồn hoa hồng trỏ đúng một chứng từ; GIAO_DON = lần thợ giao đơn bán.
+# NHAN_MAY / TRA_MAY = chuyến thợ đi nhận máy về xưởng / đi trả máy (TUẤN 30/11/2026), gắn phiếu đầu của chuyến.
 LINE_SOURCE_CHECK=("(source='DON_BAN' and order_id is not null and ticket_id is null and production_id is null and delivery_id is null)"
     " or (source='PHIEU_DV' and ticket_id is not null and order_id is null and production_id is null and delivery_id is null)"
     " or (source='PHIEU_SX' and production_id is not null and order_id is null and ticket_id is null and delivery_id is null)"
     " or (source='GIAO_DON' and delivery_id is not null and order_id is null and ticket_id is null and production_id is null)"
+    " or (source in ('NHAN_MAY','TRA_MAY') and ticket_id is not null and order_id is null and production_id is null and delivery_id is null)"
     " or (source='DIEU_CHINH' and order_id is null and ticket_id is null and production_id is null and delivery_id is null and length(trim(note))>0)")
 
 
@@ -1963,6 +1965,8 @@ class CommissionLine(Base):
         Index('uq_commission_line_ticket','month','ticket_id',unique=True,postgresql_where=text("source='PHIEU_DV'")),
         Index('uq_commission_line_production','month','production_id',unique=True,postgresql_where=text("source='PHIEU_SX'")),
         Index('uq_commission_line_delivery','month','delivery_id',unique=True,postgresql_where=text("source='GIAO_DON'")),
+        Index('uq_commission_line_nhan_may','month','ticket_id',unique=True,postgresql_where=text("source='NHAN_MAY'")),
+        Index('uq_commission_line_tra_may','month','ticket_id',unique=True,postgresql_where=text("source='TRA_MAY'")),
         Index('ix_commission_line_user_month','user_id','month'),
     )
     id: Mapped[int] = mapped_column(BigInteger,primary_key=True)
