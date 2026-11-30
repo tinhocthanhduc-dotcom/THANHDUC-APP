@@ -209,3 +209,26 @@ def test_changing_company_to_person_rechecks_phones(client, login):
     c = client.post("/customers", json=body, headers=h).json()["customer"]
     r = client.patch(f"/customers/{c['code']}", json={"version": 1, "kind": "CA_NHAN"}, headers=h)
     assert r.json()["error"] == "DUPLICATE_PHONE"
+
+
+def test_branch_tax_code_keeps_dash_and_differs_from_parent(client, login):
+    """MST chi nhánh 0303883266-007 lưu có gạch ngang, khác MST công ty mẹ 0303883266; gõ liền 13 số vẫn ra mẫu có gạch."""
+    h = login("banhang", "sales")
+    mother = client.post("/customers", json=company(name="Công ty mẹ", tax="0303883266"), headers=h)
+    branch = client.post("/customers", json=company(name="Chi nhánh 7", tax="0303883266-007"), headers=h)
+    assert mother.status_code == 201 and branch.status_code == 201, branch.text
+    assert branch.json()["customer"]["tax_code"] == "0303883266-007"
+    again = client.post("/customers", json=company(name="Chi nhánh 7 trùng", tax="0303883266007"), headers=h)
+    assert again.status_code == 409 and again.json()["error"] == "DUPLICATE_TAX"
+    other = client.post("/customers", json=company(name="Chi nhánh 8", tax="0303883266 008"), headers=h).json()["customer"]
+    assert other["tax_code"] == "0303883266-008"
+    r = client.patch(f"/customers/{other['code']}", json={"version": 1, "tax_code": "0303883266-007"}, headers=h)
+    assert r.json()["error"] == "DUPLICATE_TAX"
+
+    def codes(q):
+        return [c["code"] for c in client.get("/customers", params={"q": q}, headers=h).json()]
+
+    branch_code = branch.json()["customer"]["code"]
+    assert codes("0303883266-007") == [branch_code]
+    assert codes("0303883266007") == [branch_code]
+    assert len(codes("0303883266")) == 3

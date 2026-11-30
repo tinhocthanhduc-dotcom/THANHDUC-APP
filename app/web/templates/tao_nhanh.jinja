@@ -10,7 +10,7 @@
   <div class="seg stock-seg qn-seg" role="group" aria-label="Loại khách">{% for k, label in KIND_LABELS.items() %}<label><input type="radio" name="kind" value="{{ k }}" {% if d.kind == k %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</div>
   <label class="{{ ui.invalid(fe,'name') }}">Tên khách<input name="name" value="{{ d.name }}" required maxlength="300" placeholder="Họ tên hoặc tên công ty" autocomplete="off"{{ ui.described(fe,'name') }}>{{ ui.field_error(fe,'name') }}</label>
   <label class="{{ ui.invalid(fe,'phones') }}">Số điện thoại<input name="phones" value="{{ d.phones }}" inputmode="tel" placeholder="Nhiều số cách nhau bằng dấu phẩy" autocomplete="off" data-qn-dup="phone"{{ ui.described(fe,'phones') }}>{{ ui.field_error(fe,'phones') }}</label>
-  <label class="{{ ui.invalid(fe,'tax_code') }}">MST (nếu có)<input name="tax_code" value="{{ d.tax_code }}" inputmode="numeric" placeholder="Công ty cần MST hoặc SĐT" autocomplete="off" data-qn-dup="tax"{{ ui.described(fe,'tax_code') }}>{{ ui.field_error(fe,'tax_code') }}</label>
+  <label class="{{ ui.invalid(fe,'tax_code') }}">MST (nếu có)<input name="tax_code" value="{{ d.tax_code }}" placeholder="Công ty cần MST hoặc SĐT" autocomplete="off" data-qn-dup="tax"{{ ui.described(fe,'tax_code') }}>{{ ui.field_error(fe,'tax_code') }}</label>
   {% if error_detail is defined and error_detail and error_detail.existing %}<div class="alert warn qn-dup-row"><strong>Đã có khách: {{ error_detail.existing }} · {{ error_detail.name }}</strong><span>Cùng một người thì dùng khách cũ, khỏi tạo trùng.</span><div class="qn-dup-actions"><button type="button" class="btn btn-new" data-qn-use="{{ error_detail.existing }}">Dùng khách này</button><a class="btn btn-ghost" href="/khach-hang/{{ error_detail.existing | urlencode }}" target="_blank">Xem khách cũ ↗</a></div></div>{% endif %}
   <div data-qn-dup-result aria-live="polite"></div>
   {% if ask_confirm is defined and ask_confirm %}
@@ -40,7 +40,7 @@
   <a class="qn-full" href="/hang-hoa/moi" target="_blank">Mở form đầy đủ ↗</a>
 {% else %}
   <label>Tên nhà cung cấp<input name="name" value="{{ d.name }}" required maxlength="300" autocomplete="off"></label>
-  <label>Mã số thuế<input name="tax_code" value="{{ d.tax_code }}" inputmode="numeric" autocomplete="off"></label>
+  <label>Mã số thuế<input name="tax_code" value="{{ d.tax_code }}" autocomplete="off"></label>
   <label>Số điện thoại<input name="phones" value="{{ d.phones }}" inputmode="tel" placeholder="Ngăn cách bằng dấu phẩy" autocomplete="off"></label>
   <label>Địa chỉ<input name="address" value="{{ d.address }}" maxlength="2000" autocomplete="off"></label>
   <a class="qn-full" href="/nha-cung-cap/moi" target="_blank">Mở form đầy đủ ↗</a>

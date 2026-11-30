@@ -1,5 +1,5 @@
 """Nghiệp vụ Danh bạ khách: tạo, sửa, tìm, chống trùng. Quy tắc giữ đúng như app Danh bạ khách trên Apps Script."""
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.exc import StaleDataError
@@ -11,7 +11,7 @@ from .errors import BusinessError
 from .models import Customer, CustomerContact, CustomerPhone, User
 from .schemas import Confirmation, CustomerCreate, CustomerOut, CustomerPatch, Warning
 from .security import has_role
-from .text import digits_query, fold, phones, tax_code
+from .text import digits_query, fold, phones, tax_code, tax_digits
 
 CREDIT_ROLES = ("finance",)  # cộng thêm giám đốc (has_role tự cho phép)
 
@@ -42,7 +42,7 @@ def snapshot(c: Customer) -> dict:
 
 
 def _search_text(c: Customer) -> str:
-    parts = [c.code, c.name, c.tax_code, c.email, c.address, " ".join(c.old_codes or [])]
+    parts = [c.code, c.name, c.tax_code, tax_digits(c.tax_code) if "-" in c.tax_code else "", c.email, c.address, " ".join(c.old_codes or [])]
     parts += [p.phone for p in c.phones]
     for x in c.contacts:
         parts += [x.name, " ".join(x.phones)]
@@ -251,7 +251,7 @@ def matches(q: str) -> list:
     conds = [Customer.search_text.like(like_pattern(digits))] if phone_like else [and_(*tim.like_all(Customer.search_text, q))]
     if phone_like:
         conds.append(Customer.code.in_(select(CustomerPhone.customer_code).where(CustomerPhone.phone.like("%" + digits + "%"))))
-        conds.append(Customer.tax_code.like("%" + digits + "%"))
+        conds.append(func.replace(Customer.tax_code, "-", "").like("%" + digits + "%"))
     return [or_(*conds)]
 
 
