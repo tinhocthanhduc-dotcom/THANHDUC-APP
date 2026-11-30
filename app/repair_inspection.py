@@ -346,7 +346,7 @@ def tech_rule(session: Session, kind: str | None, user_id: int | None, day) -> C
                                         CommissionRule.effective_from <= day,
                                         or_(CommissionRule.user_id.is_(None), CommissionRule.user_id == user_id),
                                         or_(CommissionRule.service_kind.is_(None), CommissionRule.service_kind == kind),
-                                        or_(CommissionRule.service_kind.is_(None), CommissionRule.service_kind.notin_(('SAN_XUAT', 'GIAO_DON'))))
+                                        or_(CommissionRule.service_kind.is_(None), CommissionRule.service_kind.notin_(('SAN_XUAT', 'GIAO_DON', 'CHUYEN_MAY'))))
     rows = list(session.scalars(stmt))
     rows.sort(key=lambda r: (r.user_id is not None, r.service_kind is not None, r.effective_from, r.id), reverse=True)
     return rows[0] if rows else None

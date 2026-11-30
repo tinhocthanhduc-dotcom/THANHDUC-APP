@@ -53,9 +53,14 @@ def _record(session,user,action,row,before=None):
         str(getattr(row,'id',getattr(row,'month',''))),before,_snapshot(row),getattr(row,'reason',getattr(row,'note','')))
 
 
+# Loại quy tắc chỉ tính tiền cố định × số lượng (không %): sản phẩm đạt, lần giao đơn, chuyến nhận/trả máy xưởng.
+FIXED_KINDS=('SAN_XUAT','GIAO_DON','CHUYEN_MAY')
+TRIP_SOURCES=('NHAN_MAY','TRA_MAY')
+
+
 def _rule_values(session,data):
     target=data.get('target');kind=data.get('service_kind') or None;uid=data.get('user_id') or None
-    if target not in TARGETS or kind is not None and kind not in (*SERVICE_KINDS,'SAN_XUAT','GIAO_DON'):raise BusinessError('BAD_RULE','Vai trò hoặc loại phiếu không hợp lệ.')
+    if target not in TARGETS or kind is not None and kind not in (*SERVICE_KINDS,*FIXED_KINDS):raise BusinessError('BAD_RULE','Vai trò hoặc loại phiếu không hợp lệ.')
     try:
         uid=int(uid) if uid is not None else None
         pct=Decimal(str(data.get('pct',0)));fixed=Decimal(str(data.get('fixed_amount',0)))
@@ -133,7 +138,7 @@ def _draft_query(month):
     prior as (select l.source,l.order_id,l.ticket_id,l.production_id,l.delivery_id,sum(l.amount) previous from commission_lines l
          join commission_months m on m.month=l.month where l.month<:month and l.source<>'DIEU_CHINH'
          group by l.source,l.order_id,l.ticket_id,l.production_id,l.delivery_id),
-    finished as (select distinct on (s.ticket_id) s.ticket_id,s.actor_id,s.assignee_id,coalesce(tk.done_at,s.at) at from service_steps s
+    finished as (select distinct on (s.ticket_id) s.ticket_id,s.actor_id,s.assignee_id,s.action,coalesce(tk.done_at,s.at) at from service_steps s
          join service_tickets tk on tk.id=s.ticket_id
          where s.to_status='HOAN_THANH' and coalesce(tk.done_at,s.at)<:hi order by s.ticket_id,s.at,s.id),
     fees as (select ticket_id,sum(amount) base from service_lines where kind='PHI' group by ticket_id),
@@ -150,6 +155,20 @@ def _draft_query(month):
     -- TUẤN duyệt 16/11/2026: chi phí phát sinh đã duyệt (giá vốn chưa VAT) trừ vào nền hoa hồng thợ.
     texp as (select ticket_id,sum(cost)::bigint cost from service_expenses where ticket_id is not null
          and status in ('DA_DUYET','DA_HOAN') and decided_at<:hi group by ticket_id),
+    -- TUẤN 30/11/2026: thợ đi nhận máy về xưởng và thợ đi trả máy mỗi chuyến một khoản cố định (quy tắc Chuyến nhận/trả máy).
+    -- Một chuyến = cùng thợ, cùng khách, cùng ngày Việt Nam; tiền gắn vào phiếu có id nhỏ nhất của chuyến.
+    pickup as (select distinct on (s.ticket_id) s.ticket_id,s.actor_id user_id,s.at from service_steps s
+         join users u on u.id=s.actor_id where s.action='workshop' and 'technician'=any(u.roles) and s.at<:hi
+         order by s.ticket_id,s.at,s.id),
+    dropoff as (select f.ticket_id,coalesce(f.assignee_id,f.actor_id) user_id,f.at from finished f
+         join service_tickets t on t.id=f.ticket_id join users u on u.id=coalesce(f.assignee_id,f.actor_id)
+         where f.action<>'counter_return' and 'technician'=any(u.roles)
+           and (t.counter_intake or exists(select 1 from pickup k where k.ticket_id=t.id))),
+    trips as (select x.*,t.number,(x.at at time zone 'Asia/Ho_Chi_Minh')::date trip_day,
+           min(x.ticket_id) over w lead_id,count(*) over w machines
+         from (select 'NHAN_MAY'::text source,* from pickup union all select 'TRA_MAY',* from dropoff) x
+         join service_tickets t on t.id=x.ticket_id
+         window w as (partition by x.source,x.user_id,t.customer_code,(x.at at time zone 'Asia/Ho_Chi_Minh')::date)),
     sources as (
       select 'DON_BAN'::text source,'KINH_DOANH'::text target,o.created_by user_id,o.id order_id,null::bigint ticket_id,null::bigint production_id,null::bigint delivery_id,1::integer units,
         o.number,(o.created_at at time zone 'Asia/Ho_Chi_Minh')::date source_day,null::text service_kind,
@@ -190,16 +209,23 @@ def _draft_query(month):
         0,0,0,true,d.status='DA_HUY',case when d.status='DA_HUY' then 'Lần giao đã hủy' else '' end,coalesce(p.previous,0)
       from (__THO_GIAO__) d left join prior p on p.delivery_id=d.id and p.source='GIAO_DON'
       where d.delivered_at>=:start_at and d.delivered_at<:hi
+      union all
+      select x.source,'THO',x.user_id,null,x.ticket_id,null,null,1,x.number,x.trip_day,'CHUYEN_MAY',
+        0,0,0,true,false,
+        (case when x.source='NHAN_MAY' then 'Chuyến nhận máy về xưởng' else 'Chuyến trả máy' end)
+          ||(case when x.machines>1 then ' · '||x.machines||' máy' else '' end),coalesce(p.previous,0)
+      from trips x left join prior p on p.ticket_id=x.ticket_id and p.source=x.source
+      where x.ticket_id=x.lead_id and x.at>=:start_at and x.at<:hi
     ), selected as (
-      select s.*,r.id rule_id,case when s.source in ('PHIEU_SX','GIAO_DON') then 0 else coalesce(r.pct,0) end pct,coalesce(r.fixed_amount,0) fixed_amount,
+      select s.*,r.id rule_id,case when s.source in ('PHIEU_SX','GIAO_DON','NHAN_MAY','TRA_MAY') then 0 else coalesce(r.pct,0) end pct,coalesce(r.fixed_amount,0) fixed_amount,
         case when s.free or s.receivable=0 then 1::numeric else least(1::numeric,greatest(0::numeric,s.paid)/s.receivable) end paid_ratio
       from sources s left join lateral (select r.* from commission_rules r where r.target=s.target and r.replaced_at is null
         and (r.user_id is null or r.user_id=s.user_id) and (r.service_kind is null or r.service_kind=s.service_kind)
-        and (s.source<>'GIAO_DON' or r.service_kind='GIAO_DON')
+        and (s.source not in ('GIAO_DON','NHAN_MAY','TRA_MAY') or r.service_kind=s.service_kind)
         and r.effective_from<=s.source_day
         order by (case when s.source='PHIEU_SX' then r.service_kind='SAN_XUAT' else false end) desc nulls last,(r.user_id is not null) desc,(r.service_kind is not null) desc,r.effective_from desc,r.id desc limit 1) r on true
     ), earned as (
-      select s.*,case when excluded then 0 when source in ('PHIEU_SX','GIAO_DON') then fixed_amount*units else round((fixed_amount+pct/100*
+      select s.*,case when excluded then 0 when source in ('PHIEU_SX','GIAO_DON','NHAN_MAY','TRA_MAY') then fixed_amount*units else round((fixed_amount+pct/100*
         case when source='DON_BAN' then greatest(0,base) when free then 0 else base end)*paid_ratio) end::bigint entitled
       from selected s
     )
@@ -207,7 +233,7 @@ def _draft_query(month):
       entitled,previous,(entitled-previous)::bigint amount,
       case when rule_id is null and not excluded then 'Chưa có quy tắc' when note<>'' then note when excluded and source='DON_BAN' then 'Đơn có hàng thanh lý' when entitled<previous then 'Chênh lệch quy tắc / tiền đã thu' when free and source='PHIEU_DV' then 'Miễn phí: chỉ tiền cố định' else '' end note,
       (rule_id is null and not excluded) missing_rule,number,source_day
-    from earned where entitled<>previous or (rule_id is null and not excluded and source<>'GIAO_DON')
+    from earned where entitled<>previous or (rule_id is null and not excluded and source not in ('GIAO_DON','NHAN_MAY','TRA_MAY'))
     """
     query=query.replace('__THO_GIAO__',kpi.THO_GIAO).replace('__MARGINS__',margins).replace('__ORDER_PAID__',orders_paid).replace('__TICKET_PAID__',tickets_paid)
     return query,dict(month=month,hi=hi,start_at=datetime.combine(start,time.min,TZ))

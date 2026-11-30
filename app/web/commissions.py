@@ -18,7 +18,7 @@ from .dispatch import _csv_text
 from .money_input import parse_money
 
 router=APIRouter()
-KIND_LABELS={'SAN_XUAT':'Sản xuất','GIAO_DON':'Giao đơn bán','SUA_TAI_CHO':'Sửa tại chỗ','MANG_VE':'Mang về','BAO_HANH':'Bảo hành','MUC_DINH_KY':'Mực định kỳ'}
+KIND_LABELS={'SAN_XUAT':'Sản xuất','GIAO_DON':'Giao đơn bán','CHUYEN_MAY':'Chuyến nhận/trả máy xưởng','SUA_TAI_CHO':'Sửa tại chỗ','MANG_VE':'Mang về','BAO_HANH':'Bảo hành','MUC_DINH_KY':'Mực định kỳ'}
 
 
 def director_user(user:User=Depends(web_user)):svc._director(user);return user
@@ -133,15 +133,15 @@ def _rules(request,session,user,error=None,form=None):
         error=error.message if error else None,error_code=error.code if error else '',status=error.status if error else 200)
 
 
-THO_ORDER=('SUA_TAI_CHO','MANG_VE','BAO_HANH','MUC_DINH_KY','SAN_XUAT','GIAO_DON',None)
+THO_ORDER=('SUA_TAI_CHO','MANG_VE','BAO_HANH','MUC_DINH_KY','SAN_XUAT','GIAO_DON','CHUYEN_MAY',None)
 
 
 def _rule_text(r):
-    """Câu đọc được cho một quy tắc. Chỉ diễn giải, không đổi cách tính (PHIEU_SX/GIAO_DON bỏ % trong draft)."""
+    """Câu đọc được cho một quy tắc. Chỉ diễn giải, không đổi cách tính (PHIEU_SX/GIAO_DON/chuyến máy bỏ % trong draft)."""
     pct=f"{r.pct.normalize():f}".replace('.',',');fixed=f"{r.fixed_amount:,}".replace(',','.')+'đ'
     if r.target=='KINH_DOANH':return pct+'% lãi gộp',''
-    if r.service_kind in ('SAN_XUAT','GIAO_DON'):
-        unit='mỗi sản phẩm đạt' if r.service_kind=='SAN_XUAT' else 'mỗi lần giao'
+    if r.service_kind in ('SAN_XUAT','GIAO_DON','CHUYEN_MAY'):
+        unit={'SAN_XUAT':'mỗi sản phẩm đạt','GIAO_DON':'mỗi lần giao'}.get(r.service_kind,'mỗi chuyến')
         text=fixed+' '+unit if r.fixed_amount else 'Không tính'
         return text,('Loại này không tính theo %, phần '+pct+'% không có tác dụng.' if r.pct else '')
     parts=([pct+'% tiền công'] if r.pct else [])+([fixed+' mỗi phiếu'] if r.fixed_amount else [])
@@ -165,6 +165,7 @@ def _rule_groups(rows,today):
         found=default if kind is None else items([x for x in tho if x[0].service_kind==kind])
         if found:fallback=''
         elif kind=='GIAO_DON':fallback='Chưa có quy tắc · không tính hoa hồng giao đơn'
+        elif kind=='CHUYEN_MAY':fallback='Chưa có quy tắc · không tính hoa hồng chuyến nhận/trả máy'
         elif base:fallback='Theo mức mặc định: '+base['text']
         else:fallback='Chưa có quy tắc · không tính'
         lines.append(dict(kind=kind or '',label=KIND_LABELS[kind] if kind else 'Mặc định · các loại còn lại',items=found,fallback=fallback))
