@@ -2279,6 +2279,10 @@ main:has(> .page-mid) { max-width: 752px; }
 .lf-dates[open] > summary, .lf-dates.on > summary { border-color: var(--info-solid); color: var(--info-solid); }
 .lf-date-row { position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; display: flex; gap: 8px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
 .lf-date-row label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
+.lf-date-row:has(.lf-date-presets) { flex-wrap: wrap; width: max-content; max-width: min(92vw, 420px); }
+.lf-date-presets { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.lf-date-presets .chip { min-height: 36px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--text); text-decoration: none; font-size: .9rem; }
+.lf-date-presets .chip.on { border-color: var(--info-solid); color: var(--info-solid); background: var(--info-bg); }
 .list-frame .table-scroll { border-top: 1px solid var(--line); }
 .list-frame .list-table tr[data-href] { cursor: pointer; }
 .list-frame .list-table tr[data-href]:hover td { background: var(--bg); }

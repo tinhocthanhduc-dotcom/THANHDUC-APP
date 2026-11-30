@@ -767,8 +767,14 @@ PRIORITY_RANK = {"KHAN": 0, "GAP": 1, "THUONG": 2}
 
 
 def _search_stmt(user: User, status: str | None = None, assignee_id: int | None = None, overdue: bool = False,
-                 q: str | None = None, statuses=None, kind=_ANY, unassigned: bool = False):
+                 q: str | None = None, statuses=None, kind=_ANY, unassigned: bool = False,
+                 received_from: datetime | None = None, received_to: datetime | None = None):
     stmt = select(ServiceTicket)
+    # Lọc ngày nhận phiếu (created_at): từ đầu ngày received_from tới trước received_to (đã cộng 1 ngày).
+    if received_from is not None:
+        stmt = stmt.where(ServiceTicket.created_at >= received_from)
+    if received_to is not None:
+        stmt = stmt.where(ServiceTicket.created_at < received_to)
     if _own_only(user):
         stmt = stmt.where(ServiceTicket.assignee_id == user.id, ~((ServiceTicket.status=='TAM_DUNG') & (ServiceTicket.hold_reason=='CHO_SUA_XUONG')))
     if status is not None:
@@ -795,8 +801,9 @@ def _search_stmt(user: User, status: str | None = None, assignee_id: int | None 
 
 def search(session: Session, user: User, status: str | None = None, assignee_id: int | None = None,
            overdue: bool = False, q: str | None = None, limit: int | None = None, *, statuses=None, kind=_ANY,
-           unassigned: bool = False, offset: int = 0, by_priority: bool = False) -> list[ServiceTicket]:
-    stmt = _search_stmt(user, status, assignee_id, overdue, q, statuses, kind, unassigned)
+           unassigned: bool = False, offset: int = 0, by_priority: bool = False,
+           received_from: datetime | None = None, received_to: datetime | None = None) -> list[ServiceTicket]:
+    stmt = _search_stmt(user, status, assignee_id, overdue, q, statuses, kind, unassigned, received_from, received_to)
     # Quá hạn lâu nhất lên đầu, phiếu không có hạn xếp sau.
     if overdue:
         order = (ServiceTicket.due_at.asc().nulls_last(), ServiceTicket.id.desc())
@@ -809,9 +816,10 @@ def search(session: Session, user: User, status: str | None = None, assignee_id:
 
 
 def count_by_status(session: Session, user: User, assignee_id: int | None = None, overdue: bool = False,
-                    q: str | None = None, kind=_ANY, unassigned: bool = False) -> dict[str, int]:
+                    q: str | None = None, kind=_ANY, unassigned: bool = False,
+                    received_from: datetime | None = None, received_to: datetime | None = None) -> dict[str, int]:
     """Số phiếu theo trạng thái với cùng bộ lọc của danh sách (trừ lọc trạng thái)."""
-    sub = _search_stmt(user, None, assignee_id, overdue, q, None, kind, unassigned).subquery()
+    sub = _search_stmt(user, None, assignee_id, overdue, q, None, kind, unassigned, received_from, received_to).subquery()
     return dict(session.execute(select(sub.c.status, func.count()).group_by(sub.c.status)).all())
 
 
