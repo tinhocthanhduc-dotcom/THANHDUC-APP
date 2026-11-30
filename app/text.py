@@ -41,13 +41,22 @@ def phones(values: list[str] | str | None) -> list[str]:
 
 
 def tax_code(value: str | None) -> str:
-    v = re.sub(r"[ .-]", "", str(value or "")).strip()
+    """MST công ty 10 số; MST chi nhánh/đơn vị phụ thuộc lưu đúng mẫu thuế: 10 số, gạch ngang, 3 số (0303883266-007).
+
+    Gõ liền 13 số hoặc có khoảng trắng/chấm vẫn nhận, tự đưa về mẫu có gạch ngang.
+    """
+    v = re.sub(r"[ .\-–—_/]", "", str(value or "")).strip()
     # Sheet làm mất số 0 đầu của MST 10 hoặc 13 số.
     if re.fullmatch(r"\d{9}|\d{12}", v):
         v = "0" + v
     if v and not re.fullmatch(r"\d{10}|\d{13}", v):
-        raise BusinessError("INVALID_TAX", f"MST phải có 10 hoặc 13 chữ số: {value}")
-    return v
+        raise BusinessError("INVALID_TAX", f"MST phải có 10 số, hoặc 10 số - 3 số với chi nhánh (vd 0303883266-007): {value}")
+    return f"{v[:10]}-{v[10:]}" if len(v) == 13 else v
+
+
+def tax_digits(value: str | None) -> str:
+    """MST chỉ còn chữ số, để tìm khi người dùng gõ liền không gạch."""
+    return re.sub(r"\D", "", str(value or ""))
 
 
 def digits_query(q: str) -> str:

@@ -10,7 +10,7 @@ from .errors import BusinessError
 from .models import StockBalance, Supplier, User, Warehouse
 from .schemas import SupplierOut, WarehouseOut
 from .security import has_role
-from .text import fold, phones, tax_code
+from .text import fold, phones, tax_code, tax_digits
 from . import search as tim
 
 WRITERS = ("warehouse",)
@@ -53,7 +53,7 @@ def _normalize(model, data):
 
 
 def _search_text(row):
-    return fold(" ".join([row.code, row.name, row.tax_code, *row.phones, row.address]))
+    return fold(" ".join([row.code, row.name, row.tax_code, tax_digits(row.tax_code) if "-" in row.tax_code else "", *row.phones, row.address]))
 
 
 def _save(session, user, row, before):

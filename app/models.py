@@ -66,7 +66,7 @@ class Customer(Base):
     code: Mapped[str] = mapped_column(String(16), primary_key=True)
     kind: Mapped[str] = mapped_column(String(16), default="CA_NHAN")
     name: Mapped[str] = mapped_column(String(300))
-    tax_code: Mapped[str] = mapped_column(String(13), default="")
+    tax_code: Mapped[str] = mapped_column(String(14), default="")
     email: Mapped[str] = mapped_column(String(200), default="")
     address: Mapped[str] = mapped_column(Text, default="")
     note: Mapped[str] = mapped_column(Text, default="")
@@ -212,7 +212,7 @@ class Supplier(Base):
 
     code: Mapped[str] = mapped_column(String(16), primary_key=True)
     name: Mapped[str] = mapped_column(String(300))
-    tax_code: Mapped[str] = mapped_column(String(13), default="")
+    tax_code: Mapped[str] = mapped_column(String(14), default="")
     phones: Mapped[list[str]] = mapped_column(ARRAY(String(11)), default=list)
     address: Mapped[str] = mapped_column(Text, default="")
     note: Mapped[str] = mapped_column(Text, default="")

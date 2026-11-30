@@ -311,8 +311,12 @@ def reply_box(session: Session, staff: User, read: dict) -> tuple[str, str]:
 
 def _supplier(session: Session, h: dict) -> Supplier | None:
     from . import inventory_catalogs
-    mst = re.sub(r'\D', '', str(h.get('mst') or ''))
-    if len(mst) >= 10:
+    from .text import tax_code
+    try:
+        mst = tax_code(h.get('mst'))
+    except BusinessError:
+        mst = ''
+    if mst:
         row = session.scalars(select(Supplier).where(Supplier.tax_code == mst, Supplier.active.is_(True))).first()
         if row is not None:
             return row

@@ -24,7 +24,7 @@
     <label class="{{ ui.invalid(fe,'name') }}">Tên khách<input name="name" value="{{ c.name }}" required maxlength="300" placeholder="Họ tên hoặc tên công ty"{{ ui.described(fe,'name') }}>{{ ui.field_error(fe,'name') }}</label>
     <div class="row2">
       <label class="{{ ui.invalid(fe,'phones') }}">Số điện thoại<input name="phones" value="{{ c.phones | join(', ') }}" inputmode="tel" placeholder="Nhiều số cách nhau bằng dấu phẩy" data-dup-check="phone" data-dup-target="#dup-main"{{ ui.described(fe,'phones') }}>{{ ui.field_error(fe,'phones') }}</label>
-      <label class="{{ ui.invalid(fe,'tax_code') }}">MST<input name="tax_code" value="{{ c.tax_code }}" inputmode="numeric" placeholder="Công ty cần MST hoặc SĐT" data-dup-check="tax" data-dup-target="#dup-main"{{ ui.described(fe,'tax_code') }}>{{ ui.field_error(fe,'tax_code') }}</label>
+      <label class="{{ ui.invalid(fe,'tax_code') }}">MST<input name="tax_code" value="{{ c.tax_code }}" placeholder="Công ty cần MST hoặc SĐT" data-dup-check="tax" data-dup-target="#dup-main"{{ ui.described(fe,'tax_code') }}>{{ ui.field_error(fe,'tax_code') }}</label>
     </div>
     {% if error_detail and error_detail.existing %}<div class="kh-dup" role="status"><span aria-hidden="true">!</span><div><b>Trùng với {{ error_detail.existing }} · {{ error_detail.name }}</b><small>Cùng một người thì dùng khách cũ, khỏi tạo trùng.</small>
       <div class="kh-dup-actions">{% if return_to %}<a class="btn btn-new" data-use-customer href="{{ return_to }}?customer_code={{ error_detail.existing | urlencode }}">Dùng khách này</a>{% endif %}<a class="btn btn-ghost" href="/khach-hang/{{ error_detail.existing }}" target="_blank">Mở khách cũ</a></div></div></div>{% endif %}
