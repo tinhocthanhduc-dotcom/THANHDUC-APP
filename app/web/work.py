@@ -99,6 +99,33 @@ def _when(row, key, now):
     return WHY.get(key, 'Quá hạn')
 
 
+# TUẤN 30/11/2026: một đơn bán vừa chờ thợ nhận vừa chờ kho giao hiện MỘT dòng ở Làm ngay,
+# ghi đủ các bước còn chờ, mỗi bước một nút; số tiền chỉ hiện một lần.
+ORDER_KINDS = ('order', 'delivery')
+
+
+def _merge_orders(hot):
+    out, seen, merged = [], {}, 0
+    for row in hot:
+        if row.get('kind') not in ORDER_KINDS:
+            out.append(row)
+            continue
+        first = seen.get(row['id'])
+        if first is None:
+            row = dict(row, steps=[dict(key=row['group_key'], title=row['group_title'], area=row['area'], area_name=row['area_name'], verb=row['verb'], link=row['link'])])
+            seen[row['id']] = row
+            out.append(row)
+            continue
+        merged += 1
+        first['red'] = first['red'] or row['red']
+        if not any(st['link'] == row['link'] and st['verb'] == row['verb'] for st in first['steps']):
+            first['steps'].append(dict(key=row['group_key'], title=row['group_title'], area=row['area'], area_name=row['area_name'], verb=row['verb'], link=row['link']))
+    for row in out:
+        if len(row.get('steps') or ()) < 2:
+            row.pop('steps', None)
+    return out, merged
+
+
 def page(request: Request, user, session):
     key = request.query_params.get('nhom', '')
     try:
@@ -137,15 +164,17 @@ def page(request: Request, user, session):
                     when=_when(row, g['key'], clock), red=red, area=_area(user, g['key']), area_name=AREA_NAMES[_area(user, g['key'])]))
     order = {k: i for i, k in enumerate(URGENT)}
     hot.sort(key=lambda r: (not r['red'], order.get(r['group_key'], -1), r.get('appointment_at') or r.get('due_at') or clock))
+    hot, merged = _merge_orders(hot)
     # Nhóm gấp có nhiều hơn số dòng đang hiện thì có link Xem tất cả.
     shown_hot = hot[:NOW_SHOWN]
-    now_more = [g for g in shown if g['key'] in URGENT and g['count'] > sum(1 for r in shown_hot if r['group_key'] == g['key'])]
+    now_more = [g for g in shown if g['key'] in URGENT and g['count'] > sum(1 for r in shown_hot if g['key'] in [r['group_key']] + [st['key'] for st in r.get('steps', ())])]
+    total -= merged
     late_left = lambda g: 0 if g['key'] in CALM else sum(1 for r in g['rows'] if r.get('overdue'))
     day = [g for g in shown if _band(g['key']) == 'day' and g['count'] > late_left(g) and g['key'] not in CALM]
     # TUẤN 2026-10-27: nhóm mua hàng gập thành một dòng như phần tiền, nằm dưới Trong ngày.
     buy = [g for g in shown if g['key'] in CALM and g['count']]
     money = [g for g in shown if _band(g['key']) == 'money' and g['count'] > late_left(g)]
-    counts = dict(now=sum(g['count'] for g in shown if g['key'] in URGENT) + sum(late_left(g) for g in shown if g['key'] not in URGENT),
+    counts = dict(now=sum(g['count'] for g in shown if g['key'] in URGENT) + sum(late_left(g) for g in shown if g['key'] not in URGENT) - merged,
         day=sum(g['count'] - late_left(g) for g in day), buy=sum(g['count'] for g in buy), money=sum(g['count'] - late_left(g) for g in money), kho=kho_n)
     link = lambda xem, khu: '/viec-cua-toi' + ('?' + urlencode({k: v for k, v in (('xem', xem), ('khu', khu)) if v}) if xem or khu else '')
     tiles = [dict(label=label, n=counts[band], sub=sub, href=link('' if view == band else band, area_key),

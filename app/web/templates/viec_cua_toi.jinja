@@ -39,7 +39,14 @@
 <div class="wk-grp"><b>{{ group.title }} · <span class="work-count" data-work-count>{{ group.count - late_n }}</span></b>{% if hints.get(group.key) %}<small>{{ hints[group.key] }}</small>{% endif %}{% if group.count > 5 %}<a class="wk-all" href="{{ group.link }}">Xem tất cả {{ group.count }} ›</a>{% endif %}</div>
 <div class="work-list">{% for row in rest[:5] %}{{ item(row, row.next_label or verbs.get(group.key, 'Mở'), labels.get(row.kind, {}).get(row.status, row.status)) }}{% endfor %}{% if late_n %}<p class="wk-moved">{{ late_n }} việc quá hạn của nhóm này ở khung Làm ngay.</p>{% endif %}</div>
 </div>{% endmacro %}
-{% macro hot_row(row) %}<a class="work-hot{% if row.red %} work-overdue{% endif %}" href="{{ row.link }}">
+{% macro hot_row(row) %}{% if row.steps %}{# TUẤN 30/11/2026: một đơn bán nhiều bước còn chờ = một dòng, mỗi bước một nút. #}<div class="work-hot work-hot-multi{% if row.red %} work-overdue{% endif %}" data-hot-order="{{ row.id }}">
+<span class="wh-when"><b>{{ row.when }}</b>{% for st in row.steps %}<small>· {{ st.title }}</small>{% endfor %}</span>
+<a class="wh-no" href="/don-ban/{{ row.id }}">{{ row.number }}</a>
+<span class="work-main"><span class="work-who">{% for area in row.steps|map(attribute='area_name')|unique %}<span class="wh-area wa-{{ (row.steps|selectattr('area_name','equalto',area)|first).area }}">{{ area }}</span>{% endfor %}{{ row.customer }}</span>
+{% if row.address %}<span class="work-sub">{{ row.address }}</span>{% endif %}</span>
+<span class="wk-money">{% if row.amount %}<strong class="work-money">{{ row.amount|money }} đồng</strong>{% endif %}</span>
+<span class="wh-acts">{% for st in row.steps %}<a class="work-go{% if loop.index > 1 %} work-go-2{% endif %}" href="{{ st.link }}">{{ st.verb }} ›</a>{% endfor %}</span></div>
+{% else %}<a class="work-hot{% if row.red %} work-overdue{% endif %}" href="{{ row.link }}">
 <span class="wh-when"><b>{{ row.when }}</b><small>{{ row.group_title }}</small></span>
 <span class="wh-no">{{ row.number }}</span>
 <span class="work-main"><span class="work-who"><span class="wh-area wa-{{ row.area }}">{{ row.area_name }}</span>{{ row.customer }}</span>
@@ -49,7 +56,7 @@
 {% if row.kind=='stock' %}<span class="work-sub">{{ row.warehouse_code }} · Tồn {{ row.qty }} · Mức tối thiểu {{ row.min_qty }}</span>{% endif %}
 {% if row.damaged %}<span class="chip-bad">Hư hỏng · Thợ báo hư</span>{% endif %}</span>
 <span class="wk-money">{% if row.amount %}<strong class="work-money">{{ row.amount|money }} đồng</strong>{% endif %}</span>
-<span class="work-go">{{ row.verb }} ›</span></a>{% endmacro %}
+<span class="work-go">{{ row.verb }} ›</span></a>{% endif %}{% endmacro %}
 {% set idle = groups|rejectattr('count')|list %}
 <div class="page-wide work-page">
 {% call ui.page_head('Việc của tôi', sub=('Đang xem một nhóm việc' if selected_group else '')) %}{% if selected_group %}<a class="btn btn-ghost" href="/viec-cua-toi">Tất cả nhóm việc</a>{% elif shortcuts %}<details class="work-new"><summary class="btn btn-new">+ Tạo mới</summary><div class="work-new-menu">{% for label,href in shortcuts %}<a href="{{ href }}" data-work-shortcut>{{ label }}</a>{% endfor %}</div></details>{% endif %}{% endcall %}

@@ -509,6 +509,10 @@ dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .wa-kh { background: var(--area-kh-bg); color: var(--area-kh); } .wa-tc { background: var(--area-tc-bg); color: var(--area-tc); }
 .work-hot .work-go { min-height: 40px; padding: 0 14px; border-width: 1.5px; border-radius: 10px; font-size: .9rem; }
 .work-hot:hover .work-go { background: var(--accent); color: var(--accent-text); }
+.wh-acts { display: grid; gap: 6px; justify-items: stretch; }
+.work-hot-multi:hover .work-go { background: none; color: var(--accent); }
+.work-hot-multi .work-go:hover { background: var(--accent); color: var(--accent-text); }
+.work-hot-multi .work-go { justify-content: center; text-decoration: none; }
 .wk-more { margin: 0; padding: 10px 16px; border-top: 1px solid var(--line); font-size: .85rem; color: var(--muted); }
 .work-calm { margin: 0; padding: 12px 16px; border-radius: 12px; background: var(--ok-bg, var(--tag)); color: var(--ok); font-weight: 600; }
 .work-day .wk-grp, .work-cash .wk-grp { background: var(--tag); } .work-day .wk-grp b, .work-cash .wk-grp b { color: var(--text); }
@@ -516,6 +520,7 @@ dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
   .work-hot { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "when no" "main main" "money money" "go go"; gap: 4px 8px; padding: 10px 12px; }
   .wh-when { grid-area: when; } .wh-no { grid-area: no; } .work-hot .work-main { grid-area: main; } .work-hot .wk-money { grid-area: money; text-align: left; }
   .work-hot .work-go { grid-area: go; justify-self: stretch; justify-content: center; }
+  .work-hot .wh-acts { grid-area: go; grid-template-columns: 1fr 1fr; }
   .wk-band-h small, .wk-sum, .work-page .tile .t-sub { display: none; }
   .wk-band-h { padding: 10px 12px; }
 }

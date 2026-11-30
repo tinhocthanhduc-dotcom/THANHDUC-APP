@@ -207,3 +207,35 @@ def test_web_order_page_shows_suggestion_and_claim_hint(db, setup, client):
     service_login(client, p['dispatcher'])
     page = client.get(f'/giao-don/{o.id}').text
     assert 'data-delivery-best' in page and 'data-claim-open' in page and 'id="giao-tho"' in page
+
+
+def test_viec_merges_unclaimed_and_waiting_into_one_row(db, setup, client):
+    """TUẤN 30/11/2026: một đơn vừa chưa ai nhận vừa chờ giao = một dòng Làm ngay, đủ hai nút, tiền một lần."""
+    p = setup
+    o = waiting(db, p)
+    db.execute(text("UPDATE sales_orders SET confirmed_at = :at WHERE id=:id"), dict(id=o.id, at=my_work._now() - timedelta(minutes=31))); db.commit()
+    keys = {g['key'] for g in my_work.collect(db, p['director']) if any(r['id'] == o.id for r in g['rows'])}
+    assert {'delivery_unclaimed', 'orders_waiting'} <= keys
+    service_login(client, p['director'])
+    page = client.get('/viec-cua-toi').text
+    now_box = page[page.index('id="lam-ngay"'):]
+    now_box = now_box[:now_box.index('</section>')]
+    assert now_box.count(f'data-hot-order="{o.id}"') == 1
+    row = now_box[now_box.index(f'data-hot-order="{o.id}"'):]
+    row = row[:row.index('</div>')]
+    assert row.count(o.number) == 1 and 'Giao thợ ›' in row and 'Giao hàng ›' in row
+    assert f'href="/giao-don/{o.id}"' in row
+    assert 'Đơn thợ giao chưa ai nhận' in row and 'Đơn đã chốt · chờ giao hàng' in row
+    assert now_box.count(f'>{o.number}<') == 1
+
+
+def test_merge_orders_keeps_other_rows():
+    from app.web.work import _merge_orders
+    base = dict(red=False, area='sv', area_name='Dịch vụ', when='x', group_title='g')
+    rows = [dict(base, id=1, kind='delivery', group_key='delivery_unclaimed', verb='Giao thợ', link='/giao-don/1'),
+            dict(base, id=1, kind='service', group_key='service_unassigned', verb='Giao thợ', link='/dich-vu/1'),
+            dict(base, id=1, kind='order', group_key='orders_waiting', verb='Giao hàng', link='/kho/giao/1', red=True)]
+    out, merged = _merge_orders(rows)
+    assert merged == 1 and [r['kind'] for r in out] == ['delivery', 'service']
+    assert out[0]['red'] and [s['verb'] for s in out[0]['steps']] == ['Giao thợ', 'Giao hàng']
+    assert 'steps' not in out[1]
