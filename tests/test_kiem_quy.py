@@ -88,7 +88,7 @@ def test_web_so_quy_kiem_quy_va_duyet_tai_dong(client, db, cash_people):
     opening(db, cash_people, 5_000_000)
     csrf = web_login(client, cash_people['finance'])
     page = client.get('/so-quy/QUY-TM').text
-    assert 'href="/so-quy/QUY-TM/kiem-quy"' in page and 'Lịch sử kiểm quỹ' in page
+    assert 'href="/so-quy/QUY-TM/kiem-quy"' in page and 'Lịch sử kiểm quỹ' in page and 'class="kq-head-acts"' in page
     form = client.get('/so-quy/QUY-TM/kiem-quy').text
     assert 'data-book="5000000"' in form and 'Gửi giám đốc duyệt' in form and 'kiem-quy.js' in form
     r = client.post('/so-quy/QUY-TM/kiem-quy', data=dict(csrf=csrf, real_amount='4.800.000', note=''))

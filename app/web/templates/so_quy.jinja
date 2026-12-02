@@ -3,7 +3,7 @@
 {% block title %}Sổ quỹ {{ r.fund.code }}{% endblock %}
 {% block main %}
 <div class="po-page debt-page cash-book">
-<div class="recv-head"><a class="btn" href="/quy" aria-label="Quay lại quỹ">←</a><div><h1>Sổ quỹ {{ r.fund.code }}</h1><p class="hint">{{ r.fund.name }}</p></div><a class="btn btn-ghost" href="/thu-chi/moi">+ Lập phiếu</a><a class="btn btn-new" href="/so-quy/{{ r.fund.code }}/kiem-quy">Kiểm quỹ</a></div>
+<div class="recv-head"><a class="btn" href="/quy" aria-label="Quay lại quỹ">←</a><div><h1>Sổ quỹ {{ r.fund.code }}</h1><p class="hint">{{ r.fund.name }}</p></div><span class="kq-head-acts"><a class="btn btn-ghost" href="/thu-chi/moi">+ Lập phiếu</a><a class="btn btn-new" href="/so-quy/{{ r.fund.code|urlquote }}/kiem-quy">Kiểm quỹ</a></span></div>
 {% if kiem %}<p class="alert ok" role="status" data-kq-saved="{{ kiem }}">{{ {'KHOP':'Đã lưu lần kiểm: khớp với sổ.','CHO_DUYET':'Đã gửi giám đốc duyệt phần chênh lệch.','DA_GHI':'Đã ghi sổ phiếu chênh lệch.'}.get(kiem,'Đã lưu.') }}</p>{% endif %}
 {% set last = counts[0] if counts else none %}{% if last %}<p class="kq-last">Lần kiểm gần nhất: <b>{{ last.count_date.strftime('%d/%m/%Y') }}</b> · {{ count_names.get(last.counted_by,'') }} <span class="kq-chip s-{{ last.status }}">{{ 'Khớp' if last.status=='KHOP' else count_states[last.status] ~ ' · ' ~ ('thiếu ' if last.diff<0 else 'thừa ') ~ (last.diff|abs|money) }}</span> <a href="#kiem-quy">Lịch sử kiểm quỹ</a></p>{% endif %}
 <form class="card form stock-filter"><div class="row2"><label>Từ ngày<input type="date" name="from" value="{{ start }}" required></label><label>Đến ngày<input type="date" name="to" value="{{ end }}" required></label></div><button>Lọc</button></form>

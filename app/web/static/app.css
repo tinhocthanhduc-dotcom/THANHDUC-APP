@@ -5906,3 +5906,6 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .tc-fund b { font-size: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tc-fund-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .tc-fund-acts .btn { min-height: 40px; }
+/* Sổ quỹ: 2 nút đầu trang không bị ép 44px của nút ← (02/12/2026) */
+.kq-head-acts { display: flex; flex-wrap: wrap; gap: 8px; flex: none; justify-content: flex-end; }
+.kq-head-acts .btn { width: auto; height: auto; min-height: 44px; padding: 8px 14px; font-size: .95rem; white-space: nowrap; }
