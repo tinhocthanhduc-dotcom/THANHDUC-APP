@@ -180,7 +180,9 @@ def listing(request: Request,user: User=Depends(finance_user),session: Session=D
         ('doi_tuong',cash_view.WHO.get(filters['doi_tuong'],''))) if filters.get(key)]
     return render(request,'thu_chi_ds.jinja',rows=shown,page=page,tiles=tiles,tabs=tabs,chips=chips,link=link,sums=sums,filters=filters,kinds=docs.KINDS,states=docs.STATES,
                   info=info,cat_chips=cat_chips,cat_dir=cat_dir,categories=categories,who_kinds=cash_view.WHO,no_category=cash_view.NO_CATEGORY,
-                  funds=list(session.scalars(select(Fund).order_by(Fund.code))),error=error,status=error.status if error else 200)
+                  funds=(funds:=list(session.scalars(select(Fund).order_by(Fund.code)))),error=error,status=error.status if error else 200,
+                  # 02/12/2026: TUẤN không tìm thấy Sổ quỹ → mỗi quỹ đang dùng có ô số dư + Sổ quỹ + Kiểm quỹ ngay đầu trang.
+                  fund_cards=[f for f in funds if f.active],fund_balances=posting.balances(session,user,[f.code for f in funds if f.active]))
 
 
 @router.get('/thu-chi/tim/{target}')

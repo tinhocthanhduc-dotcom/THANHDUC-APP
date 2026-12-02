@@ -5899,3 +5899,10 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .kq-minus { color: #c62828; }
 .kq-plus { color: #b45309; }
 .kq-scroll { overflow-x: auto; }
+/* Thu chi: ô từng quỹ có Sổ quỹ + Kiểm quỹ (02/12/2026) */
+.tc-funds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; margin: 0 0 12px; }
+.tc-fund { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--line, #dbe1ea); border-radius: 8px; background: var(--card, #fff); min-width: 0; }
+.tc-fund-name { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.tc-fund b { font-size: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tc-fund-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.tc-fund-acts .btn { min-height: 40px; }
