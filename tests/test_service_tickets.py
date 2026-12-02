@@ -241,13 +241,13 @@ def test_api_phieu_dich_vu(client, login, db):
     r = client.post(f"/service-tickets/{tid}/transition", json={"to_status": "DA_NHAN"}, headers=tho)
     assert r.status_code == 200, r.text
     r = client.post(f"/service-tickets/{tid}/transition",
-                    json={"to_status": "DA_HEN", "appointment_at": "2026-12-01T09:00:00+07:00"}, headers=tho)
+                    json={"to_status": "DA_HEN", "appointment_at": "2099-12-01T09:00:00+07:00"}, headers=tho)
     assert r.status_code == 200
-    assert datetime.fromisoformat(r.json()["due_at"]) == datetime(2026, 12, 1, 2, tzinfo=UTC)
+    assert datetime.fromisoformat(r.json()["due_at"]) == datetime(2099, 12, 1, 2, tzinfo=UTC)
     r = client.get(f"/service-tickets/{tid}", headers=tho)
     assert [s["to_status"] for s in r.json()["steps"]] == ["MOI", "DA_GIAO", "DA_NHAN", "DA_HEN"]
     assert [x["id"] for x in client.get("/service-tickets", headers=tho).json()] == [tid]
     # Giờ hẹn không có múi giờ bị từ chối.
-    r = client.post(f"/service-tickets/{tid}/transition", json={"to_status": "DA_HEN", "appointment_at": "2026-12-01T09:00:00"}, headers=tho)
+    r = client.post(f"/service-tickets/{tid}/transition", json={"to_status": "DA_HEN", "appointment_at": "2099-12-01T09:00:00"}, headers=tho)
     assert r.status_code == 422
     assert db.scalar(select(ServiceStep.id).order_by(ServiceStep.id.desc()).limit(1)) == 4
