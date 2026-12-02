@@ -5875,3 +5875,37 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .rq-ckc-amt { margin-left: auto; font-variant-numeric: tabular-nums; }
 .rq-count-ck .rq-ref { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
 .rq-count-ck .rq-ref input { min-height: 44px; font-size: 16px; }
+/* Kiểm quỹ (TUẤN duyệt mẫu 02/12/2026) */
+.kq-page { max-width: 560px; }
+.kq-form { display: grid; gap: 14px; }
+.kq-form label { font-weight: 700; display: flex; flex-direction: column; gap: 4px; }
+.kq-form label small { font-weight: 400; color: var(--muted); }
+.kq-form input, .kq-form textarea { font-size: 16px; min-height: 44px; }
+.kq-book { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; padding: 10px 12px; border: 1px solid var(--line, #dbe1ea); border-radius: 8px; }
+.kq-book b { font-size: 20px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.kq-diff { border: 2px solid var(--line, #dbe1ea); border-radius: 10px; padding: 12px; text-align: center; color: var(--muted); }
+.kq-diff b { display: block; font-size: 26px; white-space: nowrap; }
+.kq-diff.kq-thieu { border-color: #c62828; color: #c62828; }
+.kq-diff.kq-thua { border-color: #b45309; color: #b45309; }
+.kq-diff.kq-khop { border-color: #16a34a; color: #16a34a; }
+.kq-will { margin: 0; font-size: 14px; }
+.kq-will:empty { display: none; }
+.kq-next .btn-ok { width: 100%; }
+.kq-last { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.kq-chip { font-size: 13px; font-weight: 700; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
+.kq-chip.s-KHOP, .kq-chip.s-DA_GHI { background: #dcfce7; color: #166534; }
+.kq-chip.s-CHO_DUYET { background: #fef3c7; color: #92400e; }
+.kq-chip.s-TU_CHOI { background: #fee2e2; color: #991b1b; }
+.kq-minus { color: #c62828; }
+.kq-plus { color: #b45309; }
+.kq-scroll { overflow-x: auto; }
+/* Thu chi: ô từng quỹ có Sổ quỹ + Kiểm quỹ (02/12/2026) */
+.tc-funds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; margin: 0 0 12px; }
+.tc-fund { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); min-width: 0; }
+.tc-fund-name { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.tc-fund b { font-size: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tc-fund-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.tc-fund-acts .btn { min-height: 40px; }
+/* Sổ quỹ: 2 nút đầu trang không bị ép 44px của nút ← (02/12/2026) */
+.kq-head-acts { display: flex; flex-wrap: wrap; gap: 8px; flex: none; justify-content: flex-end; }
+.kq-head-acts .btn { width: auto; height: auto; min-height: 44px; padding: 8px 14px; font-size: .95rem; white-space: nowrap; }

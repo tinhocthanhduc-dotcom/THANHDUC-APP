@@ -180,7 +180,9 @@ def listing(request: Request,user: User=Depends(finance_user),session: Session=D
         ('doi_tuong',cash_view.WHO.get(filters['doi_tuong'],''))) if filters.get(key)]
     return render(request,'thu_chi_ds.jinja',rows=shown,page=page,tiles=tiles,tabs=tabs,chips=chips,link=link,sums=sums,filters=filters,kinds=docs.KINDS,states=docs.STATES,
                   info=info,cat_chips=cat_chips,cat_dir=cat_dir,categories=categories,who_kinds=cash_view.WHO,no_category=cash_view.NO_CATEGORY,
-                  funds=list(session.scalars(select(Fund).order_by(Fund.code))),error=error,status=error.status if error else 200)
+                  funds=(funds:=list(session.scalars(select(Fund).order_by(Fund.code)))),error=error,status=error.status if error else 200,
+                  # 02/12/2026: TUẤN không tìm thấy Sổ quỹ → mỗi quỹ đang dùng có ô số dư + Sổ quỹ + Kiểm quỹ ngay đầu trang.
+                  fund_cards=[f for f in funds if f.active],fund_balances=posting.balances(session,user,[f.code for f in funds if f.active]))
 
 
 @router.get('/thu-chi/tim/{target}')
@@ -307,4 +309,40 @@ def statement(request: Request,fund: str,user: User=Depends(finance_user),sessio
     # Số dư đầu/cuối và tổng thu chi tính trên cả kỳ; mỗi dòng giữ số dư sau của chính nó.
     page,report['entries']=paging.slice_rows(report['entries'],request.query_params.get('trang'),request.query_params.get('so'),
                                              {'from':start.isoformat(),'to':end.isoformat()})
-    return render(request,'so_quy.jinja',r=report,page=page,start=start.isoformat(),end=end.isoformat(),kinds=docs.KINDS)
+    from .. import fund_counts
+    counts=fund_counts.history(session,user,fund)
+    names=dict(session.execute(select(User.id,User.full_name).where(User.id.in_({c.counted_by for c in counts}|{0}))).all())
+    return render(request,'so_quy.jinja',r=report,page=page,start=start.isoformat(),end=end.isoformat(),kinds=docs.KINDS,
+                  counts=counts,count_states=fund_counts.STATES,count_names=names,
+                  count_docs=dict(session.execute(select(CashDoc.id,CashDoc.number).where(CashDoc.id.in_({c.doc_id for c in counts if c.doc_id}|{0}))).all()),
+                  kiem=request.query_params.get('kiem',''),director=has_role(user,'director'))
+
+
+# Kiểm quỹ (TUẤN duyệt mẫu 02/12/2026): nhập số thực tế, app tính chênh; lệch thì giám đốc ghi sổ phiếu chênh lệch.
+def _count_form(request,session,fund_code,error=None,code='',status=200,real='',note='',fields=None):
+    from .. import fund_counts
+    from ..finance_catalogs import load
+    user=request.state.user
+    fund=load(session,user,Fund,fund_code)
+    pending=next((r for r in fund_counts.pending(session) if r.fund_code==fund.code),None)
+    return render(request,'kiem_quy.jinja',fund=fund,book=fund_counts.book_balance(session,user,fund.code),pending=pending,
+                  director=has_role(user,'director'),error=error,error_code=code,status=status,real=real,note=note,fe=fields or {})
+
+
+@router.get('/so-quy/{fund}/kiem-quy')
+def count_form(request: Request,fund: str,user: User=Depends(finance_user),session: Session=Depends(get_session)):
+    return _count_form(request,session,fund)
+
+
+@router.post('/so-quy/{fund}/kiem-quy')
+def count_save(request: Request,fund: str,form=Depends(checked_form),session: Session=Depends(get_session)):
+    from .. import fund_counts
+    user=request.state.user;docs.check_writer(user)
+    real=str(form.get('real_amount',''));note=str(form.get('note',''))
+    try:
+        row=fund_counts.create(session,user,fund,real,note)
+    except BusinessError as exc:
+        session.rollback()
+        field={'BAD_AMOUNT':'real_amount','REASON_REQUIRED':'note','NOTE_TOO_LONG':'note'}.get(exc.code)
+        return _count_form(request,session,fund,_error(exc),exc.code,exc.status,real,note,{field:exc.message} if field else None)
+    return RedirectResponse(f'/so-quy/{quote(row.fund_code,safe="")}?kiem={row.status}#kiem-quy',status_code=303)

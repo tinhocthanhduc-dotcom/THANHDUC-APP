@@ -1102,6 +1102,36 @@ class CashCorrection(Base):
     __mapper_args__ = {'version_id_col': version}
 
 
+class FundCount(Base):
+    """Kiểm quỹ (TUẤN duyệt mẫu 02/12/2026): số thực tế so với sổ; lệch thì lập PT/PC chênh lệch, giám đốc ghi sổ."""
+    __tablename__ = 'fund_counts'
+    __table_args__ = (
+        CheckConstraint("status in ('KHOP','CHO_DUYET','DA_GHI','TU_CHOI')", name='ck_fund_counts_status'),
+        CheckConstraint('real_amount >= 0', name='ck_fund_counts_real'),
+        CheckConstraint("(diff = 0) = (status = 'KHOP')", name='ck_fund_counts_match'),
+        CheckConstraint("diff = 0 or length(trim(note)) > 0", name='ck_fund_counts_note'),
+        CheckConstraint("(status = 'DA_GHI') = (doc_id is not null)", name='ck_fund_counts_doc'),
+        Index('uq_fund_counts_pending', 'fund_code', unique=True, postgresql_where=text("status='CHO_DUYET'")),
+        Index('ix_fund_counts_fund', 'fund_code', 'id'),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    fund_code: Mapped[str] = mapped_column(ForeignKey('funds.code'))
+    count_date: Mapped[date] = mapped_column(Date)
+    book_amount: Mapped[int] = mapped_column(BigInteger)
+    real_amount: Mapped[int] = mapped_column(BigInteger)
+    diff: Mapped[int] = mapped_column(BigInteger)
+    note: Mapped[str] = mapped_column(Text, default='')
+    status: Mapped[str] = mapped_column(String(12))
+    counted_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    counted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decide_reason: Mapped[str] = mapped_column(Text, default='')
+    doc_id: Mapped[int | None] = mapped_column(ForeignKey('cash_docs.id'))
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    __mapper_args__ = {'version_id_col': version}
+
+
 PURCHASE_ORDER_STATUSES = ('NHAP', 'DA_DAT', 'NHAN_MOT_PHAN', 'DA_NHAN', 'DA_HUY')
 
 
