@@ -1,0 +1,76 @@
+{# Phiếu lương A4 (mẫu FCwod7KUJigvnJ5vqH1cmX, duyệt 02/12/2026): mỗi người một tờ, dùng khuôn in chung (print.css).
+   Hoa hồng chỉ in cột công khai: loại việc, chứng từ, tỷ lệ đã thu, tiền, ghi chú — không cơ sở lãi gộp, không %. #}
+{% import '_in.jinja' as f %}{% set ky = month.strftime('%m/%Y') %}
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Phiếu lương {{ ky }}{% if slips|length == 1 %} · {{ slips[0].r.full_name }}{% endif %} · Thành Đức</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,500&display=swap">
+<link rel="stylesheet" href="{{ asset('print.css') }}">
+<style>
+.pl-who{display:grid;grid-template-columns:1.4fr 1.2fr 1fr 1fr;border:1px solid var(--in-line);border-radius:6px;margin:0 0 12px}
+.pl-who div{padding:6px 10px;border-left:1px solid var(--in-line);min-width:0}.pl-who div:first-child{border-left:0}
+.pl-who span{display:block;font-size:9.5px;color:var(--in-mute);text-transform:uppercase;letter-spacing:.4px}
+.pl-who b{font-size:13px;color:var(--in-navy);overflow-wrap:anywhere}
+.pl-ab{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.pl-ab .in-it td .cd{display:block;color:var(--in-mute);font-size:10.5px}
+.in-it td.m,.in-it th.m{text-align:right;white-space:nowrap}
+.pl-sec{margin:14px 0 6px;font-size:12.5px;color:var(--in-navy);letter-spacing:.3px}
+.pl-empty{font-size:12px;color:var(--in-mute);margin:0 0 8px}
+.in-stage .in-page+.in-page{margin-top:18px}
+@media print{.in-page+.in-page{break-before:page;page-break-before:always}.pl-ab{grid-template-columns:1fr 1fr}.pl-who{grid-template-columns:1.4fr 1.2fr 1fr 1fr}}
+</style>
+</head>
+<body>
+<div class="in-tools">{% if back %}<a class="back" href="{{ back }}" aria-label="Quay lại">←</a>{% endif %}<div class="ttl"><b>Phiếu lương tháng {{ ky }}</b><span>{% if slips|length == 1 %}{{ slips[0].r.full_name }}{% else %}{{ slips|length }} phiếu · mỗi người một tờ{% endif %}{% if not approved %} · bản nháp{% endif %}</span></div><button type="button" class="print" onclick="window.print()">In / Lưu PDF</button></div>
+<p class="in-hint">Xem đúng tờ A4 sẽ in. {% if slips|length > 1 %}Mỗi người một tờ riêng. {% endif %}Trên điện thoại tờ phiếu thu nhỏ vừa màn, bấm In / Lưu PDF rồi chọn máy in hoặc Lưu PDF.</p>
+<div class="in-stage" data-print-stage>
+{% for s in slips %}{% set r = s.r %}{% set ded = r.advance + r.social_insurance + r.income_tax + r.other_deduction %}
+<article class="in-page" data-payslip="{{ r.employee_id }}">
+{% if not approved %}<div class="in-wm long" aria-hidden="true">BẢN NHÁP</div>{% endif %}
+<div class="in-hd"><img src="{{ asset('logo-thanh-duc.jpg') }}" alt="Logo Thành Đức"><div class="ci"><p class="nm">{{ company.company_name }}</p>{% if company.company_address %}<p>{{ company.company_address }}</p>{% endif %}<p><b>MST:</b> {{ company.company_tax_code }}{% if company.company_phone %} &nbsp;|&nbsp; <b>Tel:</b> {{ company.company_phone }}{% endif %}{% if company.company_hotline %} &nbsp;|&nbsp; <b>Hotline:</b> {{ company.company_hotline }}{% endif %}</p></div></div>
+<div class="in-ttl"><h1>PHIẾU LƯƠNG</h1><p>Tháng {{ month.month }} năm {{ month.year }} · từ {{ month.strftime('%d/%m/%Y') }} đến {{ last.strftime('%d/%m/%Y') }}</p></div>
+<div class="in-meta">{{ f.meta('Mã NV', r.code) }}<span>Trạng thái: <b>{% if not approved %}Bản nháp · chưa duyệt{% elif r.paid_at %}Đã duyệt · Đã chi{% else %}Đã duyệt · Chưa chi{% endif %}</b></span>{{ f.meta('Phiếu chi', r.cash_number) }}</div>
+<div class="pl-who"><div><span>Nhân viên</span><b>{{ r.full_name }}</b></div><div><span>Công việc</span><b>{{ s.position or '—' }}</b></div><div><span>Lương cơ bản</span><b>{{ r.base_salary|money }} đ</b></div><div><span>Ngày công</span><b>{{ r.cong|qty }} / {{ r.standard_days|qty }} công</b></div></div>
+<div class="pl-ab">
+<table class="in-it"><colgroup><col><col style="width:30mm"></colgroup>
+<thead><tr><th>A. Thu nhập</th><th class="m">Số tiền (đ)</th></tr></thead><tbody>
+<tr><td class="n">Lương công<span class="cd">{{ r.base_salary|money }} × {{ r.cong|qty }}/{{ r.standard_days|qty }} công</span></td><td class="m">{{ r.base_pay|money }}</td></tr>
+<tr><td class="n">Phụ cấp<span class="cd">ăn, xăng theo công + điện thoại, khác</span></td><td class="m">{{ r.allowances|money }}</td></tr>
+<tr><td class="n">Hoa hồng<span class="cd">chi tiết bảng C</span></td><td class="m">{{ r.commission|money }}</td></tr>
+<tr><td class="n">Thưởng</td><td class="m">{{ r.bonus|money }}</td></tr>
+<tr class="tot"><td class="n"><b>Tổng thu nhập</b></td><td class="m"><b>{{ r.gross|money }}</b></td></tr></tbody></table>
+<table class="in-it"><colgroup><col><col style="width:30mm"></colgroup>
+<thead><tr><th>B. Khấu trừ</th><th class="m">Số tiền (đ)</th></tr></thead><tbody>
+<tr><td class="n">Tạm ứng{% if s.advances %}<span class="cd">{% for a in s.advances %}{{ a.number }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}</td><td class="m">{{ '−' if r.advance }}{{ r.advance|money }}</td></tr>
+<tr><td class="n">BHXH</td><td class="m">{{ '−' if r.social_insurance }}{{ r.social_insurance|money }}</td></tr>
+<tr><td class="n">Thuế TNCN</td><td class="m">{{ '−' if r.income_tax }}{{ r.income_tax|money }}</td></tr>
+<tr><td class="n">Khấu trừ khác</td><td class="m">{{ '−' if r.other_deduction }}{{ r.other_deduction|money }}</td></tr>
+<tr class="tot"><td class="n"><b>Tổng khấu trừ</b></td><td class="m"><b>{{ '−' if ded }}{{ ded|money }}</b></td></tr></tbody></table>
+</div>
+<div class="in-sum"><div class="left"><div class="in-note"><h4>Ghi chú</h4><ul>{% if r.note %}<li>{{ r.note }}</li>{% endif %}<li>Có thắc mắc về số liệu, báo giám đốc hoặc kế toán trong 3 ngày kể từ ngày nhận phiếu.</li></ul></div></div>
+{{ f.totals([('Tổng thu nhập', r.gross|money), ('Tổng khấu trừ', ('−' if ded else '') ~ ded|money)], ('THỰC NHẬN', r.net|money ~ ' đồng')) }}</div>
+{% if s.words %}<div class="in-words"><b>Thực nhận bằng chữ:</b> {{ s.words }}.</div>{% endif %}
+<h4 class="pl-sec">C. CHI TIẾT HOA HỒNG THÁNG {{ ky }}</h4>
+{% if s.commissions %}<table class="in-it"><colgroup><col style="width:9mm"><col style="width:34mm"><col style="width:32mm"><col style="width:18mm"><col style="width:26mm"><col></colgroup>
+<thead><tr><th class="c">STT</th><th>Loại việc</th><th>Chứng từ</th><th class="c">Đã thu</th><th class="m">Hoa hồng</th><th>Ghi chú</th></tr></thead><tbody>
+{% for c in s.commissions %}<tr><td class="c">{{ loop.index }}</td><td class="n">{{ sources.get(c.source, c.source) }}</td><td>{{ c.number }}</td><td class="c">{% if c.source != 'DIEU_CHINH' %}{{ (c.paid_ratio*100)|round(2)|qty }}%{% else %}—{% endif %}</td><td class="m">{{ '−' if c.amount < 0 }}{{ (c.amount|abs)|money }}</td><td class="n">{{ c.note }}</td></tr>{% endfor %}
+<tr class="tot"><td></td><td class="n" colspan="3"><b>Cộng hoa hồng ({{ s.commissions|length }} dòng)</b></td><td class="m"><b>{{ s.commissions|sum(attribute='amount')|money }}</b></td><td></td></tr></tbody></table>
+{% else %}<p class="pl-empty">{% if r.commission %}Chưa có chi tiết hoa hồng.{% else %}Không có hoa hồng trong tháng.{% endif %}</p>{% endif %}
+<div class="in-sd">Ngày ...... tháng ...... năm {{ last.year if last.month < 12 else last.year + 1 }}</div>
+{{ f.signatures([('Người lập phiếu', '(Ký, họ tên)'), ('Giám đốc', '(Ký, họ tên)'), ('Người nhận', '(Ký, họ tên)')]) }}
+<div class="in-ft"><span><b>Thành Đức</b> · Máy tính · Máy in · Mực in</span><span>{% if company.company_hotline %}Hotline {{ company.company_hotline }}{% endif %}{% if company.company_website %} · {{ company.company_website }}{% endif %}</span><span>Phiếu lương {{ ky }} · {{ r.code }}</span></div>
+</article>
+{% else %}<article class="in-page"><p class="pl-empty">Chưa có dòng lương trong tháng {{ ky }}.</p></article>{% endfor %}
+</div>
+<script>
+// Điện thoại: thu nhỏ từng tờ A4 vừa bề ngang màn hình; khi in bỏ phép thu nhỏ (print.css).
+(function(){var stage=document.querySelector('[data-print-stage]');if(!stage)return;var pages=stage.querySelectorAll('.in-page');
+function fit(){var avail=stage.clientWidth-24;pages.forEach(function(page){page.style.transform='';page.style.marginBottom='';var w=page.offsetWidth,k=avail<w?avail/w:1;if(k<1){page.style.transform='scale('+k+')';page.style.marginLeft='0';page.style.marginBottom=(-(page.offsetHeight*(1-k)))+'px';}else{page.style.marginLeft='';}});}
+fit();window.addEventListener('resize',fit);window.addEventListener('beforeprint',function(){pages.forEach(function(p){p.style.transform='';p.style.marginBottom='';});});window.addEventListener('afterprint',fit);})();
+</script>
+</body>
+</html>
