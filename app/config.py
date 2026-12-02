@@ -61,6 +61,15 @@ class Settings(BaseSettings):
     self_claim_minutes: int = Field(default=30, ge=0, le=480)
     self_claim_max_open: int = Field(default=2, ge=1, le=50)
 
+    # Cổng AWAI (Siêu Tốc Việt) R1, TUẤN 02/12/2026: công tắc tổng, mặc định TẮT. Bật bằng TD_AWAI_ENABLED=true trong deploy/.env.
+    # Tắt là mọi yêu cầu AWAI bị từ chối ngay (503), kể cả khi khóa còn hiệu lực.
+    awai_enabled: bool = False
+    awai_key_days: int = Field(default=90, ge=1, le=365)
+    awai_link_days: int = Field(default=30, ge=1, le=180)
+    awai_rate_key_per_min: int = Field(default=60, ge=1, le=1000)
+    awai_rate_user_per_min: int = Field(default=20, ge=1, le=500)
+    awai_clock_skew_seconds: int = Field(default=300, ge=30, le=900)
+
     # Tin nhắn Zalo Bot (TUẤN 05/11/2026). Trống thì webhook từ chối mọi yêu cầu.
     zalo_bot_token: str = ''
     zalo_webhook_secret: str = ''

@@ -2157,6 +2157,39 @@ class AiAction(Base):
     result: Mapped[str] = mapped_column(Text, default='', server_default='')
 
 
+class AwaiUserLink(Base):
+    """Cổng AWAI R1 (TUẤN 02/12/2026): mã gắn một nhân viên với trợ lý AWAI. Chỉ lưu mã băm, có hạn, thu hồi được.
+    AWAI gửi mã này kèm mỗi yêu cầu; app tự kiểm quyền thật của nhân viên đó, không tin vai trò AWAI tự khai."""
+    __tablename__ = 'awai_user_links'
+    __table_args__ = (Index('uq_awai_user_links_active', 'user_id', unique=True, postgresql_where=text('revoked_at is null')),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    prefix: Mapped[str] = mapped_column(String(16))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AwaiRequest(Base):
+    """Mỗi yêu cầu AWAI một dòng: chống lặp (request_id duy nhất), đếm giới hạn tần suất, lịch sử thao tác AI."""
+    __tablename__ = 'awai_requests'
+    __table_args__ = (UniqueConstraint('request_id', name='uq_awai_requests_request_id'),
+                      Index('ix_awai_requests_key_at', 'key_id', 'created_at'), Index('ix_awai_requests_user_at', 'user_id', 'created_at'))
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    request_id: Mapped[str] = mapped_column(String(64))
+    key_id: Mapped[int] = mapped_column(ForeignKey('ai_keys.id'))
+    user_id: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
+    tool: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(16))
+    error_code: Mapped[str] = mapped_column(String(32), default='', server_default='')
+    rows: Mapped[int] = mapped_column(Integer, default=0, server_default='0')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
 class ZaloChat(Base):
     """Một hội thoại của bot Zalo: người chat riêng hoặc một nhóm."""
     __tablename__ = 'zalo_chats'

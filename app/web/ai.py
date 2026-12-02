@@ -84,3 +84,32 @@ def revoke_key(form=Depends(checked_form), user: User = Depends(web_user), sessi
 def pause(form=Depends(checked_form), user: User = Depends(web_user), session: Session = Depends(get_session)):
     svc.set_paused(session, user, form.get('dung') == '1', str(form.get('tro_ly') or 'dieu-phoi'))
     return RedirectResponse('/tro-ly-ai', status_code=303)
+
+
+# ---------- Cổng AWAI R1 (TUẤN 02/12/2026): gắn nhân viên, lịch sử, trạng thái ----------
+
+@router.get('/tro-ly-ai/awai')
+def awai_page(request: Request, ma_moi: str = '', user: User = Depends(web_user), session: Session = Depends(get_session)):
+    from .. import awai
+    svc._director(user)
+    new_code = request.cookies.get('td_awai_link_once', '') if ma_moi else ''
+    resp = render(request, 'awai.jinja', hub=hubs.ai(session, user, '/tro-ly-ai/awai'), o=awai.overview(session), new_code=new_code)
+    if ma_moi:
+        resp.delete_cookie('td_awai_link_once', path='/tro-ly-ai/awai')
+    return resp
+
+
+@router.post('/tro-ly-ai/awai/gan')
+def awai_link(form=Depends(checked_form), user: User = Depends(web_user), session: Session = Depends(get_session)):
+    from .. import awai
+    raw = awai.create_link(session, user, int(form.get('nguoi') or 0))
+    resp = RedirectResponse('/tro-ly-ai/awai?ma_moi=1', status_code=303)
+    resp.set_cookie('td_awai_link_once', raw, max_age=300, path='/tro-ly-ai/awai', httponly=True, secure=bool(_secure()), samesite='strict')
+    return resp
+
+
+@router.post('/tro-ly-ai/awai/{link_id}/thu-hoi')
+def awai_unlink(link_id: int, form=Depends(checked_form), user: User = Depends(web_user), session: Session = Depends(get_session)):
+    from .. import awai
+    awai.revoke_link(session, user, link_id)
+    return RedirectResponse('/tro-ly-ai/awai', status_code=303)
