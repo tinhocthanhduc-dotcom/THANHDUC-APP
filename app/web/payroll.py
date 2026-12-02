@@ -129,6 +129,57 @@ def slip(request:Request,ident:int,user:User=Depends(web_user),session:Session=D
     return _render(request,'phieu_luong_chi_tiet.jinja',r=row,advances=advances)
 
 
+SOURCES={'DON_BAN':'Đơn bán','PHIEU_DV':'Phiếu dịch vụ','PHIEU_SX':'Sản xuất','GIAO_DON':'Giao đơn bán',
+         'NHAN_MAY':'Chuyến nhận máy','TRA_MAY':'Chuyến trả máy','DIEU_CHINH':'Điều chỉnh'}
+
+
+def _slips(request,session,rows,month,approved,back):
+    """Phiếu lương A4 (duyệt 02/12/2026): mỗi người một tờ, kèm chi tiết hoa hồng đã khóa.
+    Chỉ in cột công khai của hoa hồng (không cơ sở lãi gộp, %), vì phiếu đưa tận tay nhân viên."""
+    from ..commissions import _stored as commission_lines
+    from ..models import SalaryAdvance,CommissionMonth
+    from ..money_words import money_words
+    raw=request.query_params.get('nv')
+    if raw:
+        rows=[r for r in rows if str(r['employee_id'])==raw]
+        if not rows:raise BusinessError('NOT_FOUND','Không tìm thấy phiếu lương.',status=404)
+    uids=[r['user_id'] for r in rows];by_user={}
+    # Lương chỉ cộng hoa hồng tháng đã khóa (commissions.month_total), nên chi tiết cũng chỉ lấy tháng đã khóa.
+    if uids and session.get(CommissionMonth,month):
+        for c in commission_lines(session,month,uids):
+            if c['amount']:by_user.setdefault(c['user_id'],[]).append(c)
+    positions=dict(session.execute(select(Employee.id,Employee.position).where(Employee.id.in_([r['employee_id'] for r in rows]))).all()) if rows else {}
+    line_ids=[r['id'] for r in rows if r.get('id')];advances={}
+    if line_ids:
+        for a in session.scalars(select(SalaryAdvance).where(SalaryAdvance.payroll_line_id.in_(line_ids)).order_by(SalaryAdvance.id)):
+            advances.setdefault(a.payroll_line_id,[]).append(a)
+    slips=[dict(r=r,position=positions.get(r['employee_id'],''),commissions=by_user.get(r['user_id'],[]),
+                advances=advances.get(r.get('id'),[]),words=money_words(int(r['net'])) if r['net']>=0 else '') for r in rows]
+    from calendar import monthrange
+    last=month.replace(day=monthrange(month.year,month.month)[1])
+    response=render(request,'luong_in.jinja',slips=slips,month=month,last=last,approved=approved,sources=SOURCES,
+        company=get_settings(),back=back,tz=svc.TZ)
+    response.headers['Cache-Control']='private, no-store';return response
+
+
+@router.get('/luong/in')
+def print_board(request:Request,user:User=Depends(director_user),session:Session=Depends(get_session)):
+    month=_month(request);rows=svc.draft(session,user,month)
+    return _slips(request,session,rows,month,session.get(PayrollMonth,month) is not None,'/luong?thang='+month.strftime('%Y-%m'))
+
+
+@router.get('/luong/chi/in')
+def print_payments(request:Request,user:User=Depends(reader_user),session:Session=Depends(get_session)):
+    month=_month(request,session,True);rows=svc.approved(session,user,month)
+    return _slips(request,session,rows,month,True,'/luong/chi?thang='+month.strftime('%Y-%m'))
+
+
+@router.get('/phieu-luong/{ident}/in')
+def print_slip(request:Request,ident:int,user:User=Depends(web_user),session:Session=Depends(get_session)):
+    row=svc.payslip(session,user,ident)
+    return _slips(request,session,[row],row['month'],True,'/phieu-luong/'+str(ident))
+
+
 def _advances(request,session,user,error=None,data=None):
     from . import paging
     # Phiếu còn chờ duyệt/chờ chi lên đầu để luôn ở trang 1; ô đếm tính trên mọi phiếu.

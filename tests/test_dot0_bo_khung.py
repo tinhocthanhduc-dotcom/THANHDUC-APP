@@ -80,8 +80,8 @@ def test_templates_follow_button_rules():
 
 
 def test_new_screens_use_page_head():
-    # in_khung.jinja là khuôn in A4 đứng một mình (tiêu đề phiếu là <h1>), không dùng page_head của app.
-    raw = {p.name for p in TEMPLATES.glob('*.jinja') if '<h1' in p.read_text()} - {'base.jinja', '_ui.jinja', 'in_khung.jinja'}
+    # in_khung.jinja và luong_in.jinja (nhiều tờ phiếu lương) là khuôn in A4 đứng một mình (tiêu đề phiếu là <h1>), không dùng page_head của app.
+    raw = {p.name for p in TEMPLATES.glob('*.jinja') if '<h1' in p.read_text()} - {'base.jinja', '_ui.jinja', 'in_khung.jinja', 'luong_in.jinja'}
     new = raw - LEGACY_H1
     assert not new, f'Màn mới hãy dùng page_head trong _ui.jinja thay vì tự vẽ <h1>: {sorted(new)}'
     moved = LEGACY_H1 - raw
