@@ -4,6 +4,7 @@
 {% block main %}<div class="page-wide list-page cash-page" data-list-page="thu-chi">
 {% call ui.page_head('Thu chi · Sổ quỹ', sub='Phiếu thu, chi, chuyển quỹ. Tiền khách trả vào đây sau khi kế toán xác nhận báo thu.') %}<a class="btn btn-ghost" href="/quy">Quỹ và sổ quỹ</a><a class="btn btn-new" href="/thu-chi/moi">+ Lập phiếu</a>{% endcall %}
 {% if error %}<p class="alert bad" role="alert" data-error-code="{{ error.code }}">{{ error.message }}</p>{% endif %}
+{% if fund_cards %}<section class="tc-funds" aria-label="Sổ quỹ">{% for f in fund_cards %}<div class="tc-fund" data-fund-card="{{ f.code }}"><span class="tc-fund-name">{{ f.code }} · {{ f.name }}</span><b>{{ fund_balances.get(f.code,0)|money }} đ</b><span class="tc-fund-acts"><a class="btn btn-ghost" href="/so-quy/{{ f.code|urlquote }}">Sổ quỹ</a><a class="btn btn-ghost" href="/so-quy/{{ f.code|urlquote }}/kiem-quy">Kiểm quỹ</a></span></div>{% endfor %}</section>{% endif %}
 {{ ui.tiles(tiles, keep_phone=true) }}
 <section class="card list-frame">
 {{ ui.list_tabs(tabs) }}

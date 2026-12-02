@@ -88,7 +88,7 @@ def test_web_so_quy_kiem_quy_va_duyet_tai_dong(client, db, cash_people):
     opening(db, cash_people, 5_000_000)
     csrf = web_login(client, cash_people['finance'])
     page = client.get('/so-quy/QUY-TM').text
-    assert 'href="/so-quy/QUY-TM/kiem-quy"' in page and 'Lịch sử kiểm quỹ' in page
+    assert 'href="/so-quy/QUY-TM/kiem-quy"' in page and 'Lịch sử kiểm quỹ' in page and 'class="kq-head-acts"' in page
     form = client.get('/so-quy/QUY-TM/kiem-quy').text
     assert 'data-book="5000000"' in form and 'Gửi giám đốc duyệt' in form and 'kiem-quy.js' in form
     r = client.post('/so-quy/QUY-TM/kiem-quy', data=dict(csrf=csrf, real_amount='4.800.000', note=''))
@@ -103,3 +103,11 @@ def test_web_so_quy_kiem_quy_va_duyet_tai_dong(client, db, cash_people):
     r = client.post(f'/cho-anh-duyet/KIEM_QUY/{row.id}/duyet', data=dict(csrf=csrf, version=row.version), follow_redirects=False)
     assert r.status_code == 303 and _bal(db) == 4_800_000
     assert 'Ghi sổ chênh lệch' in client.get('/so-quy/QUY-TM/kiem-quy').text
+
+
+def test_thu_chi_co_o_quy_dan_toi_so_quy_va_kiem_quy(client, db, cash_people):
+    opening(db, cash_people, 5_000_000)
+    web_login(client, cash_people['finance'])
+    page = client.get('/thu-chi').text
+    assert 'data-fund-card="QUY-TM"' in page and 'href="/so-quy/QUY-TM"' in page and 'href="/so-quy/QUY-TM/kiem-quy"' in page
+    assert '5.000.000 đ' in page
