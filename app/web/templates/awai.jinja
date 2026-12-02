@@ -21,12 +21,12 @@ Hôm nay: {{ o.today.get('DA_TRA', 0) }} lần trả · {{ o.today.get('TU_CHOI'
 
 <section class="card">
 <h2>Nhân viên đã gắn</h2>
-<div class="table-scroll"><table class="list"><thead><tr><th>Nhân viên</th><th>Mã</th><th>Hết hạn</th><th>Dùng lần cuối</th><th></th></tr></thead><tbody>
-{% for l in o.links %}<tr><td><b>{{ o.names.get(l.user_id, l.user_id) }}</b></td><td><code>{{ l.prefix }}…</code></td>
+<div class="table-scroll"><table class="list"><thead><tr><th>Nhân viên</th><th>Mã</th><th>Subject (R2)</th><th>Hết hạn</th><th>Dùng lần cuối</th><th></th></tr></thead><tbody>
+{% for l in o.links %}<tr><td><b>{{ o.names.get(l.user_id, l.user_id) }}</b></td><td><code>{{ l.prefix }}…</code></td><td><code>{{ l.subject }}</code></td>
 <td class="num">{{ l.expires_at|vn_time }}{% if l.expires_at <= o.now %} {{ ui.badge('Hết hạn', 'huy') }}{% endif %}</td>
 <td class="num">{{ l.last_used_at|vn_time if l.last_used_at else 'Chưa dùng' }}</td>
 <td><form method="post" action="/tro-ly-ai/awai/{{ l.id }}/thu-hoi"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><button class="btn btn-danger">Thu hồi</button></form></td></tr>
-{% else %}<tr><td colspan="5">{{ ui.empty('Chưa gắn nhân viên nào. AWAI chưa tra được gì.') }}</td></tr>{% endfor %}
+{% else %}<tr><td colspan="6">{{ ui.empty('Chưa gắn nhân viên nào. AWAI chưa tra được gì.') }}</td></tr>{% endfor %}
 </tbody></table></div>
 {% if o.unlinked %}<p><b>Gắn thêm người:</b></p><div class="ph-actions">
 {% for u in o.unlinked %}<form method="post" action="/tro-ly-ai/awai/gan"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="nguoi" value="{{ u.id }}"><button class="btn btn-new">{{ u.full_name }}</button></form>

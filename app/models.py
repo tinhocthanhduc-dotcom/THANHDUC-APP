@@ -2166,6 +2166,8 @@ class AwaiUserLink(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey('users.id'))
     prefix: Mapped[str] = mapped_column(String(16))
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # R2: mã ẩn danh gửi trong phong bì cho AWAI thay vì tên/mã nhân viên; không phải bí mật, đổi khi tạo mã gắn mới.
+    subject: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -21,6 +21,7 @@ def upgrade():
         sa.Column('user_id', sa.Integer(), sa.ForeignKey('users.id'), nullable=False),
         sa.Column('prefix', sa.String(16), nullable=False),
         sa.Column('token_hash', sa.String(64), nullable=False),
+        sa.Column('subject', sa.String(64), nullable=False),
         sa.Column('expires_at', sa.DateTime(timezone=True), nullable=False),
         sa.Column('created_by', sa.Integer(), sa.ForeignKey('users.id'), nullable=False),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
@@ -28,6 +29,7 @@ def upgrade():
         sa.Column('revoked_by', sa.Integer(), sa.ForeignKey('users.id'), nullable=True),
         sa.Column('last_used_at', sa.DateTime(timezone=True), nullable=True),
         sa.UniqueConstraint('token_hash', name='awai_user_links_token_hash_key'),
+        sa.UniqueConstraint('subject', name='awai_user_links_subject_key'),
     )
     op.create_index('uq_awai_user_links_active', 'awai_user_links', ['user_id'], unique=True,
                     postgresql_where=sa.text('revoked_at is null'))

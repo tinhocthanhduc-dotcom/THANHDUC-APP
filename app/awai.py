@@ -40,7 +40,10 @@ USER_PREFIX = 'tdu_'
 REQUEST_ID = re.compile(r'^[A-Za-z0-9._:-]{16,64}$')
 ARG_MAX = 120
 STATUS_LABELS = {'DA_TRA': 'Đã trả', 'TU_CHOI': 'Từ chối', 'LOI': 'Lỗi', 'NHAN': 'Đang chạy'}
-ALWAYS = frozenset(('loi', 'ghi_chu', 'link'))
+ALWAYS = frozenset(('loi', 'ghi_chu'))  # R2: bỏ 'link' (địa chỉ nội bộ không cần cho AWAI)
+STR_MAX = 200
+_PHONE = re.compile(r'(?<!\d)(?:\+?84|0)(?:[\s.\-]?\d){8,10}(?!\d)')
+_EMAIL = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
 
 
 def _now():
@@ -71,13 +74,87 @@ class Tool:
     verify: str = 'Trả as_of; AWAI đọc lại bằng chính công cụ này khi cần số mới.'
     output: dict = field(default_factory=dict)
 
+    def output_schema(self) -> dict:
+        return output_schema(self.fields | ALWAYS)
+
     def input_schema(self) -> dict:
         return dict(type='object', properties=self.params, required=list(self.required), additionalProperties=False)
 
     def public(self) -> dict:
         return dict(name=self.name, title=self.title, mode=self.mode, enabled=self.enabled, description=self.description,
-                    input_schema=self.input_schema(), output_fields=sorted(self.fields | ALWAYS), backend=self.backend,
+                    input_schema=self.input_schema(), output_fields=sorted(self.fields | ALWAYS), output_schema=self.output_schema(), backend=self.backend,
                     required_roles=self.roles, approval=self.approval, verify=self.verify)
+
+
+# ---------- Schema kết quả (R2) ----------
+# Bộ lọc không phân tầng: ở MỌI tầng object chỉ có các trường trong allowlist của công cụ. Schema mô tả đúng như vậy:
+# một kiểu "node" đệ quy, mỗi trường có kiểu cố định; chuỗi tối đa STR_MAX ký tự, đã che SĐT/email.
+_STR = dict(type=['string', 'null'], maxLength=STR_MAX)
+_INT = dict(type=['integer', 'null'])
+_NUM = dict(type=['number', 'null'])
+_BOOL = dict(type=['boolean', 'null'])
+_STRS = dict(type='array', items=dict(type='string', maxLength=STR_MAX), maxItems=50)
+_NODE = {'$ref': '#/$defs/node'}
+_NODES = dict(type='array', items=_NODE, maxItems=50)
+FIELD_TYPES = {
+    **{f: _STR for f in ('ten', 'ma', 'don_vi', 'du_kien', 'khach', 'lan_cuoi', 'model', 'goi', 'gia_hop_dong', 'serial', 'may',
+                         'bao_hanh_may_den', 'bao_hanh_sua_den', 'lan_sua_gan_nhat', 'loai', 'trang_thai', 'ngay_tao', 'hen_giao',
+                         'da_giao_luc', 'tho', 'hen', 'han', 'loi', 'ngay_nhan', 'tre', 'ky', 'tu', 'den', 'nhom', 'number', 'status',
+                         'customer', 'due_at', 'appointment_at', 'ghi_chu')},
+    **{f: _INT for f in ('so_don', 'con_no_gom_vat', 'trong_do_dang_o_nhan_vien', 'khach_chua_tra', 'so_chung_tu', 'con_no', 'so_ngay',
+                         'doanh_so_cua_toi_chua_vat', 'doanh_thu_ban_hang_chua_vat', 'doanh_thu_dich_vu_chua_vat',
+                         'tong_doanh_thu_chua_vat', 'so_don_giao', 'da_thu_da_xac_nhan', 'so_lan_thu', 'so_tien', 'so_lan',
+                         'tong_qua_hen', 'hoan_thanh_hom_nay', 'dang_mo', 'bao_hanh_thang', 'gia_ban_chua_vat', 'cap_1', 'cap_2',
+                         'cap_3', 'chinh_hang_cap_2', 'id')},
+    **{f: _NUM for f in ('so_luong', 'da_giu_cho_don', 'con_ban_duoc', 'qty')},
+    **{f: _BOOL for f in ('con_bao_hanh_may', 'con_bao_hanh_sua', 'overdue')},
+    **{f: _STRS for f in ('vai_tro', 'cong_cu', 'phieu_hoan_thanh_hom_nay', 'serial_gan_giong', 'model_gan_giong', 'cac_tho')},
+    **{f: _NODES for f in ('ket_qua', 'hang_muc', 'da_mua', 'nhom_viec', 'dong', 'phieu_dang_mo_theo_thu_tu')},
+    **{f: _NODE for f in ('dang_ve', 'gia_gom_vat', 'bao_thu_cho_xac_nhan_hien_tai')},
+    'so': dict(type=['string', 'integer', 'null'], maxLength=STR_MAX),  # số chứng từ, hoặc số việc trong nhóm
+    'kho': dict(oneOf=[_NODES, dict(type='string', maxLength=STR_MAX)]),  # danh sách kho, hoặc "Hết hàng ở mọi kho"
+}
+
+
+def output_schema(fields) -> dict:
+    missing = set(fields) - set(FIELD_TYPES)
+    assert not missing, f'Thiếu kiểu cho trường: {missing}'
+    node = dict(type='object', additionalProperties=False, properties={f: FIELD_TYPES[f] for f in sorted(fields)})
+    return {'$schema': 'https://json-schema.org/draft/2020-12/schema', '$defs': {'node': node}, '$ref': '#/$defs/node'}
+
+
+_PY = {'string': str, 'integer': int, 'number': (int, float), 'boolean': bool, 'null': type(None), 'object': dict, 'array': list}
+
+
+def conform(value, schema, root=None, path='$') -> str | None:
+    """Kiểm kết quả theo đúng tập con JSON Schema ở trên. Trả đường dẫn chỗ sai, None nếu khớp (không cần thư viện ngoài)."""
+    root = root or schema
+    if '$ref' in schema:
+        return conform(value, root['$defs']['node'], root, path)
+    if 'oneOf' in schema:
+        return None if any(conform(value, s, root, path) is None for s in schema['oneOf']) else path
+    types = schema['type'] if isinstance(schema['type'], list) else [schema['type']]
+    ok = any(isinstance(value, _PY[t]) and not (t in ('integer', 'number') and isinstance(value, bool)) for t in types)
+    if not ok:
+        return path
+    if isinstance(value, str) and len(value) > schema.get('maxLength', 10 ** 9):
+        return path
+    if isinstance(value, dict):
+        props = schema.get('properties', {})
+        for k, v in value.items():
+            if k not in props:
+                return f'{path}.{k}'
+            bad = conform(v, props[k], root, f'{path}.{k}')
+            if bad:
+                return bad
+    if isinstance(value, list):
+        if len(value) > schema.get('maxItems', 10 ** 9):
+            return path
+        for i, v in enumerate(value):
+            bad = conform(v, schema['items'], root, f'{path}[{i}]')
+            if bad:
+                return bad
+    return None
 
 
 def _s(desc: str, max_len: int = ARG_MAX, enum=None) -> dict:
@@ -236,11 +313,19 @@ def tools_for(user: User | None) -> list[Tool]:
     return [t for t in TOOLS.values() if t.enabled and (user is None or t.allow(user))]
 
 
+def scrub(text: str) -> str:
+    """Chữ tự do (lỗi khách báo, tên...) có thể chứa SĐT/email: che đi và cắt STR_MAX ký tự trước khi ra ngoài."""
+    text = _EMAIL.sub('[đã ẩn email]', _PHONE.sub('[đã ẩn SĐT]', text))
+    return text[:STR_MAX]
+
+
 def _filter(value, allow):
     if isinstance(value, dict):
         return {k: _filter(v, allow) for k, v in value.items() if k in allow}
     if isinstance(value, (list, tuple)):
         return [_filter(v, allow) for v in value]
+    if isinstance(value, str):
+        return scrub(value)
     return value
 
 
@@ -327,6 +412,19 @@ def resolve_user(session: Session, raw: str | None) -> tuple[AwaiUserLink, User]
     return link, user
 
 
+def resolve_subject(session: Session, subject: str) -> tuple[AwaiUserLink, User]:
+    """R2: phong bì chỉ mang subject ẩn danh; ánh xạ về nhân viên thật, kiểm hạn, thu hồi, tài khoản ở mỗi lần gọi."""
+    link = session.scalar(select(AwaiUserLink).where(AwaiUserLink.subject == str(subject or ''), AwaiUserLink.revoked_at.is_(None)))
+    if link is None:
+        raise BusinessError('AWAI_USER', 'Subject không có hoặc đã bị thu hồi.', status=401)
+    if link.expires_at <= _now():
+        raise BusinessError('AWAI_USER_EXPIRED', 'Mã gắn nhân viên đã hết hạn.', status=401)
+    user = session.get(User, link.user_id)
+    if user is None or not _staff(user):
+        raise BusinessError('AWAI_USER', 'Tài khoản nhân viên đã khóa.', status=401)
+    return link, user
+
+
 def _rate(session: Session, column, value, limit: int, since: datetime, what: str):
     n = session.scalar(select(func.count()).select_from(AwaiRequest).where(column == value, AwaiRequest.created_at >= since)) or 0
     if n >= limit:
@@ -345,7 +443,13 @@ def _log(session: Session, row: AwaiRequest, user: User | None, args: dict):
 
 
 def call(session: Session, key: AiKey, headers, name: str, args) -> dict:
+    """Đường R1: gọi trong máy chủ bằng header (mã tdu_ của nhân viên)."""
     rid, _ = check_request_headers(headers)
+    return run_tool(session, key, rid, name, args, lambda: resolve_user(session, headers.get('x-awai-user')))
+
+
+def run_tool(session: Session, key: AiKey, rid: str, name: str, args, resolve) -> dict:
+    """Lõi chung R1 (header) và R2 (phong bì ký HMAC). resolve() trả (mã gắn, nhân viên) hoặc báo lỗi."""
     row = AwaiRequest(request_id=rid, key_id=key.id, tool=str(name or '')[:40], status='NHAN')
     session.add(row)
     try:
@@ -358,7 +462,7 @@ def call(session: Session, key: AiKey, headers, name: str, args) -> dict:
         now = _now()
         since = now - timedelta(seconds=60)
         _rate(session, AwaiRequest.key_id, key.id, get_settings().awai_rate_key_per_min + 1, since, 'khóa AWAI')
-        link, user = resolve_user(session, headers.get('x-awai-user'))
+        link, user = resolve()
         row.user_id = user.id
         _rate(session, AwaiRequest.user_id, user.id, get_settings().awai_rate_user_per_min + 1, since, 'nhân viên này')
         tool = TOOLS.get(name)
@@ -371,6 +475,10 @@ def call(session: Session, key: AiKey, headers, name: str, args) -> dict:
         clean = check_args(tool, args)
         with session.no_autoflush:
             data = _filter(tool.run(session, user, clean), tool.fields | ALWAYS)
+        problem = conform(data, tool.output_schema())
+        if problem:  # trả về lệch schema: chặn luôn, không gửi đi
+            raise BusinessError('AWAI_OUTPUT_SCHEMA', 'Kết quả không khớp schema đã công bố; đã chặn, không gửi.', status=500,
+                                details=dict(path=problem))
         if link.last_used_at is None or now - link.last_used_at > timedelta(minutes=1):
             session.execute(update(AwaiUserLink).where(AwaiUserLink.id == link.id).values(last_used_at=now))
         row.status, row.rows = 'DA_TRA', _count(data)
@@ -417,7 +525,7 @@ def create_link(session: Session, director: User, user_id: int) -> str:
         old.revoked_at, old.revoked_by = now, director.id
         session.flush()
     raw = USER_PREFIX + secrets.token_urlsafe(32)
-    link = AwaiUserLink(user_id=user.id, prefix=raw[:len(USER_PREFIX) + 4], token_hash=_hash(raw),
+    link = AwaiUserLink(user_id=user.id, prefix=raw[:len(USER_PREFIX) + 4], token_hash=_hash(raw), subject='tds-' + secrets.token_hex(16),
                         expires_at=now + timedelta(days=get_settings().awai_link_days), created_by=director.id)
     session.add(link)
     session.flush()

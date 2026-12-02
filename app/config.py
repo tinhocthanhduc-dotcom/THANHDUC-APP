@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     awai_rate_key_per_min: int = Field(default=60, ge=1, le=1000)
     awai_rate_user_per_min: int = Field(default=20, ge=1, le=500)
     awai_clock_skew_seconds: int = Field(default=300, ge=30, le=900)
+    # R2 phong bì ký HMAC (bản thử, chưa nối mạng): 2 khóa độc lập theo chiều, mỗi khóa ≥ 32 byte. Trống = từ chối mọi phong bì.
+    awai_task_key: str = ''
+    awai_result_key: str = ''
 
     # Tin nhắn Zalo Bot (TUẤN 05/11/2026). Trống thì webhook từ chối mọi yêu cầu.
     zalo_bot_token: str = ''
