@@ -17,16 +17,16 @@ from .service_sla import TZ
 GROUPS = {'tien': 'Tiền ra (hoàn tiền, chi phí, tạm ứng)', 'kho': 'Kho (hủy hàng, kiểm kê, trả NCC)',
           'nhan-su': 'Chấm công · sửa phiếu', 'ai': 'Đội AI đề xuất'}
 KIND_GROUP = {'HOAN_TIEN': 'tien', 'CHI_PHI': 'tien', 'TAM_UNG': 'tien', 'HUY_HANG': 'kho', 'KIEM_KE': 'kho', 'TRA_NCC': 'kho',
-              'BO_SUNG': 'nhan-su', 'NGHI': 'nhan-su', 'SUA_PHIEU': 'nhan-su', 'AI': 'ai'}
+              'BO_SUNG': 'nhan-su', 'NGHI': 'nhan-su', 'SUA_PHIEU': 'nhan-su', 'KIEM_QUY': 'tien', 'AI': 'ai'}
 KIND_LABEL = {'HOAN_TIEN': 'Hoàn tiền khách', 'CHI_PHI': 'Chi phí phát sinh', 'TAM_UNG': 'Tạm ứng lương', 'HUY_HANG': 'Hủy hàng',
               'KIEM_KE': 'Kiểm kê', 'TRA_NCC': 'Trả hàng lỗi NCC', 'BO_SUNG': 'Sửa chấm công', 'NGHI': 'Xin nghỉ',
-              'SUA_PHIEU': 'Sửa phiếu thu chi', 'AI': 'Đội AI'}
+              'SUA_PHIEU': 'Sửa phiếu thu chi', 'KIEM_QUY': 'Kiểm quỹ', 'AI': 'Đội AI'}
 # Tiền ra khỏi quỹ khi duyệt (ô tổng trên Tổng quan); hủy hàng/kiểm kê là giá trị kho, không cộng.
 CASH_OUT = ('HOAN_TIEN', 'CHI_PHI', 'TAM_UNG')
 
 
 # Loại duyệt được ngay tại dòng; KIEM_KE phải mở phiếu xem chênh lệch trước khi ghi sổ.
-INLINE = ('HOAN_TIEN', 'CHI_PHI', 'TAM_UNG', 'BO_SUNG', 'NGHI', 'HUY_HANG', 'TRA_NCC', 'SUA_PHIEU', 'AI')
+INLINE = ('HOAN_TIEN', 'CHI_PHI', 'TAM_UNG', 'BO_SUNG', 'NGHI', 'HUY_HANG', 'TRA_NCC', 'SUA_PHIEU', 'KIEM_QUY', 'AI')
 
 
 def _row(kind, number, title, who, amount, link, since=None, kt=False, ident=None, version=None):
@@ -68,6 +68,13 @@ def rows(session) -> list[dict]:
                                   .where(CashCorrection.status == 'CHO_DUYET').order_by(CashCorrection.id)):
         out.append(_row('SUA_PHIEU', doc.number, x.reason, names.get(x.requested_by), int(x.new_amount), f'/thu-chi/{doc.id}',
                         ident=x.id, version=x.version))
+    # Kiểm quỹ (TUẤN duyệt mẫu 02/12/2026): mọi chênh lệch do kế toán kiểm chờ giám đốc ghi sổ.
+    from . import fund_counts
+    for x in fund_counts.pending(session):
+        book, real = (f'{n:,}'.replace(',', '.') for n in (x.book_amount, x.real_amount))
+        title = f"{x.fund_code} · {'thiếu' if x.diff < 0 else 'thừa'} · sổ {book} → thực tế {real} · {x.note}"
+        out.append(_row('KIEM_QUY', '', title, names.get(x.counted_by), abs(int(x.diff)), f'/so-quy/{x.fund_code}#kiem-quy',
+                        x.counted_at, ident=x.id, version=x.version))
     from .ai_agent import TABS
     for x in session.scalars(select(AiAction).where(AiAction.status.in_(TABS['cho-duyet'][1])).order_by(AiAction.created_at, AiAction.id)):
         out.append(_row('AI', '', x.title, 'Đội AI', None, '/tro-ly-ai', x.created_at, ident=x.id))
@@ -108,6 +115,9 @@ def decide(session, user, kind, ident, approve, version=None, reason=''):
         return payroll.decide_advance(session, user, ident, version, approve, reason)
     if kind in ('BO_SUNG', 'NGHI'):
         return attendance.approve(session, user, ident, version, reason) if approve else attendance.reject(session, user, ident, version, reason)
+    if kind == 'KIEM_QUY':
+        from . import fund_counts
+        return fund_counts.approve(session, user, ident, version) if approve else fund_counts.reject(session, user, ident, reason, version)
     if kind == 'SUA_PHIEU':
         return cash_corrections.approve(session, user, ident, version) if approve else cash_corrections.reject(session, user, ident, reason, version)
     row = session.get(PendingDisposition, ident)
