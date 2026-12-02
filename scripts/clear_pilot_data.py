@@ -42,7 +42,7 @@ WIPE = {
     "sales_delivery_attempts", "sales_delivery_serials", "sales_delivery_lines", "sales_deliveries", "stock_reservations",
     "form_submissions", "equipment_custody", "part_requests", "daily_digests", "purchase_return_lines",
     "purchase_returns", "supplier_payments", "purchase_receipt_lines", "purchase_receipts",
-    "purchase_order_lines", "purchase_orders", "cash_corrections", "day_closings", "fund_ledger",
+    "purchase_order_lines", "purchase_orders", "fund_counts", "cash_corrections", "day_closings", "fund_ledger",
     "fund_balances", "cash_docs", "sales_receipts", "sales_order_lines", "sales_orders", "quote_lines",
     # service_tickets includes MV1 repaired_by and MM1 split_from_id; wipe the entire dossier, keep users.
     "quotes", "attachments", "service_steps", "service_tickets", "stock_ledger", "stock_balances",

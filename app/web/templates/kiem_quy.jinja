@@ -1,0 +1,22 @@
+{% extends 'base.jinja' %}
+{% import '_ui.jinja' as ui %}
+{% block title %}Kiểm quỹ {{ fund.code }}{% endblock %}
+{% block main %}
+{# Kiểm quỹ (TUẤN duyệt mẫu 02/12/2026): nhập số thực tế, app tính chênh; lệch thì giám đốc ghi sổ phiếu chênh lệch. #}
+<div class="po-page kq-page">
+{% call ui.page_head('Kiểm quỹ', sub=fund.code ~ ' · ' ~ fund.name, back='/so-quy/' ~ fund.code) %}{% endcall %}
+{% if error %}<p class="alert bad form-alert" role="alert" data-error-code="{{ error_code }}"><b>Chưa lưu được.</b> {{ error }}</p>{% endif %}
+{% if pending %}<p class="alert warn" data-kq-pending>Quỹ này đang có lần kiểm chờ giám đốc duyệt (lệch {{ pending.diff|abs|money }} đ). Duyệt hoặc từ chối lần đó trước khi kiểm tiếp.</p>{% endif %}
+<form method="post" action="/so-quy/{{ fund.code }}/kiem-quy" class="card form kq-form" data-kq-form data-book="{{ book }}" data-director="{{ '1' if director else '' }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
+<div class="kq-book"><span>Số trên sổ lúc này</span><b>{{ book|money }} đ</b></div>
+<label class="kq-real{{ ui.invalid(fe,'real_amount') }}">Số thực tế (tiền đếm được / số trên sao kê)<input name="real_amount" value="{{ real }}" inputmode="numeric" data-money required placeholder="0" data-kq-real{{ ui.described(fe,'real_amount') }}>{{ ui.field_error(fe,'real_amount') }}</label>
+<div class="kq-diff" data-kq-diff aria-live="polite"><span data-kq-diff-label>Nhập số thực tế để so với sổ</span><b data-kq-diff-value></b></div>
+<label class="kq-note{{ ui.invalid(fe,'note') }}">Lý do / ghi chú <small>(bắt buộc khi lệch)</small><textarea name="note" maxlength="1000" rows="3" placeholder="Ví dụ: sao kê thấy phí SMS Banking chưa ghi" data-kq-note{{ ui.described(fe,'note') }}>{{ note }}</textarea>{{ ui.field_error(fe,'note') }}</label>
+<p class="kq-will" data-kq-will></p>
+<section class="next-box kq-next" aria-label="Bước tiếp"><span class="nb-who" data-kq-who>Bước tiếp · {{ 'Giám đốc' if director else 'Kế toán' }}</span>
+<button class="btn-ok" data-kq-go{% if pending %} disabled{% endif %}>{{ 'Ghi sổ chênh lệch' if director else 'Gửi giám đốc duyệt' }}</button></section>
+</form>
+</div>
+<script src="{{ asset('kiem-quy.js') }}" defer></script>
+{% endblock %}
