@@ -135,7 +135,7 @@ def handle(session: Session, raw: bytes | str, sig: str, now: int | None = None)
     body = task['body']
     try:
         response = awai.run_tool(session, key, task['id'], body['tool'], body['args'],
-                                 lambda: awai.resolve_subject(session, task['subject']))
+                                 lambda: awai.resolve_subject(session, task['subject']), anonymous=True)
         out = dict(task_sha256=digest, response=response)
     except BusinessError as exc:
         out = dict(task_sha256=digest, error=dict(code=exc.code, message=exc.message))

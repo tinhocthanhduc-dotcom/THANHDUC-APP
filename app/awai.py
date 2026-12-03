@@ -42,6 +42,9 @@ ARG_MAX = 120
 STATUS_LABELS = {'DA_TRA': 'Đã trả', 'TU_CHOI': 'Từ chối', 'LOI': 'Lỗi', 'NHAN': 'Đang chạy'}
 ALWAYS = frozenset(('loi', 'ghi_chu'))  # R2: bỏ 'link' (địa chỉ nội bộ không cần cho AWAI)
 STR_MAX = 200
+# R3 (TUẤN 03/12/2026): chữ tự do (lỗi khách báo, ghi chú) là nội dung KHÔNG TIN CẬY: cắt 120 ký tự, gắn nhãn untrusted_fields.
+UNTRUSTED = ('loi', 'ghi_chu')
+FREE_MAX = 120
 _PHONE = re.compile(r'(?<!\d)(?:\+?84|0)(?:[\s.\-]?\d){8,10}(?!\d)')
 _EMAIL = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
 
@@ -100,7 +103,10 @@ FIELD_TYPES = {
     **{f: _STR for f in ('ten', 'ma', 'don_vi', 'du_kien', 'khach', 'lan_cuoi', 'model', 'goi', 'gia_hop_dong', 'serial', 'may',
                          'bao_hanh_may_den', 'bao_hanh_sua_den', 'lan_sua_gan_nhat', 'loai', 'trang_thai', 'ngay_tao', 'hen_giao',
                          'da_giao_luc', 'tho', 'hen', 'han', 'loi', 'ngay_nhan', 'tre', 'ky', 'tu', 'den', 'nhom', 'number', 'status',
-                         'customer', 'due_at', 'appointment_at', 'ghi_chu')},
+                         'customer', 'due_at', 'appointment_at', 'cong_cu_goc', 'luc')},
+    **{f: {**_STR, 'maxLength': FREE_MAX, 'x-untrusted': True} for f in UNTRUSTED},
+    'tinh_trang': dict(type='string', enum=['DONE', 'REJECTED', 'FAILED', 'UNKNOWN']),
+    'ma_yeu_cau': dict(type='string', maxLength=64), 'ma_loi': dict(type=['string', 'null'], maxLength=32), 'so_dong': _INT,
     **{f: _INT for f in ('so_don', 'con_no_gom_vat', 'trong_do_dang_o_nhan_vien', 'khach_chua_tra', 'so_chung_tu', 'con_no', 'so_ngay',
                          'doanh_so_cua_toi_chua_vat', 'doanh_thu_ban_hang_chua_vat', 'doanh_thu_dich_vu_chua_vat',
                          'tong_doanh_thu_chua_vat', 'so_don_giao', 'da_thu_da_xac_nhan', 'so_lan_thu', 'so_tien', 'so_lan',
@@ -138,6 +144,8 @@ def conform(value, schema, root=None, path='$') -> str | None:
     if not ok:
         return path
     if isinstance(value, str) and len(value) > schema.get('maxLength', 10 ** 9):
+        return path
+    if 'enum' in schema and value not in schema['enum']:
         return path
     if isinstance(value, dict):
         props = schema.get('properties', {})
@@ -236,6 +244,18 @@ def _can_repair(user):
     return price_book.can_view(user)
 
 
+def _run_reconcile(session, user, args):
+    """R3 đối soát khi mất ACK: chỉ trạng thái, không nội dung. Chỉ thấy yêu cầu của chính nhân viên này; còn lại UNKNOWN.
+    UNKNOWN nghĩa là chưa có dòng nào được ghi (yêu cầu chưa tới, hoặc lỗi giữa chừng đã hoàn tác: chưa có kết quả nào)."""
+    rid = args.get('ma_yeu_cau', '')
+    row = session.scalar(select(AwaiRequest).where(AwaiRequest.request_id == rid))
+    if row is None or row.user_id != user.id:
+        return dict(ma_yeu_cau=rid, tinh_trang='UNKNOWN')
+    state = {'DA_TRA': 'DONE', 'TU_CHOI': 'REJECTED', 'LOI': 'FAILED'}.get(row.status, 'UNKNOWN')
+    return dict(ma_yeu_cau=rid, tinh_trang=state, ma_loi=row.error_code or None, cong_cu_goc=row.tool, so_dong=row.rows,
+                luc=row.created_at.astimezone(ai_agent.TZ).isoformat() if row.created_at else None)
+
+
 TICKET_FIELDS = ('so', 'loai', 'trang_thai', 'tho', 'hen', 'han', 'loi', 'ngay_nhan', 'khach')
 PERIODS = ('hom_nay', 'hom_qua', 'tuan_nay', 'thang_nay', 'thang_truoc')
 
@@ -289,6 +309,12 @@ _READ = (
                     'tong_doanh_thu_chua_vat', 'so_don_giao', 'da_thu_da_xac_nhan', 'so_lan_thu', 'bao_thu_cho_xac_nhan_hien_tai',
                     'so_tien', 'so_lan')), 'zalo_tra_cuu.tool_revenue', 'finance, director (cả công ty); sales (của mình)',
          lambda u: (lambda r: r['revenue_all'] or r['revenue_own'])(_rights(u)), _run_revenue),
+    Tool('doi_soat_yeu_cau', 'Đối soát yêu cầu', 'READ', 'Trạng thái xử lý của một yêu cầu trước (DONE/REJECTED/FAILED/UNKNOWN) theo mã yêu cầu, '
+         'không trả lại nội dung kết quả. Chỉ thấy yêu cầu của chính nhân viên đó. Dùng khi mất ACK, thay cho gửi lại.',
+         dict(ma_yeu_cau=_s('id phong bì / X-AWAI-Request-Id của yêu cầu cần đối soát', 64)), ('ma_yeu_cau',),
+         frozenset(('ma_yeu_cau', 'tinh_trang', 'ma_loi', 'cong_cu_goc', 'so_dong', 'luc')), 'awai_requests (lịch sử yêu cầu)',
+         'Mọi nhân viên đã gắn (chỉ yêu cầu của mình)', _staff, _run_reconcile,
+         verify='Trạng thái lấy từ bảng lịch sử yêu cầu có ràng buộc duy nhất theo mã; không tạo lại kết quả.'),
 )
 
 # WRITE: chỉ đăng ký để AWAI biết sẽ có gì. Không có hàm chạy (run=None) nên bật cờ cũng không ghi được; R2 phải code + duyệt riêng.
@@ -304,6 +330,42 @@ _WRITE = (
          approval='Nhân viên xác nhận trên AWAI; điều phối duyệt trên app.', verify='Đọc lại phiếu theo số bằng trang_thai.'),
 )
 
+# R3: catalog mã lỗi. phase: pre_auth (chưa xác thực, không trả result), post_auth (result ký có body.error),
+# stop (Thành Đức ngắt: dừng, không trả gì). action: hành động bên gọi phải làm; KHÔNG retry mù.
+ERRORS = {
+    'AWAI_DISABLED': (503, 'stop', 'STOP', 'Công tắc AWAI trên máy chủ đang tắt'),
+    'AI_PAUSED': (423, 'stop', 'STOP', 'Thành Đức tạm dừng AWAI'),
+    'AWAI_NO_KEY': (401, 'stop', 'STOP', 'Chưa có khóa AWAI hoặc đã thu hồi'),
+    'AWAI_KEY_EXPIRED': (401, 'stop', 'STOP', 'Khóa AWAI quá hạn 90 ngày'),
+    'AWAI_NO_KEYS': (503, 'stop', 'STOP', 'Chưa cấu hình 2 khóa ký phong bì'),
+    'AI_LOCAL_ONLY': (403, 'pre_auth', 'FIX_REQUEST', 'Gọi cổng R1 từ ngoài máy chủ'),
+    'UNAUTHENTICATED': (401, 'pre_auth', 'FIX_REQUEST', 'Thiếu/sai khóa R1'),
+    'AI_SCOPE': (403, 'pre_auth', 'FIX_REQUEST', 'Khóa không thuộc phạm vi AWAI'),
+    'AWAI_REQUEST_ID': (400, 'pre_auth', 'FIX_REQUEST', 'Thiếu/sai mã yêu cầu R1'),
+    'AWAI_TIMESTAMP': (401, 'pre_auth', 'FIX_REQUEST', 'Giờ R1 lệch quá giới hạn'),
+    'AWAI_SIGNATURE': (401, 'pre_auth', 'FIX_REQUEST', 'Chữ ký phong bì sai'),
+    'AWAI_ENVELOPE': (400, 'pre_auth', 'FIX_REQUEST', 'Phong bì sai dạng'),
+    'AWAI_TENANT': (403, 'pre_auth', 'FIX_REQUEST', 'Sai tenant'),
+    'AWAI_EXPIRED': (401, 'pre_auth', 'FIX_REQUEST', 'Phong bì hết hạn hoặc iat/exp sai'),
+    'AWAI_TOO_LARGE': (413, 'pre_auth', 'FIX_REQUEST', 'Phong bì quá 64 KiB'),
+    'AWAI_USER': (401, 'post_auth', 'NEW_GRANT', 'Subject/mã nhân viên không có, bị thu hồi, hoặc tài khoản khóa'),
+    'AWAI_USER_EXPIRED': (401, 'post_auth', 'NEW_GRANT', 'Mã gắn nhân viên hết hạn'),
+    'AWAI_RATE_LIMIT': (429, 'post_auth', 'RETRY_AFTER', 'Quá giới hạn tần suất; chờ details.retry_after giây rồi gửi task mới'),
+    'AWAI_TOOL_UNKNOWN': (404, 'post_auth', 'FIX_REQUEST', 'Công cụ ngoài danh sách'),
+    'AWAI_TOOL_LOCKED': (403, 'post_auth', 'FIX_REQUEST', 'Công cụ ghi đang khóa'),
+    'FORBIDDEN': (403, 'post_auth', 'FIX_REQUEST', 'Nhân viên không có quyền dùng công cụ'),
+    'AWAI_BAD_ARGS': (422, 'post_auth', 'FIX_REQUEST', 'Tham số sai schema'),
+    'AWAI_REPLAY': (409, 'post_auth', 'RECONCILE_ONLY', 'Mã yêu cầu đã dùng; hỏi doi_soat_yeu_cau, không chạy lại'),
+    'AWAI_OUTPUT_SCHEMA': (500, 'post_auth', 'RECONCILE_ONLY', 'Kết quả lệch schema, đã chặn; báo Thành Đức'),
+    'AWAI_TOOL_ERROR': (500, 'post_auth', 'RECONCILE_ONLY', 'Công cụ lỗi khi đọc; đã ghi nhật ký'),
+    'AWAI_MISMATCH': (409, 'post_auth', 'RECONCILE_ONLY', 'Kết quả không khớp task (phía nhận kiểm)'),
+}
+
+
+def error_catalog() -> list[dict]:
+    return [dict(code=c, http=h, phase=p, action=a, meaning=m) for c, (h, p, a, m) in ERRORS.items()]
+
+
 TOOLS: dict[str, Tool] = {t.name: t for t in (*_READ, *_WRITE)}
 assert all(t.mode in ('READ', 'WRITE') for t in TOOLS.values()), 'Không có công cụ DELETE'
 assert all(not t.enabled and t.run is None for t in TOOLS.values() if t.mode == 'WRITE'), 'WRITE phải khóa ở R1'
@@ -313,20 +375,47 @@ def tools_for(user: User | None) -> list[Tool]:
     return [t for t in TOOLS.values() if t.enabled and (user is None or t.allow(user))]
 
 
-def scrub(text: str) -> str:
-    """Chữ tự do (lỗi khách báo, tên...) có thể chứa SĐT/email: che đi và cắt STR_MAX ký tự trước khi ra ngoài."""
+def scrub(text: str, limit: int = STR_MAX) -> str:
+    """Chuỗi ra ngoài: che SĐT/email rồi cắt (chữ tự do 120, còn lại 200 ký tự)."""
     text = _EMAIL.sub('[đã ẩn email]', _PHONE.sub('[đã ẩn SĐT]', text))
-    return text[:STR_MAX]
+    return text[:limit]
 
 
-def _filter(value, allow):
+def _filter(value, allow, key=''):
     if isinstance(value, dict):
-        return {k: _filter(v, allow) for k, v in value.items() if k in allow}
+        return {k: _filter(v, allow, k) for k, v in value.items() if k in allow}
     if isinstance(value, (list, tuple)):
-        return [_filter(v, allow) for v in value]
+        return [_filter(v, allow, key) for v in value]
     if isinstance(value, str):
-        return scrub(value)
+        return scrub(value, FREE_MAX if key in UNTRUSTED else STR_MAX)
     return value
+
+
+def _keys(value) -> set:
+    if isinstance(value, dict):
+        return set(value) | set().union(*(_keys(v) for v in value.values()))
+    if isinstance(value, list):
+        return set().union(*(_keys(v) for v in value)) if value else set()
+    return set()
+
+
+# Cặp (tổng, danh sách đã cắt): tổng lớn hơn số dòng trả về thì kết quả là THIẾU (partial).
+_TOTALS = (('tong_qua_hen', 'ket_qua'), ('dang_mo', 'phieu_dang_mo_theo_thu_tu'), ('so_chung_tu', 'hang_muc'))
+_LISTS = ('ket_qua', 'da_mua', 'nhom_viec')
+
+
+def result_status(data: dict) -> str:
+    """R3: kết quả tự nói trạng thái. not_found: công cụ báo không có/không xem được (trường loi ở tầng ngoài);
+    empty: tìm hợp lệ nhưng 0 dòng; partial: có dòng nhưng ít hơn tổng; ok: đủ. Lỗi thì không có response mà có error."""
+    if 'loi' in data:
+        return 'not_found'
+    for total, rows in _TOTALS:
+        if isinstance(data.get(total), int) and isinstance(data.get(rows), list) and data[total] > len(data[rows]):
+            return 'partial'
+    present = [data[k] for k in _LISTS if isinstance(data.get(k), list)]
+    if present and not any(present):
+        return 'empty'
+    return 'ok'
 
 
 def _count(value) -> int:
@@ -448,7 +537,7 @@ def call(session: Session, key: AiKey, headers, name: str, args) -> dict:
     return run_tool(session, key, rid, name, args, lambda: resolve_user(session, headers.get('x-awai-user')))
 
 
-def run_tool(session: Session, key: AiKey, rid: str, name: str, args, resolve) -> dict:
+def run_tool(session: Session, key: AiKey, rid: str, name: str, args, resolve, anonymous: bool = False) -> dict:
     """Lõi chung R1 (header) và R2 (phong bì ký HMAC). resolve() trả (mã gắn, nhân viên) hoặc báo lỗi."""
     row = AwaiRequest(request_id=rid, key_id=key.id, tool=str(name or '')[:40], status='NHAN')
     session.add(row)
@@ -484,9 +573,11 @@ def run_tool(session: Session, key: AiKey, rid: str, name: str, args, resolve) -
         row.status, row.rows = 'DA_TRA', _count(data)
         _log(session, row, user, clean)
         session.commit()
-        return dict(request_id=rid, tool=tool.name, mode=tool.mode, as_of=now.isoformat(), version=VERSION,
-                    user=dict(id=user.id, name=user.full_name, roles=list(user.roles)), data=data,
-                    verify=dict(method='read', as_of=now.isoformat()))
+        # R3: phong bì gửi AWAI (anonymous) không kèm mã số, tên, vai trò người hỏi; chỉ subject ẩn danh ở phong bì.
+        who = {} if anonymous else dict(id=user.id, name=user.full_name, roles=list(user.roles))
+        return dict(request_id=rid, tool=tool.name, mode=tool.mode, status=result_status(data),
+                    untrusted_fields=sorted(_keys(data) & set(UNTRUSTED)), as_of=now.isoformat(), version=VERSION,
+                    user=who, data=data, verify=dict(method='read', as_of=now.isoformat()))
     except BusinessError as exc:
         row.status, row.error_code = 'TU_CHOI', exc.code[:32]
         _log(session, row, user, args if isinstance(args, dict) else {})
