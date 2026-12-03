@@ -90,6 +90,17 @@ def test_soan_tu_dang_khong_gia_khong_bao_hanh(goc):  # noqa: F811
     assert ai.sp.sale_price == 0 and ai.sp.warranty_months == 0 and "CHẾ ĐỘ TỰ ĐĂNG" in ai.ghi_chu
 
 
+def test_khong_ghep_duoc_danh_muc_thi_khong_tu_dang(goc):  # noqa: F811
+    vid = _viec_tu_dang(goc)
+    wp = _WP()
+    wp.danh_muc_sp = lambda: [{"id": 9, "name": "Máy in a3 cũ", "slug": "may-a3-cu"}]
+    may = _may(goc, wp, _AIChac())
+    assert may.lam_mot_viec()
+    v = hd.doc(goc, vid)
+    assert v["trang_thai"] == hd.XEM_TRUOC and "danh mục" in v["ly_do_khong_tu_dang"]
+    assert hd.da_bao(goc, vid) is None          # có lý do thì không hẹn tự đăng được
+
+
 def test_ly_do_khong_tu_dang():
     d = {"mo_ta_ngan_html": "<p>Hộp mực</p>", "can_kiem_tra": []}
     assert ly_do_khong_tu_dang(d, []) == "Chưa có ảnh sản phẩm."
