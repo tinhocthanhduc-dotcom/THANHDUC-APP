@@ -52,31 +52,61 @@ cho_db() {
   done
   loi "Database chưa sẵn sàng sau 2 phút."
 }
+SQL_DEM='select (select count(*) from customers) as khach, (select count(*) from products) as hang, (select count(*) from users) as tai_khoan, (select count(*) from audit_log) as nhat_ky'
 dem() {
-  "${DC[@]}" exec -T db psql -U thanhduc -d "$1" -c \
-    "select (select count(*) from customers) as khach, (select count(*) from products) as hang, (select count(*) from users) as tai_khoan, (select count(*) from audit_log) as nhat_ky"
+  "${DC[@]}" exec -T db psql -U thanhduc -d "$1" -c "$SQL_DEM"
 }
+
+if [ "$CHI_THU" = 1 ]; then
+  [ -n "$TEP" ] || loi "Thiếu gói tệp đính kèm cùng ngày, chưa xác minh được bản sao lưu."
+  gzip -t -- "$TEP" || loi "Gói tệp đính kèm bị lỗi nén: $TEP"
+  so_tep=$(tar -tzf "$TEP" | awk '$0 == "files/" {goc=1} substr($0,length($0),1) != "/" {n++} END {if (!goc) exit 1; print n+0}') \
+    || loi "Không đọc được danh mục tệp đính kèm: $TEP"
+  echo "Số tệp đính kèm trong bản sao lưu: $so_tep"
+
+  # Dùng container riêng, không gắn dữ liệu hoặc cổng của ứng dụng đang chạy.
+  xanh "Khôi phục thử trong PostgreSQL 16 riêng"
+  cid=$(docker run --rm -d --pull never --network none \
+    -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=restore_check \
+    postgres:16 -c listen_addresses=) \
+    || loi "Không tạo được PostgreSQL thử (cần image postgres:16 có sẵn)."
+  don_thu() {
+    local rc=$?
+    trap - EXIT
+    if ! docker rm -f "$cid" >/dev/null; then
+      printf 'LỖI: Không dọn được container thử %s.\n' "$cid" >&2
+      [ "$rc" != 0 ] || rc=1
+    fi
+    exit "$rc"
+  }
+  trap don_thu EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  san_sang=0
+  for _ in $(seq 40); do
+    # Không nhầm tiến trình PostgreSQL tạm của bước initdb với server đã lên.
+    if docker exec "$cid" sh -c '[ "$(cat /proc/1/comm)" = postgres ] && pg_isready -q -U postgres -d restore_check'; then
+      san_sang=1
+      break
+    fi
+    sleep 3
+  done
+  [ "$san_sang" = 1 ] || loi "PostgreSQL thử chưa sẵn sàng sau 2 phút."
+  docker exec -i "$cid" pg_restore -U postgres -d restore_check \
+    --exit-on-error --single-transaction --no-owner --no-privileges < "$DUMP" \
+    || loi "Khôi phục database thử thất bại; xem lỗi pg_restore phía trên."
+  docker exec "$cid" psql -X -v ON_ERROR_STOP=1 -U postgres -d restore_check -c "$SQL_DEM" \
+    || loi "Không đọc được các bảng kiểm tra sau khi khôi phục."
+  docker rm -f "$cid" >/dev/null || loi "Không dọn được container thử $cid."
+  trap - EXIT HUP INT TERM
+  printf '\033[32mKhôi phục thử OK: %s. Dữ liệu thật không bị đụng tới.\033[0m\n' "$DUMP"
+  exit 0
+fi
 
 "${DC[@]}" up -d db
 cho_db
 "${DC[@]}" cp "$DUMP" db:/tmp/restore.dump
-
-if [ "$CHI_THU" = 1 ]; then
-  xanh "Khôi phục thử vào database tạm restore_check"
-  "${DC[@]}" exec -T db dropdb -U thanhduc --if-exists restore_check
-  "${DC[@]}" exec -T db createdb -U thanhduc restore_check
-  rc=0
-  "${DC[@]}" exec -T db pg_restore -U thanhduc -d restore_check --no-owner --no-privileges /tmp/restore.dump || rc=$?
-  dem restore_check
-  "${DC[@]}" exec -T db dropdb -U thanhduc restore_check
-  if [ -n "$TEP" ]; then
-    echo "Số tệp đính kèm trong bản sao lưu:"
-    tar -tzf "$TEP" | grep -vc '/$' || true
-  fi
-  [ "$rc" = 0 ] || vang "pg_restore có cảnh báo (mã $rc), xem các dòng phía trên."
-  printf '\033[32mKhôi phục thử OK: %s. Dữ liệu thật không bị đụng tới.\033[0m\n' "$DUMP"
-  exit 0
-fi
 
 if [ "$KHONG_HOI" = 0 ]; then
   printf '\033[31mLệnh này XÓA toàn bộ dữ liệu app đang có trên máy này và thay bằng bản sao lưu trên.\033[0m\n'
