@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from .. import ai_agent as svc
+from .. import dot
 from . import hubs
 from ..db import get_session
 from ..models import User
@@ -32,8 +33,16 @@ def page(request: Request, tab: str = 'cho-duyet', trang: str = '', so: str = ''
     tabs.append(dict(label='Nhật ký', n=counts['nhat-ky'], href='/tro-ly-ai?tab=nhat-ky', on=tab == 'nhat-ky'))
     # Khóa mới chỉ hiện một lần ngay sau khi tạo (giữ trong phiên, không đưa lên địa chỉ).
     new_key = request.cookies.get('td_ai_key_once', '') if khoa_moi else ''
+    # Khóa Dot đi kèm khóa ký yêu cầu (suy ra từ khóa, app không lưu): hiện cùng lúc, một lần.
+    new_sign = ''
+    if new_key:
+        from sqlalchemy import select
+        from ..models import AiKey
+        from .. import dot_sign
+        row = session.scalar(select(AiKey).where(AiKey.key_hash == svc._hash(new_key), AiKey.revoked_at.is_(None)))
+        new_sign = dot_sign.signing_secret(new_key) if row is not None and row.agent == 'dot' else ''
     resp = render(request, 'tro_ly_ai.jinja', hub=hubs.ai(session, user, '/tro-ly-ai', tab), tab=tab, tabs=tabs, rows=rows, p=p, keys=svc.active_keys(session), agents={k: v for k, v in svc.AGENTS.items() if v['ready']},
-                  new_key=new_key, status_labels=svc.STATUS_LABELS)
+                  new_key=new_key, new_sign=new_sign, status_labels=svc.STATUS_LABELS, dot_table=dot.table(session))
     if khoa_moi:
         resp.delete_cookie('td_ai_key_once', path='/tro-ly-ai')
     return resp
@@ -113,3 +122,23 @@ def awai_unlink(link_id: int, form=Depends(checked_form), user: User = Depends(w
     from .. import awai
     awai.revoke_link(session, user, link_id)
     return RedirectResponse('/tro-ly-ai/awai', status_code=303)
+
+
+@router.post('/tro-ly-ai/dot/quyen')
+def dot_permission(form=Depends(checked_form), user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Bật/tắt một thao tác của Dot (kèm phiên bản dòng quyền để hai người bấm cùng lúc không đè nhau)."""
+    version = str(form.get('version') or '0')
+    dot.set_permission(session, user, str(form.get('quyen') or ''), form.get('bat') == '1', int(version) if version.isdigit() else None)
+    return RedirectResponse('/tro-ly-ai#quyen-dot', status_code=303)
+
+
+@router.post('/tro-ly-ai/dot/bat-van-hanh')
+def dot_enable_all(form=Depends(checked_form), user: User = Depends(web_user), session: Session = Depends(get_session)):
+    dot.enable_all_operational(session, user)
+    return RedirectResponse('/tro-ly-ai#quyen-dot', status_code=303)
+
+
+@router.post('/tro-ly-ai/dot/tat-het')
+def dot_disable_all(form=Depends(checked_form), user: User = Depends(web_user), session: Session = Depends(get_session)):
+    dot.disable_all(session, user)
+    return RedirectResponse('/tro-ly-ai#quyen-dot', status_code=303)

@@ -976,6 +976,9 @@ router.include_router(thu_chung_router)
 # Trả máy cả chuyến (TUẤN duyệt mẫu 23/11/2026).
 from .tra_ca_chuyen import router as tra_ca_chuyen_router  # noqa: E402
 router.include_router(tra_ca_chuyen_router)
+# Trước services: route POST /dich-vu/{id}/{action} chung nuốt mất /dich-vu/{id}/xac-nhan-tho-tao.
+from .tho_tao_phieu import router as tho_tao_phieu_router
+router.include_router(tho_tao_phieu_router)
 from .services import router as services_router
 
 router.include_router(services_router)

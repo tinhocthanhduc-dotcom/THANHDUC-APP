@@ -1,15 +1,15 @@
 """Cổng AWAI R1 (Siêu Tốc Việt), TUẤN 02/12/2026: mã gắn nhân viên + nhật ký yêu cầu (chống lặp, giới hạn tần suất).
 
-Chỉ thêm 2 bảng mới, không đổi bảng cũ. Quay lại: alembic downgrade 0116 (xóa 2 bảng, không đụng dữ liệu nghiệp vụ).
+Chỉ thêm 2 bảng mới, không đổi bảng cũ. Quay lại: alembic downgrade 0118 (xóa 2 bảng, không đụng dữ liệu nghiệp vụ).
 
-Revision ID: 0117
-Revises: 0116
+Revision ID: 0119
+Revises: 0118
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = '0117'
-down_revision = '0116'
+revision = '0119'
+down_revision = '0118'
 branch_labels = None
 depends_on = None
 

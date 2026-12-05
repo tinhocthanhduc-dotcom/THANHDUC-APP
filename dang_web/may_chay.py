@@ -215,8 +215,15 @@ class MayDangWeb:
             chi_phi=kq.mo_ta_chi_phi, model=getattr(nv, "model", ""), ghi_chu_ai=kq.ghi_chu,
             can_kiem_tra=d.get("can_kiem_tra", []), gia="" if tu_dang else dang.gia_web(sp, self.ch),
             danh_muc=(dm or {}).get("name") or sp.group_name, loi="",
-            **({"ly_do_khong_tu_dang": ly_do_khong_tu_dang(d, files)} if tu_dang else {}),
+            **({"ly_do_khong_tu_dang": ly_do_khong_tu_dang(d, files) or self._ly_do_danh_muc(sp, dm)} if tu_dang else {}),
         )
+
+    def _ly_do_danh_muc(self, sp, dm: dict | None) -> str:
+        """Tự đăng: không ghép được danh mục web thì Woo gán danh mục mặc định (sai chỗ) → chờ anh chọn (TUẤN 03/12)."""
+        if dm or not self.co_wp:
+            return ""
+        return (f"Chưa ghép được nhóm hàng \"{sp.group_name or '(trống)'}\" với danh mục nào trên web: "
+                "anh chọn danh mục ở đây, hoặc thêm vào bảng nhóm → danh mục.")
 
     def _ung_vien_bai(self, v: dict) -> list[dict]:
         """Ngoài tìm trên web: mọi bài đã lấy về khi bấm Cập nhật từ web + bài tạo trước đang nằm trong hàng (TUẤN 05/11)."""

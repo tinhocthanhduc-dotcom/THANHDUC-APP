@@ -35,6 +35,9 @@ services:
       # Trợ lý Zalo dùng chung khóa OpenAI với máy đăng web.
       TD_OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       TD_ZALO_AI_MODEL: ${TD_ZALO_AI_MODEL:-gpt-5-mini}
+      # Dot · Tích hợp (docs/dot-api.md): cửa /dot/v1 cho Dot gọi từ bên ngoài. Mặc định tắt; bật bằng TD_DOT_ENABLED=true trong deploy/.env.
+      TD_DOT_ENABLED: ${TD_DOT_ENABLED:-false}
+      TD_DOT_CLOCK_SKEW_SECONDS: ${TD_DOT_CLOCK_SKEW_SECONDS:-300}
     volumes:
       - files:/app/data/files
       # Thư mục làm việc của màn Đăng web, dùng chung với máy đăng web (dang-web-may bên dưới).

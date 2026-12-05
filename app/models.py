@@ -365,6 +365,8 @@ class ServiceTicket(Base):
         CheckConstraint("billing in ('THU_TIEN','MIEN_PHI')", name="ck_service_tickets_billing"),
         CheckConstraint("billing <> 'MIEN_PHI' or free_reason <> ''", name="ck_service_tickets_free_reason"),
         CheckConstraint("(priced_at is null) = (total is null)", name="ck_service_tickets_priced"),
+        CheckConstraint("lead_source in ('','GOI_THO','TAI_CHO','GIOI_THIEU')", name="ck_service_tickets_lead_source"),
+        CheckConstraint("(confirmed_at is null) = (confirmed_by is null)", name="ck_service_tickets_confirmed"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -408,6 +410,12 @@ class ServiceTicket(Base):
     counter_intake: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     # Thợ tự nhận (TUẤN 04/11/2026): phiếu mới chưa giao hiện ở màn tất cả thợ tới giờ này; null là không mở.
     self_claim_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Thợ tự tạo phiếu phát sinh ngoài app (TUẤN duyệt 05/12/2026): làm ngay, điều phối xác nhận sau.
+    # Chưa xác nhận thì chưa tính hoa hồng. lead_source: khách đến từ đâu (GOI_THO / TAI_CHO / GIOI_THIEU).
+    tech_created: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    lead_source: Mapped[str] = mapped_column(String(16), default='', server_default='')
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[int | None] = mapped_column(ForeignKey('users.id', name='fk_service_tickets_confirmed_by'))
     warranty_months: Mapped[int | None] = mapped_column(SmallInteger)
     warranty_scope: Mapped[str | None] = mapped_column(String(200), default='', server_default='')
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
@@ -2165,6 +2173,32 @@ class AiKey(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Khóa có hạn (Dot: 90 ngày, 0117). Trống = không hết hạn như các khóa cũ.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DotPermission(Base):
+    """Bảng quyền của Dot (0117): mỗi thao tác một công tắc, giám đốc bật/tắt. Không có dòng = tắt."""
+    __tablename__ = 'dot_permissions'
+    code: Mapped[str] = mapped_column(String(48), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+    updated_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DotRequest(Base):
+    """Mỗi yêu cầu ghi của Dot đã chạy xong (0117): gửi lại cùng mã yêu cầu thì trả kết quả cũ, không làm lại."""
+    __tablename__ = 'dot_requests'
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    request_id: Mapped[str] = mapped_column(String(64), unique=True)
+    action: Mapped[str] = mapped_column(String(48))
+    body_hash: Mapped[str] = mapped_column(String(64))
+    entity: Mapped[str] = mapped_column(String(32))
+    entity_id: Mapped[str] = mapped_column(String(32))
+    response: Mapped[dict] = mapped_column(JSONB, default=dict, server_default='{}')
+    key_id: Mapped[int] = mapped_column(ForeignKey('ai_keys.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class AiAction(Base):

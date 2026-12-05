@@ -85,7 +85,7 @@ crontab -e
 tạo remote tên `gdrive`, rồi điền `RCLONE_REMOTE=gdrive:thanhduc-backup` trong `deploy/.env`.
 
 Chạy thử ngay một lần: `scripts/backup.sh`, rồi `scripts/restore_check.sh`.
-Thấy dòng "Khôi phục thử OK" là đạt cổng giai đoạn 0. Lặp lại `restore_check.sh` mỗi tháng.
+Chỉ coi là đạt nếu lệnh thoát với mã 0 và hiện “Khôi phục thử OK”. Lệnh thử cần image `postgres:16` có sẵn và cả hai tệp sao lưu cùng ngày. Nó kiểm tra gói tệp đính kèm, khôi phục database vào container PostgreSQL riêng không mở cổng mạng, đọc bốn bảng kiểm tra và dọn container. Nếu thiếu tệp hoặc có lỗi, không dùng bản sao lưu đó làm căn cứ để khởi động lại hay chuyển máy. Lặp lại `restore_check.sh` mỗi tháng.
 
 ## 8. Việc thường gặp
 

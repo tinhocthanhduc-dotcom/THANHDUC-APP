@@ -1,0 +1,79 @@
+{% extends 'base.jinja' %}
+{# Nút + màn thợ: thợ tự tạo phiếu phát sinh (TUẤN duyệt mẫu 05/12/2026). #}
+{% block title %}Phiếu phát sinh{% endblock %}
+{% block main %}<div class="tho-screen tpm">
+<p class="hint">Việc khách nhờ ngoài app. Phiếu giao luôn cho bạn, làm được ngay; điều phối xác nhận sau.</p>
+{% if error %}<p class="alert bad" role="alert" data-tpm-error>{{ error }}</p>{% endif %}
+<form id="tho-phieu-moi" method="post" action="/tho/phieu-moi" enctype="multipart/form-data" class="form tpm-form" data-tpm>
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
+<input type="hidden" name="gps_lat" data-gps-lat><input type="hidden" name="gps_lng" data-gps-lng><input type="hidden" name="gps_accuracy" data-gps-accuracy>
+
+<section class="tpm-sec" data-tpm-customer>
+<label class="group-label" for="tpm-q">1. Khách hàng</label>
+<input type="hidden" name="customer_code" value="{{ picked.code if picked else '' }}" data-tpm-code>
+<div class="tpm-picked" data-tpm-picked {% if not picked %}hidden{% endif %}><span><b data-tpm-name>{{ picked.name if picked }}</b><small data-tpm-sub>{{ picked.sub if picked }}</small></span><button type="button" class="btn btn-ghost" data-tpm-change>Đổi</button></div>
+<div data-tpm-search {% if picked %}hidden{% endif %}>
+<input id="tpm-q" type="search" autocomplete="off" placeholder="Tên, SĐT hoặc mã KTD" data-tpm-q>
+<div class="tpm-results" data-tpm-results></div>
+<button type="button" class="tpm-new" data-tpm-new>+ Tạo mới khách</button>
+</div>
+</section>
+
+<section class="tpm-sec" data-tpm-site-wrap hidden>
+<label class="group-label" for="tpm-site">Địa điểm</label>
+<select id="tpm-site" name="site_id" data-tpm-site></select>
+</section>
+
+<section class="tpm-sec">
+<p class="group-label">2. Máy</p>
+<div class="chips" data-tpm-machines data-selected="{{ f.serial or '' }}"><span class="hint" data-tpm-machines-hint>Chọn khách trước.</span></div>
+<div class="tpm-newm" data-tpm-newm {% if f.serial != '__MOI__' %}hidden{% endif %}>
+<label for="tpm-model">Tên máy</label><input id="tpm-model" name="new_model" value="{{ f.new_model or '' }}" placeholder="vd HP M404">
+<label for="tpm-serial">Số serial</label><input id="tpm-serial" name="new_serial" value="{{ f.new_serial or '' }}" autocapitalize="characters">
+<label class="tpm-tick"><input type="checkbox" name="no_serial" value="1" {% if f.no_serial %}checked{% endif %}> Máy không có serial (app cấp mã tạm)</label>
+</div>
+</section>
+
+<section class="tpm-sec">
+<p class="group-label">3. Loại việc</p>
+<div class="chips tpm-grid3">{% for value, label in kinds.items() %}<label class="chip"><input type="radio" name="kind" value="{{ value }}" {% if f.kind==value %}checked{% endif %} data-tpm-req="loại việc"><span>{{ label }}</span></label>{% endfor %}</div>
+</section>
+
+<section class="tpm-sec">
+<p class="group-label">4. Lỗi / yêu cầu</p>
+<div class="chips">{% for x in faults %}<label class="chip"><input type="checkbox" name="fault" value="{{ x }}" {% if x in (f.faults or []) %}checked{% endif %}><span>{{ x }}</span></label>{% endfor %}</div>
+<input name="note" value="{{ f.note or '' }}" maxlength="500" placeholder="Ghi thêm (không bắt buộc)" aria-label="Ghi thêm" data-tpm-note>
+</section>
+
+<section class="tpm-sec">
+<p class="group-label">5. Khách đến từ</p>
+<div class="chips tpm-grid3">{% for value, label in sources.items() %}<label class="chip"><input type="radio" name="lead_source" value="{{ value }}" {% if f.lead_source==value %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</div>
+</section>
+
+<section class="tpm-sec">
+<p class="group-label">6. Ảnh máy</p>
+<label class="tpm-photo" data-tpm-photo-box><input type="file" name="photo" accept="image/*" capture="environment" data-tpm-photo><span data-tpm-photo-label>Chụp ảnh máy (bắt buộc)</span></label>
+<p class="hint">GPS tự lấy khi tạo phiếu.</p>
+</section>
+
+<div class="tpm-bar">
+<ul class="tpm-checks" id="tpm-checks" aria-live="polite">
+<li data-check data-label="khách" data-ok="0">Khách</li><li data-check data-label="máy" data-ok="0">Máy</li><li data-check data-label="loại việc" data-ok="0">Loại việc</li>
+<li data-check data-label="lỗi" data-ok="0">Lỗi</li><li data-check data-label="khách đến từ" data-ok="0">Khách đến từ</li><li data-check data-label="ảnh" data-ok="0">Ảnh</li></ul>
+<div class="swipe" data-swipe data-tone="ok"><button type="submit" class="btn-ok" aria-describedby="tpm-checks" disabled data-tpm-submit>Vuốt để Tạo phiếu</button></div>
+</div>
+</form>
+
+<dialog class="tpm-sheet" data-tpm-sheet data-tpm-key="{{ form_key() }}" aria-labelledby="tpm-sheet-title">
+<form method="dialog" class="form" data-tpm-sheet-form>
+<p class="tpm-top"><b id="tpm-sheet-title">Tạo nhanh khách</b><button type="button" class="btn btn-ghost" data-tpm-sheet-close aria-label="Đóng">×</button></p>
+<p class="alert bad" role="alert" data-tpm-sheet-error hidden></p>
+<label for="tpm-new-name">Tên khách</label><input id="tpm-new-name" name="name" maxlength="300" data-tpm-new-name>
+<label for="tpm-new-phone">Số điện thoại</label><input id="tpm-new-phone" name="phone" inputmode="tel" maxlength="20" data-tpm-new-phone>
+<p class="hint">Khách mới thu tiền ngay, chưa được ghi công nợ. Kế toán bổ sung sau nếu cần.</p>
+<button type="button" class="btn-ok" data-tpm-sheet-save>Lưu và chọn khách này</button>
+</form>
+</dialog>
+</div>
+<script src="{{ asset('tho-phieu-moi.js') }}" defer></script>
+{% endblock %}
