@@ -211,7 +211,7 @@ def test_bang_quyen_mac_dinh_tat_va_nhay_cam_rieng(client, db, people):  # noqa:
     with pytest.raises(BusinessError) as e:
         dot.set_permission(db, p['director'], 'tien.duyet_chi', True, None)
     assert e.value.code == 'NOT_READY'
-    n = sum(1 for c in dot.PERMISSIONS if c[4] and not c[3])
+    n = sum(1 for c in dot.PERMISSIONS if c[4] and not c[3] and c[0] not in dot.MANUAL)
     assert dot.enable_all_operational(db, p['director']) == n == 13
     rows = {x['ma']: x for x in _get(client, h).json()['quyen']}
     assert rows['muc_dinh_ky.tao']['bat'] and not any(rows[c]['bat'] for c in sensitive)

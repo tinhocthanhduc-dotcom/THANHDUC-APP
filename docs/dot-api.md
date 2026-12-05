@@ -41,6 +41,8 @@ và nhân viên. Nhật ký (`audit_log`) ghi rõ Dot làm, kèm mã yêu cầu 
 | Khách hàng | `khach_hang.sua` | `POST /khach-hang`, `/khach-hang/{ma}/sua` | Không đổi hạn mức nợ, cho nợ, trạng thái (`FIELD_FORBIDDEN`) |
 | Bán hàng | `ban_hang.xem` | `GET /don-ban`, `/don-ban/{id}`, `/bao-gia`, `/bao-gia/{id}` | |
 | Bán hàng | `ban_hang.lap` | `POST /don-ban`, `/bao-gia` | Chỉ tạo bản **nháp**; người làm chốt |
+| Bán hàng | `bao_gia.phat_hanh` *(bật riêng)* | `POST /bao-gia/{id}/phat-hanh` `{"phien_ban": n}` | Nháp → Đã gửi bằng đúng hàm nút "Gửi"; không nhắn khách, không tạo đơn / hóa đơn; báo giá hết hiệu lực bị từ chối |
+| Bán hàng | `bao_gia.pdf` *(bật riêng)* | `GET /bao-gia/{id}/pdf` | Chỉ báo giá Đã gửi / Chấp nhận; đúng mẫu `bao_gia_in.jinja`, trả tệp qua kết nối đã ký, không lưu, không link công khai |
 | Kho | `kho.xem` | `GET /ton-kho?q=&kho=` | Tồn, đặt giữ, khả dụng; không giá vốn |
 | Kho | `kho.phieu` | `POST /phieu-kho` | Phiếu **nháp**, chưa đổi tồn; thủ kho ghi sổ |
 | Báo cáo | `bao_cao.xem` | `GET /bao-cao/van-hanh` | Số phiếu, việc trễ; không số tiền |
@@ -52,7 +54,7 @@ Mọi đường trên nằm dưới `/dot/v1`. Đường ghi (`POST`) cần `Ide
 khách / đơn bán / báo giá / phiếu kho giống các API `/customers`, `/sales-orders`, `/quotes`, `/stock-docs` sẵn có, và đi qua
 đúng kiểm tra nghiệp vụ của các API đó. Chưa bật quyền → 403 `DOT_PERMISSION`.
 
-"Bật tất cả vận hành" không bao giờ bật nhóm Nhạy cảm. Không có thao tác ghi thẳng database, chạy lệnh, xóa cứng hay sửa nhật ký.
+"Bật tất cả vận hành" không bao giờ bật nhóm Nhạy cảm và các quyền *bật riêng*. Không có thao tác ghi thẳng database, chạy lệnh, xóa cứng hay sửa nhật ký.
 
 ## GET /dot/v1/quyen
 
@@ -99,3 +101,10 @@ Lỗi trả `{"error": "<mã>", "message": "…", "details": {}}`: `DOT_DISABLED
 2. Trợ lý AI › Dot · Tích hợp › Tạo khóa: chép **khóa** và **khóa ký** vào cấu hình bí mật của Dot.
 3. Bảng Quyền của Dot: bật "Tạo phiếu Mực định kỳ".
 4. Thử trước với khách thử nghiệm; muốn dừng ngay: Tạm dừng hoặc Khóa truy cập, hoặc đặt `TD_DOT_ENABLED=false`.
+
+## PDF báo giá
+
+Máy chủ dựng đúng trang in A4 nhân viên đang dùng (`/bao-gia/{id}/in`), nhúng sẵn CSS và logo, rồi cho Chromium
+(`--headless --print-to-pdf`) in ra PDF như bấm "In / Lưu PDF". Chromium chỉ được tải font chữ Google, không mở địa chỉ
+nào khác. Ảnh Docker cài sẵn `chromium` (`TD_PDF_BROWSER=/usr/bin/chromium`). Thiếu Chromium thì trả 503 `PDF_UNAVAILABLE`.
+Mỗi lần xuất ghi nhật ký `dot.bao_gia.pdf` (số báo giá, kích thước tệp).

@@ -15,6 +15,8 @@ không thêm cổng public, không đọc database hay `deploy/.env`, không ch�
 | `giao-tho SO --tho-id --phien-ban` | Dot | Giao / đổi thợ |
 | `tim-khach CHU`, `xem-khach MA`, `tao-khach --json`, `sua-khach MA --json` | Dot | Khách hàng |
 | `don-ban`, `xem-don ID`, `lap-don --json`, `bao-gia`, `xem-bao-gia ID`, `lap-bao-gia --json` | Dot | Bán hàng (chỉ lập nháp) |
+| `phat-hanh-bao-gia ID --phien-ban N` | Dot | Phát hành báo giá nháp → Đã gửi (quyền bật riêng) |
+| `pdf-bao-gia ID [--ra tep.pdf]` | Dot | PDF báo giá đã phát hành: mặc định trả `pdf_base64` trong JSON; `--ra` chỉ khi chạy tay trên Z2 (tệp quyền 600), qua SSH bị từ chối |
 | `ton-kho [--q --kho]`, `lap-phieu-kho --json` | Dot | Kho (phiếu nháp) |
 | `bao-cao`, `cham-cong [--thang YYYY-MM]` | Dot | Báo cáo vận hành, chấm công |
 | `ssh` | Chỉ dùng trong `authorized_keys` | Ép khóa SSH của Dot chỉ chạy được các lệnh trên (trừ `cau-hinh`) |

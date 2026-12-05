@@ -13,7 +13,7 @@ from sqlalchemy import and_, select
 
 from . import ai_agent, customers, dot, quotes, sales_orders, service_tickets, stock_docs
 from .errors import BusinessError
-from .models import AiKey, Employee, Product, ServiceTicket, StockBalance, User, Warehouse
+from .models import AiKey, Employee, Product, Quote, ServiceTicket, StockBalance, User, Warehouse
 from .schemas import (CustomerCreate, CustomerPatch, QuoteIn, QuoteOut, SalesOrderIn, SalesOrderOut,
                       ServiceTicketIn, ServiceTicketOut, StockDocIn, StockDocOut)
 from .service_appointments import bounds
@@ -199,6 +199,38 @@ def create_quote(session, key: AiKey, rid: str, body: QuoteIn):
         session.flush()
         return 'quote', r.id, dict(ma_bao_gia=r.number, bao_gia=_json(QuoteOut.model_validate(r, from_attributes=True).model_dump()))
     return dot.run_once(session, key, rid, 'ban_hang.lap', dict(body.model_dump(mode='json'), _op='bao_gia'), work)
+
+
+class PublishQuoteIn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    phien_ban: int = Field(strict=True, ge=1)
+
+
+def publish_quote(session, key: AiKey, rid: str, quote_id: int, body: PublishQuoteIn):
+    """Phát hành báo giá nháp đã lưu → Đã gửi, đúng hàm của nút "Gửi" trên app. Không nhắn khách, không tạo đơn hay
+    hóa đơn. Báo giá hết hiệu lực thì không phát hành (sửa ngày hiệu lực trên app trước)."""
+    def work(actor):
+        row = session.get(Quote, quote_id)
+        if row is not None and row.status == 'NHAP' and row.valid_until < quotes._today():
+            raise BusinessError('QUOTE_EXPIRED', 'Báo giá đã hết hiệu lực, sửa ngày hiệu lực trên app trước khi phát hành.', status=409)
+        r = quotes.send_in_tx(session, actor, quote_id, body.phien_ban)
+        session.flush()
+        return 'quote', r.id, dict(ma_bao_gia=r.number, ma_phieu=r.number, trang_thai=r.status, phien_ban=r.version,
+                                  tong_cong=int(r.total))
+    return dot.run_once(session, key, rid, 'bao_gia.phat_hanh', dict(body.model_dump(), bao_gia_id=quote_id), work)
+
+
+def quote_pdf(session, key: AiKey, quote_id: int):
+    """PDF báo giá đã phát hành, đúng mẫu A4 của app. Ghi nhật ký mỗi lần Dot xuất."""
+    dot.require(session, 'bao_gia.pdf')
+    from . import audit, quote_pdf as pdf
+    actor = dot.dot_user(session)
+    row = quotes.load(session, actor, quote_id)
+    data = pdf.render_pdf(session, row)
+    audit.record(session, actor, 'dot.bao_gia.pdf', 'quote', str(row.id), None,
+                 dict(key=key.prefix, ma_phieu=row.number, trang_thai=row.status, bytes=len(data)))
+    session.commit()
+    return pdf.filename(row), data
 
 
 # ---------- Kho ----------

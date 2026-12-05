@@ -288,15 +288,19 @@ def action(request: Request,quote_id: int,action: str,form=Depends(checked_form)
     return RedirectResponse(f'/bao-gia/{quote.id}?da_luu=1',status_code=303)
 
 
+def print_context(session: Session, quote) -> dict:
+    """Dữ liệu cho mẫu A4 bao_gia_in.jinja. Dùng chung cho trang in và PDF Dot xuất (cùng một mẫu)."""
+    from .. import vietqr
+    maker=session.get(User,quote.created_by)
+    return dict(q=quote,customer=session.get(Customer,quote.customer_code),company=get_settings(),
+                qr=vietqr.for_document(session,quote.number,quote.total) if quote.status not in ('DA_HUY','TU_CHOI') else None,
+                entered_total=svc.entered_total(quote),gross=svc.entered_line_total,maker=maker.full_name if maker else '',
+                words=money_words(quote.total),quantity=_quantity,statuses=STATUSES,expired=_expired(quote),
+                watermark={'NHAP':'BẢN NHÁP','DA_HUY':'ĐÃ HỦY','TU_CHOI':'TỪ CHỐI'}.get(quote.status,''),
+                issued=quote.created_at.astimezone(ZoneInfo('Asia/Ho_Chi_Minh')).strftime('%d/%m/%Y'))
+
+
 @router.get('/bao-gia/{quote_id}/in')
 def print_quote(request: Request,quote_id: int,user: User=Depends(quote_user),session: Session=Depends(get_session)):
-    from zoneinfo import ZoneInfo
     quote=svc.load(session,user,quote_id)
-    maker=session.get(User,quote.created_by)
-    from .. import vietqr
-    return render(request,'bao_gia_in.jinja',q=quote,customer=session.get(Customer,quote.customer_code),company=get_settings(),back=f'/bao-gia/{quote.id}',
-                  qr=vietqr.for_document(session,quote.number,quote.total) if quote.status not in ('DA_HUY','TU_CHOI') else None,
-                  entered_total=svc.entered_total(quote),gross=svc.entered_line_total,maker=maker.full_name if maker else '',
-                  words=money_words(quote.total),quantity=_quantity,statuses=STATUSES,expired=_expired(quote),
-                  watermark={'NHAP':'BẢN NHÁP','DA_HUY':'ĐÃ HỦY','TU_CHOI':'TỪ CHỐI'}.get(quote.status,''),
-                  issued=quote.created_at.astimezone(ZoneInfo('Asia/Ho_Chi_Minh')).strftime('%d/%m/%Y'))
+    return render(request,'bao_gia_in.jinja',back=f'/bao-gia/{quote.id}',**print_context(session,quote))

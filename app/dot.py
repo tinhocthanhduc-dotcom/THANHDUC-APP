@@ -48,6 +48,8 @@ PERMISSIONS = (
     ('khach_hang.sua', 'Khách hàng', 'Tạo / sửa khách hàng (không đổi hạn mức nợ)', False, True),
     ('ban_hang.xem', 'Bán hàng', 'Xem báo giá, đơn bán', False, True),
     ('ban_hang.lap', 'Bán hàng', 'Lập báo giá, đơn bán nháp (người làm chốt)', False, True),
+    ('bao_gia.phat_hanh', 'Bán hàng', 'Phát hành báo giá (chuyển sang Đã gửi, không nhắn khách)', False, True),
+    ('bao_gia.pdf', 'Bán hàng', 'Xuất PDF báo giá đã phát hành', False, True),
     ('kho.xem', 'Kho', 'Xem tồn kho (không giá vốn)', False, True),
     ('kho.phieu', 'Kho', 'Lập phiếu kho nháp (thủ kho ghi sổ)', False, True),
     ('bao_cao.xem', 'Báo cáo', 'Xem báo cáo vận hành (không số tiền)', False, True),
@@ -58,6 +60,8 @@ PERMISSIONS = (
     ('tien.duyet_chi', SENSITIVE_GROUP, 'Duyệt hoặc chi tiền', True, False),
 )
 BY_CODE = {p[0]: p for p in PERMISSIONS}
+# Quyền giám đốc bật riêng từng cái (TUẤN 05/12/2026): không nằm trong nút "Bật tất cả vận hành".
+MANUAL = frozenset({'bao_gia.phat_hanh', 'bao_gia.pdf'})
 REQUEST_ID = re.compile(r'^[A-Za-z0-9_.:-]{8,64}$')
 
 
@@ -96,7 +100,7 @@ def table(session) -> list[dict]:
     groups: dict[str, list] = {}
     for code, group, label, sensitive, ready in PERMISSIONS:
         r = rows.get(code)
-        groups.setdefault(group, []).append(dict(code=code, label=label, sensitive=sensitive, ready=ready,
+        groups.setdefault(group, []).append(dict(code=code, label=label, sensitive=sensitive, ready=ready, manual=code in MANUAL,
                                                  enabled=bool(r and r.enabled and ready), version=r.version if r else 0))
     return [dict(group=g, sensitive=g == SENSITIVE_GROUP, items=items) for g, items in groups.items()]
 
@@ -135,7 +139,7 @@ def enable_all_operational(session, user) -> int:
     count = 0
     with _transaction(session):
         for code, _, _, sensitive, ready in PERMISSIONS:
-            if ready and not sensitive:
+            if ready and not sensitive and code not in MANUAL:
                 row = session.get(DotPermission, code)
                 if not (row and row.enabled):
                     _set(session, user, code, True)
