@@ -164,8 +164,9 @@ def create(session: Session, user: User, body: ServiceTicketIn, ink=None, ink_pr
         return t
 
 
-def create_in_tx(session: Session, user: User, body: ServiceTicketIn, *, _split_from=None, _counter=False, _intake=False) -> ServiceTicket:
-    if _split_from is None or _intake:
+def create_in_tx(session: Session, user: User, body: ServiceTicketIn, *, _split_from=None, _counter=False, _intake=False, _technician=False) -> ServiceTicket:
+    # _technician: thợ tự tạo phiếu phát sinh (service_tech_create kiểm quyền thợ trước khi gọi).
+    if (_split_from is None or _intake) and not _technician:
         # _intake: các phiếu tách ngay lúc nhận đơn nhiều máy, người nhận đơn tạo được (TUẤN 14/11/2026).
         _require(user, CREATORS, "Chỉ điều phối, kinh doanh, lễ tân hoặc giám đốc được nhận đơn.")
     if _split_from is not None:

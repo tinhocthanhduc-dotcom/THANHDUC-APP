@@ -68,6 +68,11 @@ def dashboard(request: Request, view: str = "open", trang: str = "", so: str = "
         rows = list(session.scalars(select(ServiceTicket).where(service_self_claim.claimable(now))
                                    .order_by(ServiceTicket.self_claim_until, ServiceTicket.id)))
         title = 'Chờ thợ tự nhận'
+    elif view == 'tech':
+        # Thợ tự tạo phiếu phát sinh (TUẤN 05/12/2026): chờ điều phối xác nhận, chưa xác nhận thì chưa tính hoa hồng.
+        from .. import service_tech_create
+        rows = list(session.scalars(select(ServiceTicket).where(service_tech_create.pending()).order_by(ServiceTicket.id)))
+        title = 'Thợ tự tạo · chờ xác nhận'
     elif view == 'workshop':
         rows = list(session.scalars(select(ServiceTicket).where(ServiceTicket.status == 'TAM_DUNG', ServiceTicket.hold_reason == 'CHO_SUA_XUONG')
                                    .order_by(ServiceTicket.due_at.asc().nulls_last(), ServiceTicket.id)))
@@ -122,6 +127,11 @@ def dashboard(request: Request, view: str = "open", trang: str = "", so: str = "
                                    *((('claim', extra[3], 'Chờ thợ tự nhận'),) if service_self_claim.minutes() > 0 or extra[3] else ()),
                                    ('workshop', extra[1], 'Ở xưởng'), ('return_ready', extra[2], 'Sửa xong chờ trả'),
                                    ('parts', count_parts, 'Chờ linh kiện'), ('paused', count_paused, 'Tạm dừng'))]
+    from .. import service_tech_create
+    tech_n = service_tech_create.pending_count(session)
+    if tech_n or view == 'tech':
+        tiles.insert(3, dict(label='Thợ tự tạo · chờ xác nhận', n=tech_n, href='/dieu-phoi?view=tech', on=view == 'tech', tone='huy' if tech_n else ''))
+    tech_flags = {t.id: service_tech_create.flags(session, t) for t in rows if t.tech_created and t.confirmed_at is None and t.status != 'DA_HUY'}
     # Trợ lý Zalo đợt 2: ô "Nháp từ Zalo" chỉ hiện khi có nháp chờ duyệt; bấm mở danh sách nháp.
     from .. import zalo_phieu_nhap
     zalo_waiting = zalo_phieu_nhap.waiting(session)
@@ -144,7 +154,7 @@ def dashboard(request: Request, view: str = "open", trang: str = "", so: str = "
             suggest[t.id] = service_suggest.best(ranks.get(t.id, []))
     back = '/dieu-phoi' + ('' if view == 'open' else f'?view={view}')
     done = str(request.query_params.get('da_giao', ''))[:120]
-    return render(request, "dieu_phoi.jinja", visit_counts=visit_counts, suggest=suggest, swap=swap, risk_of=risk_of, back=back, done=done,
+    return render(request, "dieu_phoi.jinja", tech_flags=tech_flags, lead_sources=service_tech_create.SOURCES, visit_counts=visit_counts, suggest=suggest, swap=swap, risk_of=risk_of, back=back, done=done,
                   risk_label=service_suggest.risk_label, claim_stats=claim_stats, claim_left=lambda t: service_self_claim.minutes_left(t, now),
                   claim_expired=lambda t: t.status == 'MOI' and t.assignee_id is None and t.self_claim_until is not None and t.self_claim_until <= now,tiles=tiles,customer_names=customer_names,
                   next_of={t.id: _service_next(t, users, session) for t in rows}, can_create=nav.allowed(user, '/dich-vu/moi'),delivery_orders=delivery_orders,delivery_labels=delivery_labels,delivery_suggest=delivery_suggest,delivery_wait=delivery_wait,delivery_follow=follow_ids,delivery_tickets=delivery_tickets,claim_orders_on=delivery_claim.enabled(), rows=rows, page=page, view=view, title=title,

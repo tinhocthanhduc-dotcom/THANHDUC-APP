@@ -334,6 +334,7 @@ def _today(request,user,session,claim_error=None,status=200):
             machine=machine or '',serial=ticket.serial or '',symptom=ticket.symptom,appointment=ticket.appointment_at,
             appointment_slot=ticket.appointment_slot, overdue=(ticket.status in ('DA_HEN','DA_NHAN') and ticket.appointment_at is not None and service_appointments.end(ticket.appointment_at,ticket.appointment_slot)<now) or (ticket.due_at is not None and ticket.due_at<now),
             href=f'/tho/phieu/{ticket.id}',action=action['primary'] if action else None,status=ticket.status,created=ticket.created_at,version=ticket.version,
+            tech_pending=ticket.tech_created and ticket.confirmed_at is None,
             group='active' if ticket.status in ('DANG_LAM','CHO_LINH_KIEN','TAM_DUNG') else 'upcoming',
             sort=_schedule(ticket.appointment_at,ticket.status,now),**contact(customer,site)))
     orders=session.scalars(select(SalesOrder).where(SalesOrder.delivery_assignee_id==user.id,SalesOrder.fulfillment=='THO_GIAO',SalesOrder.status.in_(('DA_CHOT','GIAO_MOT_PHAN'))))
@@ -388,7 +389,19 @@ def _today(request,user,session,claim_error=None,status=200):
     return render(request,'tho_hom_nay.jinja',return_trips=return_trips,tra_chuyen=str(request.query_params.get('tra_chuyen','')),workshop_jobs=workshop_jobs,soon=soon,soon_customers=soon_customers,soon_label=service_suggest.risk_label,vn_tz=service_suggest.TZ,late_choices=service_suggest.LATE_CHOICES,late_flash=flash,production_jobs=production_jobs,production_stale=production_stale_items,jobs=jobs,today=day,punch_hint=punch_hint,lunch_label=attendance.lunch_label(),unreported=unreported,
         claims=claims,order_claims=order_claims,claim_trips=claim_trips,claim_busy=bool(claims or order_claims) and not service_self_claim.can_claim_more(session,user.id),claim_limit=get_settings().self_claim_max_open,
         claim_error=claim_error,claimed=claimed if claimed and any(j['number']==claimed or any(x['number']==claimed for x in j.get('trips',[])) for j in jobs) else '',status=status,
+        can_tao_phieu=_can_tao_phieu(user),tao=_created_flash(request,jobs),
         watch=dict(url='/tho/moi',stamp=work_watch.technician(session,user)))
+
+
+def _can_tao_phieu(user):
+    from .. import service_tech_create
+    return service_tech_create.can_create(user)
+
+
+def _created_flash(request,jobs):
+    # Thợ vừa tự tạo phiếu (nút +): chỉ báo khi phiếu đúng là của mình đang mở.
+    number=str(request.query_params.get('tao',''))[:32]
+    return number if number and any(j['number']==number for j in jobs) else ''
 
 
 @router.post('/tho/phieu/{ticket_id}/di')

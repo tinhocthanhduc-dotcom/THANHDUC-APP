@@ -87,6 +87,18 @@ def items(session, user, tho=False):
                        ServiceStep.at >= now - timedelta(days=1))
                 .order_by(ServiceStep.id.desc()).limit(my_work.LIMIT)):
             out.append(_item('self_claimed', step_id, f'{who(assignee)} đã tự nhận phiếu', number, f'/dich-vu/{ticket_id}', info=True))
+    # Thợ tự tạo phiếu phát sinh (TUẤN 05/12/2026): điều phối xác nhận; quá 24 giờ chưa xác nhận thì báo giám đốc.
+    from . import service_tech_create
+    if has_role(user, 'dispatcher') or has_role(user, 'director'):
+        overdue_only = not has_role(user, 'dispatcher') or ('director' in user.roles and 'dispatcher' not in user.roles)
+        stmt = (select(ServiceTicket.id, ServiceTicket.number, ServiceTicket.assignee_id, ServiceTicket.created_at)
+                .where(service_tech_create.pending()).order_by(ServiceTicket.id).limit(my_work.LIMIT))
+        for ticket_id, number, assignee, created in session.execute(stmt):
+            old = created <= now - timedelta(hours=24)
+            if overdue_only and not old:
+                continue
+            title = 'Phiếu thợ tự tạo quá 24 giờ chưa xác nhận' if old else f'{who(assignee)} tự tạo phiếu · chờ xác nhận'
+            out.append(_item('tech_created', ticket_id, title, number, f'/dich-vu/{ticket_id}'))
     # Thợ thêm máy tại chỗ (TUẤN 13/11/2026): điều phối biết để kiểm tra máy mới, model, serial.
     if has_role(user, 'dispatcher'):
         for step_id, ticket_id, number, actor, note in session.execute(select(ServiceStep.id, ServiceStep.ticket_id, ServiceTicket.number, ServiceStep.actor_id, ServiceStep.note)

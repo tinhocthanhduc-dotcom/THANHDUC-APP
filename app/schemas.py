@@ -626,6 +626,10 @@ class ServiceTicketOut(BaseModel):
     promised_return_on: date | None = None
     declined_at: datetime | None = None
     counter_intake: bool = False
+    tech_created: bool = False
+    lead_source: str = ''
+    confirmed_at: datetime | None = None
+    confirmed_by: int | None = None
     warranty_months: Literal[0,1,2,3,6,12] | None = None
     warranty_scope: str | None = None
     priced_at: datetime | None
