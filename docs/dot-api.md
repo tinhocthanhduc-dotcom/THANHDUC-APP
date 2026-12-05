@@ -30,18 +30,27 @@ và nhân viên. Nhật ký (`audit_log`) ghi rõ Dot làm, kèm mã yêu cầu 
 
 ## Bảng quyền
 
-| Nhóm | Thao tác | Trạng thái |
-|---|---|---|
-| Dịch vụ | Tạo phiếu Mực định kỳ (`muc_dinh_ky.tao`) | **Có cửa (PR 1)** |
-| Dịch vụ | Xem phiếu; nhận đơn loại khác, chuyển trạng thái | Bản sau (hàm có sẵn ở `service_tickets`) |
-| Lịch kỹ thuật | Đặt / dời giờ hẹn | Bản sau (`service_tickets.reschedule`) |
-| Phân công | Giao / đổi thợ | Bản sau, quyền riêng (`assign`) |
-| Khách hàng | Tra cứu; tạo / sửa | Bản sau (`customers`) |
-| Bán hàng | Xem; lập báo giá, đơn bán | Bản sau (`quotes`, `sales_orders`) |
-| Kho | Xem tồn; lập phiếu nhập/xuất/chuyển | Bản sau (`stock_docs`, luôn qua phiếu) |
-| Báo cáo | Xem báo cáo | Bản sau, phải viết thêm (hiện chỉ có màn web) |
-| Chấm công | Tra cứu | Bản sau, phải viết thêm (`attendance.month_summary`) |
-| **Nhạy cảm** | Đổi quyền người dùng · Hủy/ngừng hàng loạt · Xuất hóa đơn · Duyệt hoặc chi tiền | Bản sau; Dot chỉ gửi đề xuất, giám đốc bấm Duyệt mới chạy |
+| Nhóm | Mã quyền | Cửa | Giới hạn |
+|---|---|---|---|
+| Dịch vụ | `muc_dinh_ky.tao` | `POST /muc-dinh-ky` | Tạo phiếu + ca hẹn, không giao thợ |
+| Dịch vụ | `dich_vu.xem` | `GET /phieu-dich-vu`, `/phieu-dich-vu/{so}`, `/tho` | Không giá vốn |
+| Dịch vụ | `dich_vu.lap` | `POST /phieu-dich-vu` | Sửa tại chỗ, mang về, bảo hành; không giao thợ |
+| Lịch kỹ thuật | `lich.sua` | `POST /phieu-dich-vu/{so}/hen` | Chỉ khi phiếu chưa bắt đầu làm; cần `phien_ban` |
+| Phân công | `phan_cong.giao` | `POST /phieu-dich-vu/{so}/giao-tho` | Giao / đổi thợ; cần `phien_ban` |
+| Khách hàng | `khach_hang.xem` | `GET /khach-hang?q=`, `/khach-hang/{ma}` | Tìm từ 2 ký tự |
+| Khách hàng | `khach_hang.sua` | `POST /khach-hang`, `/khach-hang/{ma}/sua` | Không đổi hạn mức nợ, cho nợ, trạng thái (`FIELD_FORBIDDEN`) |
+| Bán hàng | `ban_hang.xem` | `GET /don-ban`, `/don-ban/{id}`, `/bao-gia`, `/bao-gia/{id}` | |
+| Bán hàng | `ban_hang.lap` | `POST /don-ban`, `/bao-gia` | Chỉ tạo bản **nháp**; người làm chốt |
+| Kho | `kho.xem` | `GET /ton-kho?q=&kho=` | Tồn, đặt giữ, khả dụng; không giá vốn |
+| Kho | `kho.phieu` | `POST /phieu-kho` | Phiếu **nháp**, chưa đổi tồn; thủ kho ghi sổ |
+| Báo cáo | `bao_cao.xem` | `GET /bao-cao/van-hanh` | Số phiếu, việc trễ; không số tiền |
+| Chấm công | `cham_cong.xem` | `GET /cham-cong?thang=YYYY-MM` | Ngày công, đi trễ; không lương |
+| **Nhạy cảm** | `nguoi_dung.doi_quyen`, `hang_loat.huy`, `hoa_don.xuat`, `tien.duyet_chi` | Chưa có cửa | Bản sau: Dot chỉ gửi đề xuất, giám đốc bấm Duyệt mới chạy |
+
+Mọi đường trên nằm dưới `/dot/v1`. Đường ghi (`POST`) cần `Idempotency-Key`, ký như mục dưới, làm trọn trong một giao dịch
+(lỗi giữa chừng thì không lưu gì), trả 201 (mới) hoặc 200 với `"lap_lai": true` (gửi lại cùng mã). Nội dung JSON của
+khách / đơn bán / báo giá / phiếu kho giống các API `/customers`, `/sales-orders`, `/quotes`, `/stock-docs` sẵn có, và đi qua
+đúng kiểm tra nghiệp vụ của các API đó. Chưa bật quyền → 403 `DOT_PERMISSION`.
 
 "Bật tất cả vận hành" không bao giờ bật nhóm Nhạy cảm. Không có thao tác ghi thẳng database, chạy lệnh, xóa cứng hay sửa nhật ký.
 

@@ -211,16 +211,17 @@ def test_bang_quyen_mac_dinh_tat_va_nhay_cam_rieng(client, db, people):  # noqa:
     with pytest.raises(BusinessError) as e:
         dot.set_permission(db, p['director'], 'tien.duyet_chi', True, None)
     assert e.value.code == 'NOT_READY'
-    assert dot.enable_all_operational(db, p['director']) == 1
+    n = sum(1 for c in dot.PERMISSIONS if c[4] and not c[3])
+    assert dot.enable_all_operational(db, p['director']) == n == 13
     rows = {x['ma']: x for x in _get(client, h).json()['quyen']}
     assert rows['muc_dinh_ky.tao']['bat'] and not any(rows[c]['bat'] for c in sensitive)
     # Hai người bấm cùng lúc: phiên bản cũ bị từ chối
     with pytest.raises(BusinessError) as e:
         dot.set_permission(db, p['director'], 'muc_dinh_ky.tao', False, 0)
     assert e.value.code == 'VERSION_CONFLICT'
-    assert dot.disable_all(db, p['director']) == 1 and not db.get(DotPermission, 'muc_dinh_ky.tao').enabled
+    assert dot.disable_all(db, p['director']) == n and not db.get(DotPermission, 'muc_dinh_ky.tao').enabled
     logs = db.scalars(select(AuditLog.after).where(AuditLog.action == 'dot.permission').order_by(AuditLog.id)).all()
-    assert [x['enabled'] for x in logs] == [True, False]
+    assert [x['enabled'] for x in logs] == [True] * n + [False] * n
 
 
 def test_man_giam_doc_bat_tat_quyen(client, db, people, make_user):  # noqa: F811

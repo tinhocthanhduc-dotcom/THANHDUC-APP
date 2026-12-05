@@ -9,7 +9,18 @@ không thêm cổng public, không đọc database hay `deploy/.env`, không ch�
 | `cau-hinh` | Anh Tuấn gõ tay trên Z2 | Nhập ẩn khóa Dot + khóa ký, lưu ngoài repo |
 | `quyen` | Dot | Xem đang được bật thao tác nào |
 | `tao-phieu-muc …` | Dot | Tạo trọn phiếu Mực định kỳ, không giao thợ |
-| `ssh` | Chỉ dùng trong `authorized_keys` | Ép khóa SSH của Dot chỉ chạy được `quyen` / `tao-phieu-muc` |
+| `phieu-dich-vu [--trang-thai --q --qua-han --chua-giao --trang]`, `xem-phieu SO`, `tho` | Dot | Xem phiếu dịch vụ, thợ |
+| `nhan-don --khach --loai --mo-ta [--ngay-hen --ca-hen …]` | Dot | Nhận đơn dịch vụ, không giao thợ |
+| `doi-hen SO --ngay --ca --phien-ban` | Dot | Dời giờ hẹn |
+| `giao-tho SO --tho-id --phien-ban` | Dot | Giao / đổi thợ |
+| `tim-khach CHU`, `xem-khach MA`, `tao-khach --json`, `sua-khach MA --json` | Dot | Khách hàng |
+| `don-ban`, `xem-don ID`, `lap-don --json`, `bao-gia`, `xem-bao-gia ID`, `lap-bao-gia --json` | Dot | Bán hàng (chỉ lập nháp) |
+| `ton-kho [--q --kho]`, `lap-phieu-kho --json` | Dot | Kho (phiếu nháp) |
+| `bao-cao`, `cham-cong [--thang YYYY-MM]` | Dot | Báo cáo vận hành, chấm công |
+| `ssh` | Chỉ dùng trong `authorized_keys` | Ép khóa SSH của Dot chỉ chạy được các lệnh trên (trừ `cau-hinh`) |
+
+Lệnh có `--json` nhận nội dung giống API tương ứng (xem `docs/dot-api.md`). `--json -` đọc từ stdin; **qua SSH chỉ được dùng
+`--json -`** (không cho đọc tệp trên Z2). Mỗi lệnh chỉ chạy được khi anh đã bật quyền tương ứng ở Trợ lý AI.
 
 Mọi lệnh in kết quả dạng JSON (`"ok": true/false`), mã thoát 0 = thành công.
 
@@ -58,6 +69,9 @@ Lệnh `cau-hinh` chỉ chạy khi người gõ tay (không nhận khóa qua đ�
 luôn giữ nguyên mã và nhận lại phiếu đã tạo. Mất mạng hoặc app trả 502/503/504 thì công cụ tự thử lại tối đa 3 lần với cùng mã.
 Muốn cố ý tạo thêm một phiếu giống hệt (khách gọi lần nữa cùng ngày, cùng hàng): đưa `--ma-yeu-cau` mới.
 
+Các lệnh ghi khác (`nhan-don`, `doi-hen`, `giao-tho`, `tao-khach`, `sua-khach`, `lap-don`, `lap-bao-gia`, `lap-phieu-kho`)
+cũng tự suy ra mã chống trùng từ lệnh + nội dung và nhận `--ma-yeu-cau` như trên.
+
 ## Khóa đường SSH của Dot (khuyên làm)
 
 Cho Dot một khóa SSH riêng, và ép khóa đó chỉ chạy được công cụ này. Trên Z2, thêm **một dòng** vào `~/.ssh/authorized_keys`
@@ -72,6 +86,7 @@ Khi đó, phía Windows gọi:
 ```
 ssh -i <khóa-riêng-của-Dot> tuan@192.168.10.200 quyen
 ssh -i <khóa-riêng-của-Dot> tuan@192.168.10.200 "tao-phieu-muc --khach KTD-xxxxxx --ngay 2026-12-08 --ca SANG --dong TD-xxxx:5:120000"
+ssh -i <khóa-riêng-của-Dot> tuan@192.168.10.200 "lap-bao-gia --json -" < bao-gia.json
 ```
 
 Mọi lệnh khác (`bash`, `cau-hinh`, nối thêm `; …`) đều bị từ chối; chữ `$(…)` chỉ là chữ, không bao giờ được chạy.

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Công cụ dòng lệnh cho trợ lý Dot gọi cửa /dot/v1 của app (TUẤN 05/12/2026). Hướng dẫn: docs/dot-cli.md.
 
-Dot chạy bên ngoài, đi qua kết nối Windows → Z2 sẵn có (SSH) rồi chạy công cụ này trên Z2. Công cụ chỉ có 2 lệnh làm việc
-cố định, tự ký từng yêu cầu theo docs/dot-api.md và gọi app ở http://127.0.0.1:8010 (cổng nội bộ, không mở cổng public):
+Dot chạy bên ngoài, đi qua kết nối Windows → Z2 sẵn có (SSH) rồi chạy công cụ này trên Z2. Công cụ chỉ có các lệnh làm việc
+cố định (danh sách WORK_COMMANDS, mỗi lệnh gọi đúng một đường /dot/v1), tự ký từng yêu cầu theo docs/dot-api.md và gọi app ở http://127.0.0.1:8010 (cổng nội bộ, không mở cổng public):
 
     dot_cli.py cau-hinh                  nhập ẩn khóa Dot + khóa ký, lưu ngoài repo, chỉ chủ tài khoản đọc được (chỉ người gõ tay)
     dot_cli.py quyen                     xem Dot đang được bật thao tác nào
     dot_cli.py tao-phieu-muc ...         tạo trọn phiếu Mực định kỳ (chống trùng bằng mã yêu cầu)
-    dot_cli.py ssh                       dùng trong authorized_keys (command="…"): chỉ nhận 2 lệnh làm việc ở trên
+    dot_cli.py <lệnh khác> -h            dịch vụ, lịch, phân công, khách, bán hàng, kho, báo cáo, chấm công (xem docs/dot-cli.md)
+    dot_cli.py ssh                       dùng trong authorized_keys (command="…"): chỉ nhận các lệnh làm việc, JSON chỉ qua stdin
 
 Không đọc database, không đọc deploy/.env, không chạy lệnh nào khác. Không in khóa ra màn hình hay log.
 Chỉ dùng thư viện có sẵn của Python.
@@ -23,6 +24,7 @@ import stat
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -30,7 +32,9 @@ VERSION = 'TD-DOT-1'
 DEFAULT_URL = 'http://127.0.0.1:8010'
 KEY_PREFIX = 'tdai_'
 RETRY_STATUS = (502, 503, 504)
-WORK_COMMANDS = ('quyen', 'tao-phieu-muc')
+WORK_COMMANDS = ('quyen', 'tao-phieu-muc', 'phieu-dich-vu', 'xem-phieu', 'tho', 'nhan-don', 'doi-hen', 'giao-tho',
+                 'tim-khach', 'xem-khach', 'tao-khach', 'sua-khach', 'don-ban', 'xem-don', 'lap-don', 'bao-gia', 'xem-bao-gia',
+                 'lap-bao-gia', 'ton-kho', 'lap-phieu-kho', 'bao-cao', 'cham-cong')
 
 
 class CliError(Exception):
@@ -100,7 +104,7 @@ def _urllib_send(method, url, headers, body):
 SEND = _urllib_send  # test thay bằng client của app
 
 
-def call(cfg, method, path, payload=None, request_id='', retries=3, sleep=time.sleep):
+def call(cfg, method, path, payload=None, request_id='', retries=3, sleep=time.sleep, query=None):
     """Gửi một yêu cầu đã ký. Lỗi mạng / 502-504 thì thử lại với CÙNG mã yêu cầu (ký lại giờ mới)."""
     body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode() if payload is not None else b''
     last = None
@@ -113,7 +117,8 @@ def call(cfg, method, path, payload=None, request_id='', retries=3, sleep=time.s
         if request_id:
             headers['Idempotency-Key'] = request_id
         try:
-            status, raw = SEND(method, cfg['url'] + path, headers, body)
+            qs = ('?' + urllib.parse.urlencode({k: v for k, v in (query or {}).items() if v not in (None, '', False)})) if query else ''
+            status, raw = SEND(method, cfg['url'] + path + (qs if qs != '?' else ''), headers, body)
         except (urllib.error.URLError, OSError) as exc:
             last = CliError(f'Không kết nối được app ở {cfg["url"]}: {getattr(exc, "reason", exc)}', code=3)
         else:
@@ -156,34 +161,119 @@ def ink_body(args) -> dict:
     return body
 
 
-def request_id_for(body: dict, given: str | None) -> str:
-    """Mã chống trùng. Không đưa --ma-yeu-cau thì suy ra từ nội dung phiếu: chạy lại đúng lệnh cũ (thử lại) giữ nguyên mã,
-    nên app trả phiếu đã tạo thay vì tạo phiếu thứ hai. Cố ý tạo thêm một phiếu giống hệt: đưa --ma-yeu-cau mới."""
+def request_id_for(body: dict, given: str | None, scope: str = '') -> str:
+    """Mã chống trùng. Không đưa --ma-yeu-cau thì suy ra từ lệnh + nội dung: chạy lại đúng lệnh cũ (thử lại) giữ nguyên mã,
+    nên app trả kết quả đã có thay vì làm lần hai. Cố ý làm thêm một lần giống hệt: đưa --ma-yeu-cau mới."""
     if given:
         return given
-    canon = json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()
+    canon = json.dumps(dict(body, _lenh=scope) if scope else body, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()
     return 'dot-cli-' + hashlib.sha256(canon).hexdigest()[:40]
 
 
-def run_work(cfg, args) -> dict:
-    if args.cmd == 'quyen':
-        _, data = call(cfg, 'GET', '/dot/v1/quyen')
-        return dict(ok=True, quyen=data['quyen'], dang_bat=[q['ten'] for q in data['quyen'] if q['bat']])
-    body = ink_body(args)
-    rid = request_id_for(body, args.ma_yeu_cau)
-    status, data = call(cfg, 'POST', '/dot/v1/muc-dinh-ky', body, request_id=rid)
+def _json_arg(value: str) -> dict:
+    """--json: đường dẫn tệp JSON, hoặc - để đọc từ stdin (qua SSH: ssh ... lenh --json - < tep.json)."""
+    try:
+        raw = sys.stdin.read() if value == '-' else Path(value).read_text(encoding='utf-8')
+        data = json.loads(raw)
+    except (OSError, ValueError) as exc:
+        raise CliError(f'Không đọc được JSON: {exc}', code=2)
+    if not isinstance(data, dict):
+        raise CliError('JSON phải là một object {...}.', code=2)
+    return data
+
+
+def _write(cfg, args, path, body):
+    rid = request_id_for(body, args.ma_yeu_cau, path if path != '/dot/v1/muc-dinh-ky' else '')
+    _, data = call(cfg, 'POST', path, body, request_id=rid)
     return dict(ok=True, ma_yeu_cau=rid, **data)
 
 
+def _read(cfg, path, **query):
+    _, data = call(cfg, 'GET', path, query=query)
+    return dict(ok=True, **data)
+
+
+def _seg(value: str) -> str:
+    return urllib.parse.quote(str(value).strip(), safe='')
+
+
+def run_work(cfg, args) -> dict:
+    c = args.cmd
+    if c == 'quyen':
+        _, data = call(cfg, 'GET', '/dot/v1/quyen')
+        return dict(ok=True, quyen=data['quyen'], dang_bat=[q['ten'] for q in data['quyen'] if q['bat']])
+    if c == 'tao-phieu-muc':
+        return _write(cfg, args, '/dot/v1/muc-dinh-ky', ink_body(args))
+    if c == 'phieu-dich-vu':
+        return _read(cfg, '/dot/v1/phieu-dich-vu', trang_thai=args.trang_thai, q=args.q, qua_han=str(args.qua_han).lower() if args.qua_han else None,
+                     chua_giao=str(args.chua_giao).lower() if args.chua_giao else None, trang=args.trang)
+    if c == 'xem-phieu':
+        return _read(cfg, '/dot/v1/phieu-dich-vu/' + _seg(args.so))
+    if c == 'tho':
+        return _read(cfg, '/dot/v1/tho')
+    if c == 'nhan-don':
+        body = dict(ma_khach=args.khach, loai=args.loai, mo_ta=args.mo_ta, uu_tien=args.uu_tien)
+        for k, v in (('dia_diem_id', args.dia_diem), ('serial', args.serial), ('ngay_hen', args.ngay_hen), ('ca_hen', args.ca_hen)):
+            if v:
+                body[k] = v
+        return _write(cfg, args, '/dot/v1/phieu-dich-vu', body)
+    if c == 'doi-hen':
+        return _write(cfg, args, f'/dot/v1/phieu-dich-vu/{_seg(args.so)}/hen', dict(ngay=args.ngay, ca=args.ca, phien_ban=args.phien_ban, ghi_chu=args.ghi_chu))
+    if c == 'giao-tho':
+        return _write(cfg, args, f'/dot/v1/phieu-dich-vu/{_seg(args.so)}/giao-tho', dict(tho_id=args.tho_id, phien_ban=args.phien_ban, ghi_chu=args.ghi_chu))
+    if c == 'tim-khach':
+        return _read(cfg, '/dot/v1/khach-hang', q=args.q)
+    if c == 'xem-khach':
+        return _read(cfg, '/dot/v1/khach-hang/' + _seg(args.ma))
+    if c == 'tao-khach':
+        return _write(cfg, args, '/dot/v1/khach-hang', _json_arg(args.json))
+    if c == 'sua-khach':
+        return _write(cfg, args, f'/dot/v1/khach-hang/{_seg(args.ma)}/sua', _json_arg(args.json))
+    if c == 'don-ban':
+        return _read(cfg, '/dot/v1/don-ban', q=args.q, trang_thai=args.trang_thai)
+    if c == 'xem-don':
+        return _read(cfg, f'/dot/v1/don-ban/{args.id}')
+    if c == 'lap-don':
+        return _write(cfg, args, '/dot/v1/don-ban', _json_arg(args.json))
+    if c == 'bao-gia':
+        return _read(cfg, '/dot/v1/bao-gia', q=args.q, trang_thai=args.trang_thai)
+    if c == 'xem-bao-gia':
+        return _read(cfg, f'/dot/v1/bao-gia/{args.id}')
+    if c == 'lap-bao-gia':
+        return _write(cfg, args, '/dot/v1/bao-gia', _json_arg(args.json))
+    if c == 'ton-kho':
+        return _read(cfg, '/dot/v1/ton-kho', q=args.q, kho=args.kho)
+    if c == 'lap-phieu-kho':
+        return _write(cfg, args, '/dot/v1/phieu-kho', _json_arg(args.json))
+    if c == 'bao-cao':
+        return _read(cfg, '/dot/v1/bao-cao/van-hanh')
+    if c == 'cham-cong':
+        return _read(cfg, '/dot/v1/cham-cong', thang=args.thang)
+    raise CliError('Lệnh không có.', code=2)
+
+
 def build_parser(work_only=False):
-    ap = argparse.ArgumentParser(prog='dot_cli.py', description='Công cụ cho trợ lý Dot gọi app Thành Đức (2 lệnh cố định).')
+    ap = argparse.ArgumentParser(prog='dot_cli.py', description='Công cụ cho trợ lý Dot gọi app Thành Đức (các lệnh cố định).')
     sub = ap.add_subparsers(dest='cmd', required=True)
     if not work_only:
         p = sub.add_parser('cau-hinh', help='Nhập ẩn khóa Dot + khóa ký (chỉ người gõ tay trên Z2)')
         p.add_argument('--url', default=DEFAULT_URL, help=f'Địa chỉ app (mặc định {DEFAULT_URL})')
-        sub.add_parser('ssh', help='Dùng trong authorized_keys: đọc lệnh từ SSH_ORIGINAL_COMMAND, chỉ nhận quyen / tao-phieu-muc')
+        sub.add_parser('ssh', help='Dùng trong authorized_keys: đọc lệnh từ SSH_ORIGINAL_COMMAND, chỉ nhận các lệnh làm việc')
+
+    def write(name, help_):
+        p = sub.add_parser(name, help=help_)
+        p.add_argument('--ma-yeu-cau', help='Mã chống trùng tự đặt (8–64 ký tự). Bỏ trống: suy ra từ lệnh + nội dung')
+        return p
+
+    def json_write(name, help_, *pos):
+        p = write(name, help_)
+        for a in pos:
+            p.add_argument(a)
+        p.add_argument('--json', required=True, help='Tệp JSON nội dung, hoặc - để đọc từ stdin')
+        return p
+
     sub.add_parser('quyen', help='Xem Dot đang được bật thao tác nào')
-    p = sub.add_parser('tao-phieu-muc', help='Tạo trọn phiếu Mực định kỳ (không giao thợ)')
+    p = write('tao-phieu-muc', 'Tạo trọn phiếu Mực định kỳ (không giao thợ)')
     p.add_argument('--khach', required=True, help='Mã khách, ví dụ KTD-000123')
     p.add_argument('--ngay', required=True, help='Ngày giao YYYY-MM-DD')
     p.add_argument('--ca', required=True, choices=('SANG', 'CHIEU'))
@@ -192,7 +282,40 @@ def build_parser(work_only=False):
     p.add_argument('--ghi-chu', default='')
     p.add_argument('--dia-diem', type=int)
     p.add_argument('--serial')
-    p.add_argument('--ma-yeu-cau', help='Mã chống trùng tự đặt (8–64 ký tự). Bỏ trống: suy ra từ nội dung phiếu')
+    # Dịch vụ, lịch, phân công
+    p = sub.add_parser('phieu-dich-vu', help='Danh sách phiếu dịch vụ')
+    p.add_argument('--trang-thai'); p.add_argument('--q'); p.add_argument('--qua-han', action='store_true')
+    p.add_argument('--chua-giao', action='store_true'); p.add_argument('--trang', type=int)
+    sub.add_parser('xem-phieu', help='Xem một phiếu dịch vụ').add_argument('so')
+    sub.add_parser('tho', help='Danh sách thợ và số phiếu đang mở')
+    p = write('nhan-don', 'Nhận đơn dịch vụ (không giao thợ)')
+    p.add_argument('--khach', required=True); p.add_argument('--loai', required=True, choices=('SUA_TAI_CHO', 'MANG_VE', 'BAO_HANH'))
+    p.add_argument('--mo-ta', required=True); p.add_argument('--uu-tien', default='THUONG')
+    p.add_argument('--dia-diem', type=int); p.add_argument('--serial'); p.add_argument('--ngay-hen'); p.add_argument('--ca-hen', choices=('SANG', 'CHIEU'))
+    p = write('doi-hen', 'Dời giờ hẹn phiếu dịch vụ (trước khi thợ bắt đầu làm)')
+    p.add_argument('so'); p.add_argument('--ngay', required=True); p.add_argument('--ca', required=True, choices=('SANG', 'CHIEU'))
+    p.add_argument('--phien-ban', required=True, type=int); p.add_argument('--ghi-chu', default='')
+    p = write('giao-tho', 'Giao / đổi thợ cho phiếu dịch vụ')
+    p.add_argument('so'); p.add_argument('--tho-id', required=True, type=int); p.add_argument('--phien-ban', required=True, type=int)
+    p.add_argument('--ghi-chu', default='')
+    # Khách hàng
+    sub.add_parser('tim-khach', help='Tìm khách theo tên, SĐT, MST, mã').add_argument('q')
+    sub.add_parser('xem-khach', help='Xem một khách').add_argument('ma')
+    json_write('tao-khach', 'Tạo khách (JSON: {"customer": {...}})')
+    json_write('sua-khach', 'Sửa khách (JSON có "version")', 'ma')
+    # Bán hàng
+    p = sub.add_parser('don-ban', help='Danh sách đơn bán'); p.add_argument('--q', default=''); p.add_argument('--trang-thai', default='')
+    sub.add_parser('xem-don', help='Xem một đơn bán').add_argument('id', type=int)
+    json_write('lap-don', 'Lập đơn bán NHÁP (JSON như POST /sales-orders)')
+    p = sub.add_parser('bao-gia', help='Danh sách báo giá'); p.add_argument('--q', default=''); p.add_argument('--trang-thai', default='')
+    sub.add_parser('xem-bao-gia', help='Xem một báo giá').add_argument('id', type=int)
+    json_write('lap-bao-gia', 'Lập báo giá NHÁP (JSON như POST /quotes)')
+    # Kho
+    p = sub.add_parser('ton-kho', help='Tồn kho (không giá vốn)'); p.add_argument('--q', default=''); p.add_argument('--kho', default='')
+    json_write('lap-phieu-kho', 'Lập phiếu kho NHÁP (JSON như POST /stock-docs)')
+    # Báo cáo, chấm công
+    sub.add_parser('bao-cao', help='Báo cáo vận hành (không số tiền)')
+    sub.add_parser('cham-cong', help='Tổng chấm công tháng').add_argument('--thang', help='YYYY-MM, bỏ trống = tháng này')
     return ap
 
 
@@ -214,11 +337,14 @@ def main(argv=None, environ=None):
     argv = sys.argv[1:] if argv is None else argv
     try:
         if argv[:1] == ['ssh']:
-            # Khóa SSH của Dot bị ép chạy "dot_cli.py ssh": lệnh Dot gửi chỉ được là một trong 2 lệnh làm việc.
+            # Khóa SSH của Dot bị ép chạy "dot_cli.py ssh": lệnh Dot gửi chỉ được là một trong các lệnh làm việc cố định.
             words = shlex.split(environ.get('SSH_ORIGINAL_COMMAND', ''))
             if not words or words[0] not in WORK_COMMANDS:
-                raise CliError('Chỉ nhận lệnh: quyen hoặc tao-phieu-muc …', code=2)
+                raise CliError('Chỉ nhận các lệnh làm việc: ' + ', '.join(WORK_COMMANDS), code=2)
             args = build_parser(work_only=True).parse_args(words)
+            if getattr(args, 'json', '-') != '-':
+                # Qua SSH không cho đọc tệp trên Z2 (tránh lộ tệp cấu hình/khóa): nội dung JSON chỉ đi qua stdin.
+                raise CliError('Qua SSH chỉ dùng --json - (gửi nội dung qua stdin).', code=2)
         else:
             args = build_parser().parse_args(argv)
         if args.cmd == 'cau-hinh':

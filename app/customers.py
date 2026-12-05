@@ -115,7 +115,8 @@ def _set_children(c: Customer, own_phones: list[str], contacts) -> None:
     c.contacts = [CustomerContact(name=x.name.strip(), phones=phones(x.phones), note=x.note.strip()) for x in contacts]
 
 
-def create(session: Session, user: User, body: CustomerCreate) -> tuple[Customer, list[Warning]]:
+def create(session: Session, user: User, body: CustomerCreate, *, commit: bool = True) -> tuple[Customer, list[Warning]]:
+    """commit=False: nơi gọi giữ transaction (cửa Dot ghi kèm mã chống trùng trong cùng transaction)."""
     data = body.customer
     if (data.allow_debt or data.credit_limit or data.due_days != 30) and not has_role(user, *CREDIT_ROLES):
         raise BusinessError("FIELD_FORBIDDEN", "Chỉ kế toán hoặc giám đốc được đặt công nợ.", status=403)
@@ -154,11 +155,11 @@ def create(session: Session, user: User, body: CustomerCreate) -> tuple[Customer
         session.rollback()
         raise BusinessError("DUPLICATE_TAX", "MST đã thuộc khách khác.", status=409)
     audit.record(session, user, "customer.create", "customer", c.code, None, snapshot(c), reason)
-    session.commit()
+    session.commit() if commit else session.flush()
     return c, warnings
 
 
-def update(session: Session, user: User, code: str, body: CustomerPatch) -> tuple[Customer, list[Warning]]:
+def update(session: Session, user: User, code: str, body: CustomerPatch, *, commit: bool = True) -> tuple[Customer, list[Warning]]:
     c = load(session, code, resolve_merged=False)
     if c.status == "DA_GOP":
         raise BusinessError("MERGED", "Khách đã gộp, hãy sửa khách đích.", {"merged_into": c.merged_into}, status=409)
@@ -208,7 +209,7 @@ def update(session: Session, user: User, code: str, body: CustomerPatch) -> tupl
         raise BusinessError("DUPLICATE_TAX", "MST đã thuộc khách khác.", status=409)
     reason = body.reason or (body.confirmation.reason if body.confirmation else "")
     audit.record(session, user, "customer.update", "customer", c.code, before, snapshot(c), reason)
-    session.commit()
+    session.commit() if commit else session.flush()
     return c, warnings
 
 
