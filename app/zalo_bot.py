@@ -26,7 +26,7 @@ PREVIEW = 200
 NOTICE = 'Đây là tài khoản tự động của Công ty Tin Học Thành Đức. Tin nhắn của anh/chị sẽ được lưu lại để nhân viên hỗ trợ.'
 KINDS = {'message.text.received': 'text', 'message.image.received': 'image', 'message.sticker.received': 'sticker',
          'message.voice.received': 'voice', 'message.unsupported.received': 'unsupported'}
-KIND_LABELS = {'image': 'Hình ảnh', 'sticker': 'Sticker', 'voice': 'Tin thoại', 'unsupported': 'Tin không hỗ trợ'}
+KIND_LABELS = {'image': 'Hình ảnh', 'file': 'Tệp', 'sticker': 'Sticker', 'voice': 'Tin thoại', 'unsupported': 'Tin không hỗ trợ'}
 
 
 class ZaloError(Exception):
@@ -156,7 +156,9 @@ def receive_event_full(payload: dict) -> tuple[int | None, int | None]:
 
 def send_text(session: Session, chat: ZaloChat, text: str, user: User | None = None, kind: str = 'text', hold: bool = True) -> ZaloMessage:
     """Ghi tin trước rồi mới gửi, để gửi lỗi vẫn thấy trên màn. Không tự gửi lại vì có thể làm người nhận nhận 2 tin."""
-    from . import tin_gop
+    from . import tin_gop, zalo_cong
+    if user is not None:  # Hộp thư đợt 1: nhân viên vừa nhắn khách thì máy dừng tự trả lời một thời gian
+        zalo_cong.human_replied(session, chat, user)
     if hold and tin_gop.should_hold(session, chat, kind, user):  # Tin gộp giám đốc: giữ lại, gửi gộp ở mốc (app/tin_gop.py)
         return tin_gop.hold(session, chat, text, kind)
     row = ZaloMessage(chat_pk=chat.id, direction='OUT', kind=kind, text=text, sent_by=user.id if user else None,
@@ -176,6 +178,110 @@ def send_text(session: Session, chat: ZaloChat, text: str, user: User | None = N
         row.zalo_message_id = str(result.get('message_id') or '')[:64] or None if isinstance(result, dict) else None
         if kind != 'thong_bao':  # lời báo tự động không che tin mới nhất của khách ở danh sách
             chat.last_message_at, chat.last_text = row.message_at, text[:PREVIEW]
+    session.commit()
+    return row
+
+
+# ---------- Đính kèm tệp (TUẤN 05/12/2026) ----------
+# Zalo Bot API chỉ có sendMessage/sendPhoto/sendSticker/sendVoice, không gửi tệp: ảnh gửi bằng sendPhoto (Zalo tải ảnh từ link),
+# PDF gửi thành tin có link tải. Link có chữ ký (không đoán được), không cần đăng nhập để khách và Zalo mở được.
+FILE_PATH = '/zt'
+
+
+def file_sig(attachment_id: int) -> str:
+    key = get_settings().secret_key.encode()
+    return hmac.new(key, f'zalo-tep:{attachment_id}'.encode(), 'sha256').hexdigest()[:32]
+
+
+def file_url(attachment_id: int) -> str:
+    from .dispatch_alerts import base_url
+    return f'{base_url()}{FILE_PATH}/{attachment_id}/{file_sig(attachment_id)}'
+
+
+def public_file(session: Session, attachment_id: int, sig: str):
+    """Tệp đã gửi khách qua Zalo, mở bằng link có chữ ký. Sai chữ ký, tệp ẩn hay không phải tệp Zalo thì như không có."""
+    from . import attachments
+    from .models import Attachment
+    a = session.get(Attachment, attachment_id)
+    if a is None or a.entity != 'zalo_message' or a.hidden or not hmac.compare_digest(sig.encode(), file_sig(attachment_id).encode()):
+        raise BusinessError('NOT_FOUND', 'Không tìm thấy tệp.', status=404)
+    path = attachments._root() / a.path
+    if not path.is_file():
+        raise BusinessError('NOT_FOUND', 'Không tìm thấy tệp.', status=404)
+    return path, a
+
+
+def message_files(session: Session, message_ids) -> dict:
+    """{mã tin: [tệp]} để khung chat hiện ảnh / link tệp đã gửi."""
+    from .models import Attachment
+    ids = [str(i) for i in message_ids if i]
+    if not ids:
+        return {}
+    out = {}
+    for a in session.scalars(select(Attachment).where(Attachment.entity == 'zalo_message', Attachment.entity_id.in_(ids),
+                                                      Attachment.hidden.is_(False)).order_by(Attachment.id)):
+        out.setdefault(int(a.entity_id), []).append(a)
+    return out
+
+
+def _check_file(data: bytes) -> None:
+    """Chỉ nhận PDF hoặc ảnh JPEG/PNG/WEBP, theo nội dung tệp (không tin đuôi tên)."""
+    from .config import get_settings as settings
+    if len(data) > settings().max_upload_mb * 1024 * 1024:
+        raise BusinessError('FILE_TOO_LARGE', f'Tệp quá lớn (tối đa {settings().max_upload_mb} MB).', status=422)
+    if data.startswith(b'%PDF-'):
+        return
+    import io
+    from PIL import Image, UnidentifiedImageError
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            if im.format in ('JPEG', 'PNG', 'WEBP'):
+                return
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        pass
+    raise BusinessError('BAD_FILE_TYPE', 'Chỉ gửi được ảnh JPEG, PNG, WEBP hoặc tệp PDF.', status=422)
+
+
+def send_file(session: Session, chat: ZaloChat, user: User, text: str, filename: str, data: bytes) -> ZaloMessage:
+    """Người gửi kèm ảnh (JPEG/PNG/WEBP) hoặc PDF. Ghi tin + lưu tệp trước rồi mới gửi; Zalo lỗi thì tin vẫn hiện, không tự gửi lại."""
+    from . import attachments, zalo_cong
+    text = (text or '').strip()
+    if not data:
+        raise BusinessError('EMPTY_FILE', 'Tệp rỗng.', status=422)
+    _check_file(data)  # kiểm loại tệp trước khi ghi gì vào database
+    zalo_cong.human_replied(session, chat, user)
+    name = (filename or 'tep').replace('/', '_').replace('\\', '_')[-120:]
+    row = ZaloMessage(chat_pk=chat.id, direction='OUT', kind='file', text=text, sent_by=user.id, sender_name=user.full_name,
+                      status='DANG_GUI', raw={}, message_at=datetime.now(timezone.utc))
+    session.add(row)
+    session.flush()
+    try:
+        att = attachments.add(session, user, 'zalo_message', str(row.id), 'KHAC', name, data, _in_tx=True)
+    except BusinessError:
+        session.rollback()
+        session.refresh(user)  # trang báo lỗi còn đọc tài khoản đang đăng nhập
+        raise
+    image = att.content_type.startswith('image/')
+    row.kind = 'image' if image else 'file'
+    audit.record(session, user, 'zalo.reply_file', 'zalo_chat', str(chat.id), None,
+                 dict(message_id=row.id, attachment=att.id, kind=row.kind, length=len(text)))
+    session.commit()
+    url = file_url(att.id)
+    try:
+        if image:
+            payload = dict(chat_id=chat.chat_id, photo=url)
+            if text:
+                payload['caption'] = text[:MAX_TEXT]
+            result = call('sendPhoto', payload, timeout=30)
+        else:
+            body = (text + '\n' if text else '') + f'Tệp {name}: {url}'
+            result = call('sendMessage', dict(chat_id=chat.chat_id, text=body[:MAX_TEXT]))
+    except ZaloError as exc:
+        row.status, row.error = 'LOI', str(exc)
+    else:
+        row.status = 'DA_GUI'
+        row.zalo_message_id = str(result.get('message_id') or '')[:64] or None if isinstance(result, dict) else None
+        chat.last_message_at, chat.last_text = row.message_at, (text or ('Hình ảnh' if image else f'Tệp {name}'))[:PREVIEW]
     session.commit()
     return row
 

@@ -321,3 +321,17 @@ def test_bao_sua_xong_khach_mang_toi_mien_phi_va_khong_sua(db, shop):
     _, f = tg.ready_facts(db, shop['dispatcher'], t.id)
     text = tg.ready_text(f, BANK)
     assert 'không sửa' in text and 'Phí kiểm tra: 100.000 đ (đã gồm VAT)' in text and 'Bảo hành' not in text and 'Đã làm' not in text
+
+
+def test_hoi_tham_bi_chan_khi_khach_da_ngung_nhan(client, db, shop, zalo):
+    """Hộp thư đợt 1: khách đã nhắn ngừng nhận tin thì không gửi tin Hỏi thăm qua bot."""
+    t = finished_ticket(db, shop['dispatcher'], shop['technician'])
+    chat = customer_chat(db, code='KTD-000002', chat_id='kh-2')
+    chat.opt_out_at = datetime.now(timezone.utc)
+    db.commit()
+    csrf = service_login(client, shop['dispatcher'])
+    client.get(f'/tin-gui-khach/moi?loai=HOI_THAM&phieu={t.id}')
+    row = db.scalars(select(CustomerMessage)).one()
+    r = client.post(f'/tin-gui-khach/{row.id}/gui-zalo', data=form(csrf, 30, row, noi_dung=row.text))
+    assert r.status_code == 409 and 'ngừng nhận tin' in r.text
+    assert zalo['sent'] == [] and fresh(db, row.id).status == 'CHO'

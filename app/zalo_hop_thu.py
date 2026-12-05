@@ -22,7 +22,7 @@ from .security import has_role
 from .zalo_tra_cuu import KINDS, ORDER_STATUSES, TICKET_STATUSES
 
 VIEWERS = ('sales', 'dispatcher')
-TABS = (('tat-ca', 'Tất cả'), ('khach', 'Khách'), ('chua-gan', 'Chưa gắn khách'), ('nhan-vien', 'Nhân viên'))
+TABS = (('tat-ca', 'Tất cả'), ('can-nguoi', 'Cần người xử lý'), ('khach', 'Khách'), ('chua-gan', 'Chưa gắn khách'), ('nhan-vien', 'Nhân viên'))
 DIRECTOR_TABS = ('nhan-vien',)
 CLOSED_TICKETS = ('DA_DONG', 'DA_HUY', 'KHONG_LAM_DUOC')
 
@@ -47,6 +47,8 @@ def _scope(stmt, user: User):
 
 
 def _tab(stmt, tab: str):
+    if tab == 'can-nguoi':  # Hộp thư đợt 1: khách nhắn việc phải người duyệt, hoặc người đã bấm Nhận xử lý
+        return stmt.where(ZaloChat.chat_type == 'PRIVATE', ZaloChat.user_id.is_(None), ZaloChat.ai_hold.is_(True))
     if tab == 'khach':
         return stmt.where(ZaloChat.customer_code.is_not(None))
     if tab == 'chua-gan':
@@ -137,9 +139,15 @@ def panel(session: Session, user: User, chat: ZaloChat) -> dict:
     return out
 
 
-def reply(session: Session, user: User, chat_pk: int, text: str, draft_id: int | None = None) -> ZaloMessage:
+def reply(session: Session, user: User, chat_pk: int, text: str, draft_id: int | None = None,
+          file: tuple[str, bytes] | None = None) -> ZaloMessage:
+    """Gửi khách qua Zalo Bot. `file` = (tên, nội dung) khi kèm ảnh hoặc PDF; khi đó nội dung chữ được để trống."""
     chat = get_chat(session, user, chat_pk)
     text = bot._no_nul(text or '').strip()
+    if file is not None:
+        if len(text) > bot.MAX_TEXT:
+            raise BusinessError('VALIDATION', f'Tin nhắn Zalo tối đa {bot.MAX_TEXT} ký tự.', status=422)
+        return bot.send_file(session, chat, user, text, file[0], file[1])
     if not text:
         raise BusinessError('VALIDATION', 'Hãy nhập nội dung trả lời.', status=422)
     if len(text) > bot.MAX_TEXT:

@@ -110,7 +110,17 @@ def _purchase_order(session, user, entity_id, write):
 
 
 # Loại chứng từ được đính kèm và cách kiểm quyền xem/ghi của từng loại.
-TARGETS = {"purchase_order": _purchase_order, "service_expense": _service_expense, "pending_disposition": _pending_disposition, "pending_item": _pending_item, "technician_return_line": _technician_return_line, "sales_delivery": _sales_delivery, "service_ticket": _service_ticket, "stock_doc": _stock_doc, "equipment_custody": _custody}
+def _zalo_message(session, user, entity_id, write):
+    """Tệp gửi khách qua Zalo Bot: ai xem được hội thoại ở Tất cả tin thì xem/gửi được tệp của hội thoại đó."""
+    from .models import ZaloMessage
+    from . import zalo_hop_thu
+    msg = session.get(ZaloMessage, int(entity_id))
+    if msg is None:
+        raise BusinessError("NOT_FOUND", "Không tìm thấy tin Zalo.", status=404)
+    zalo_hop_thu.get_chat(session, user, msg.chat_pk)
+
+
+TARGETS = {"zalo_message": _zalo_message, "purchase_order": _purchase_order, "service_expense": _service_expense, "pending_disposition": _pending_disposition, "pending_item": _pending_item, "technician_return_line": _technician_return_line, "sales_delivery": _sales_delivery, "service_ticket": _service_ticket, "stock_doc": _stock_doc, "equipment_custody": _custody}
 
 
 def _check(session: Session, user: User, entity: str, entity_id: str, write: bool):

@@ -2275,6 +2275,33 @@ class ZaloChat(Base):
     customer_code: Mapped[str | None] = mapped_column(ForeignKey('customers.code'))
     linked_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 0120 Hộp thư khách đợt 1 (TUẤN 05/12/2026): người đang xử lý thì tự trả lời dừng; khách nhắn ngừng nhận tin.
+    ai_hold: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))  # dừng tới khi người bấm trả lại
+    ai_paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # dừng có hạn (nhân viên vừa trả lời)
+    ai_pause_reason: Mapped[str] = mapped_column(String(200), default='', server_default='')
+    ai_paused_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
+    opt_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ZaloAutoAction(Base):
+    """0120 Nhật ký cổng tự trả lời: mỗi quyết định gửi / chờ duyệt / bỏ qua / chuyển người của máy cho một hội thoại khách.
+
+    `key` duy nhất để chống xử lý trùng: 'tin:<id tin khách>' = mỗi tin khách tối đa một tin tự động, dù nhiều phần cùng xét.
+    """
+    __tablename__ = 'zalo_auto_actions'
+    __table_args__ = (UniqueConstraint('key', name='uq_zalo_auto_actions_key'),
+                      CheckConstraint("decision in ('GUI','CHO_DUYET','BO_QUA','CHUYEN_NGUOI','NGUNG_NHAN','NHAN_LAI','LOI')",
+                                      name='ck_zalo_auto_actions_decision'),
+                      Index('ix_zalo_auto_actions_chat', 'chat_pk', 'id'), Index('ix_zalo_auto_actions_at', 'created_at'))
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    chat_pk: Mapped[int] = mapped_column(ForeignKey('zalo_chats.id'))
+    message_id: Mapped[int | None] = mapped_column(ForeignKey('zalo_messages.id'))  # tin khách gây ra quyết định
+    task: Mapped[str] = mapped_column(String(32))
+    decision: Mapped[str] = mapped_column(String(12))
+    reason: Mapped[str] = mapped_column(String(300), default='', server_default='')
+    key: Mapped[str | None] = mapped_column(String(80))
+    sent_message_id: Mapped[int | None] = mapped_column(ForeignKey('zalo_messages.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class DispatchZaloSent(Base):
@@ -2318,7 +2345,11 @@ class ZaloTroLy(Base):
                       CheckConstraint("auto_tinh_trang in ('TU_GUI','CHO_DUYET','TAT')", name='ck_zalo_tro_ly_auto_tinh_trang'),
                       CheckConstraint("auto_hoi_gia in ('CHO_DUYET','TAT')", name='ck_zalo_tro_ly_auto_hoi_gia'),
                       CheckConstraint("auto_bao_hong in ('TU_GUI','CHO_DUYET','TAT')", name='ck_zalo_tro_ly_auto_bao_hong'),
-                      CheckConstraint("auto_nguoi_la in ('TU_GUI','CHO_DUYET','TAT')", name='ck_zalo_tro_ly_auto_nguoi_la'))
+                      CheckConstraint("auto_nguoi_la in ('TU_GUI','CHO_DUYET','TAT')", name='ck_zalo_tro_ly_auto_nguoi_la'),
+                      CheckConstraint("auto_tro_ly_khach in ('TU_GUI','TAT')", name='ck_zalo_tro_ly_auto_tro_ly_khach'),
+                      CheckConstraint("auto_ngung_nhan in ('TU_GUI','TAT')", name='ck_zalo_tro_ly_auto_ngung_nhan'),
+                      CheckConstraint("auto_chuyen_nguoi in ('TU_GUI','TAT')", name='ck_zalo_tro_ly_auto_chuyen_nguoi'),
+                      CheckConstraint('pause_hours between 1 and 168', name='ck_zalo_tro_ly_pause_hours'))
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     # Đơn nháp khách nhắn được lập dưới tên người này (kinh doanh), để họ kiểm và chốt.
@@ -2334,11 +2365,17 @@ class ZaloTroLy(Base):
     bank_line: Mapped[str] = mapped_column(Text, default='', server_default='')
     # 0109 Trả lời tự động (TUẤN duyệt mẫu 19/11/2026): công tắc chung (mặc định tắt) + mức cho từng loại tin khách.
     auto_on: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
-    auto_ngoai_gio: Mapped[str] = mapped_column(String(9), default='TU_GUI', server_default='TU_GUI')
-    auto_tinh_trang: Mapped[str] = mapped_column(String(9), default='TU_GUI', server_default='TU_GUI')
-    auto_hoi_gia: Mapped[str] = mapped_column(String(9), default='CHO_DUYET', server_default='CHO_DUYET')  # tin có giá không bao giờ tự gửi
-    auto_bao_hong: Mapped[str] = mapped_column(String(9), default='TU_GUI', server_default='TU_GUI')
-    auto_nguoi_la: Mapped[str] = mapped_column(String(9), default='TU_GUI', server_default='TU_GUI')
+    # 0120 (TUẤN 05/12/2026): mọi việc mặc định TẮT cho cài đặt mới; dòng cấu hình đang có giữ nguyên lựa chọn cũ.
+    auto_ngoai_gio: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
+    auto_tinh_trang: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
+    auto_hoi_gia: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')  # tin có giá không bao giờ tự gửi
+    auto_bao_hong: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
+    auto_nguoi_la: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
+    # 0120 Hộp thư khách đợt 1: Trợ lý Zalo nhắn khách đã gắn; xác nhận ngừng nhận tin; báo khách khi chuyển người.
+    auto_tro_ly_khach: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
+    auto_ngung_nhan: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
+    auto_chuyen_nguoi: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
+    pause_hours: Mapped[int] = mapped_column(Integer, default=24, server_default='24')  # nhân viên trả lời thì máy dừng bao lâu
     updated_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

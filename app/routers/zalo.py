@@ -5,7 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from .. import zalo_agent, zalo_bot as svc, zalo_tu_tra_loi
+from .. import zalo_agent, zalo_bot as svc, zalo_cong, zalo_tu_tra_loi
 
 router = APIRouter()
 MAX_BODY = 256 * 1024
@@ -28,6 +28,8 @@ async def webhook(request: Request, background: BackgroundTasks):
     if notice:  # Trả lời Zalo trước, gửi lời báo lần đầu sau.
         background.add_task(svc.send_notice, notice)
     if message_id:  # Trợ lý Zalo (tắt thì không làm gì); chạy sau lời báo lần đầu.
+        # Hộp thư đợt 1: cổng chung xét ngừng nhận / chuyển người TRƯỚC, để hai phần sau thấy trạng thái mới.
+        background.add_task(zalo_cong.handle_message, message_id)
         background.add_task(zalo_agent.handle_message, message_id)
         background.add_task(zalo_tu_tra_loi.handle_message, message_id)  # Trả lời tự động (19/11/2026), sau Trợ lý Zalo
     return {'ok': True}

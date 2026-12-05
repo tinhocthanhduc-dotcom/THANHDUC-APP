@@ -29,13 +29,23 @@
 {% if pm %}{{ pager.bar(pm, 'tin') }}{% endif %}
 {% for m in messages %}<article class="zalo-msg {{ 'zalo-out' if m.direction == 'OUT' else 'zalo-in' }}" id="tin-{{ m.id }}">
 <small class="mu">{{ m.sender_name or ('Tin nhắn đến' if m.direction == 'IN' else 'Tự động') }} · {{ when(m.message_at) }}{% if m.direction == 'OUT' and m.status in send_states %} · {{ ui.badge(send_states[m.status][0], send_states[m.status][1]) }}{% endif %}</small>
-{% if m.text %}<p>{{ m.text }}</p>{% elif m.kind in kind_labels %}<p class="mu">[{{ kind_labels[m.kind] }}]</p>{% endif %}
+{% for f in files.get(m.id, []) %}{% if f.content_type.startswith('image/') %}<a href="{{ file_url(f.id) }}" target="_blank" rel="noopener"><img class="zht-img" src="{{ file_url(f.id) }}" alt="Ảnh đã gửi khách" loading="lazy"></a>{% else %}<p><a href="{{ file_url(f.id) }}" target="_blank" rel="noopener">📎 {{ f.filename }}</a></p>{% endif %}{% endfor %}
+{% if m.text %}<p>{{ m.text }}</p>{% elif m.kind in kind_labels and not files.get(m.id) %}<p class="mu">[{{ kind_labels[m.kind] }}]</p>{% endif %}
 {% if m.error %}<small class="zalo-err">{{ m.error }}</small>{% endif %}
 </article>{% else %}{{ ui.empty('Hội thoại này chưa có tin nào.') }}{% endfor %}
 <span id="cuoi"></span>
 </div>
 {% macro hidden_fields() %}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="loc" value="{{ loc }}">{% endmacro %}
-{% if current.chat_type == 'PRIVATE' and not current.user_id %}<div class="zht-ai" id="tra-loi">
+{% if current.chat_type == 'PRIVATE' and not current.user_id %}
+{# Hộp thư đợt 1: máy có đang tự trả lời hội thoại này không, và nút cho người nhận / trả lại. #}
+<div class="zht-gate{{ ' zht-gate-off' if gate }}" aria-live="polite">
+<span>{% if current.opt_out_at %}{{ ui.badge('Khách đã ngừng nhận tin', 'huy') }} {% endif %}{% if current.ai_hold %}{{ ui.badge('Cần người xử lý', 'huy') }} {% endif %}<small class="mu">{{ gate if gate else 'Máy được tự trả lời theo cài đặt Trả lời tự động.' }}</small></span>
+<span class="zht-gate-acts">{% if current.ai_hold or (current.ai_paused_until and gate and not current.opt_out_at) %}<form method="post" action="/zalo/hop-thu/{{ current.id }}/tra-lai">{{ hidden_fields() }}<button class="btn btn-ghost">Trả lại tự trả lời</button></form>
+{% else %}<form method="post" action="/zalo/hop-thu/{{ current.id }}/nhan-xu-ly">{{ hidden_fields() }}<button class="btn btn-ghost">Nhận xử lý</button></form>{% endif %}
+{% if current.opt_out_at %}<form method="post" action="/zalo/hop-thu/{{ current.id }}/bo-ngung-nhan">{{ hidden_fields() }}<button class="btn btn-ghost">Bỏ ngừng nhận</button></form>{% endif %}</span>
+{% if gate_log %}<details class="zht-gate-log"><summary>Máy đã làm gì gần đây</summary><ul>{% for a in gate_log %}<li><small>{{ when(a.created_at) }} · {{ tasks.get(a.task, a.task) }} · <b>{{ decisions.get(a.decision, a.decision) }}</b>{% if a.reason %} · {{ a.reason }}{% endif %}</small></li>{% endfor %}</ul></details>{% endif %}
+</div>
+<div class="zht-ai" id="tra-loi">
 {% if ai == 'z2' %}<p class="zht-ai-note" role="alert">Máy Z2 (Codex/Claude) đang không chạy nên AI chưa soạn được. Anh/chị gõ tay giúp.</p>{% endif %}
 {% if draft and draft.status == 'DANG' %}<p class="zht-ai-note" aria-live="polite"><b>AI đang soạn câu trả lời…</b> Trang tự tải lại sau vài giây.</p>
 <script>setTimeout(function () { location.reload(); }, 6000);</script>
@@ -45,9 +55,11 @@
 <div class="zht-ai-acts">{% if not draft or draft.status != 'DANG' %}<form method="post" action="/zalo/hop-thu/{{ current.id }}/ai-soan">{{ hidden_fields() }}<button class="btn btn-ghost">{{ 'AI soạn lại' if draft else 'AI soạn câu trả lời' }}</button></form>{% endif %}
 {% if draft %}<form method="post" action="/zalo/hop-thu/{{ current.id }}/bo-soan/{{ draft.id }}">{{ hidden_fields() }}<button class="btn btn-danger">Bỏ bản soạn</button></form>{% endif %}</div>
 </div>{% endif %}
-{% if current.chat_type == 'PRIVATE' or director %}<form class="zalo-reply" method="post" action="/zalo/hop-thu/{{ current.id }}/tra-loi">{{ hidden_fields() }}{% if draft and draft.status == 'XONG' %}<input type="hidden" name="ban_soan" value="{{ draft.id }}">{% endif %}
-<label for="zht-noi-dung"><b>Trả lời khách</b> <small class="mu">· gửi từ Zalo Bot công ty</small></label><textarea id="zht-noi-dung" name="noi_dung" rows="{{ 4 if draft and draft.status == 'XONG' else 2 }}" maxlength="{{ max_text }}" required>{{ draft.text if draft and draft.status == 'XONG' else '' }}</textarea>
-<button class="btn btn-ok">Gửi khách</button></form>{% endif %}
+{% if current.chat_type == 'PRIVATE' or director %}<form class="zalo-reply" method="post" action="/zalo/hop-thu/{{ current.id }}/tra-loi" enctype="multipart/form-data">{{ hidden_fields() }}{% if draft and draft.status == 'XONG' %}<input type="hidden" name="ban_soan" value="{{ draft.id }}">{% endif %}
+<label for="zht-noi-dung"><b>Trả lời khách</b> <small class="mu">· gửi từ Zalo Bot công ty</small></label><textarea id="zht-noi-dung" name="noi_dung" rows="{{ 4 if draft and draft.status == 'XONG' else 2 }}" maxlength="{{ max_text }}">{{ draft.text if draft and draft.status == 'XONG' else '' }}</textarea>
+<div class="zht-send"><label class="btn btn-ghost zht-attach" title="Đính kèm ảnh hoặc PDF">📎 Đính kèm<input type="file" name="tep" accept="image/jpeg,image/png,image/webp,application/pdf" hidden onchange="var n=this.files[0];this.closest('form').querySelector('.zht-file').textContent=n?n.name:''"></label>
+<small class="zht-file mu"></small><button class="btn btn-ok">Gửi khách</button></div>
+<small class="mu">Ảnh JPEG/PNG/WEBP gửi thành ảnh; PDF gửi thành link tải (Zalo Bot không gửi được tệp trực tiếp). Có tệp thì chữ là chú thích, không bắt buộc.</small></form>{% endif %}
 {% else %}{{ ui.empty('Chọn một hội thoại để xem tin.') }}{% endif %}
 </section>
 

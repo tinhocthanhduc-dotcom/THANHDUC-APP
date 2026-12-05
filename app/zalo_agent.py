@@ -670,8 +670,15 @@ def _used_today(session: Session, chat_pk: int | None = None) -> int:
 
 
 def _reply(session: Session, chat: ZaloChat, log: ZaloAgentLog, text: str) -> None:
-    from . import zalo_bot
+    """Nhân viên: gửi thẳng. Khách / người chưa gắn: qua cổng tự trả lời (Hộp thư đợt 1), công tắc tắt thì chỉ ghi câu soạn."""
+    from . import zalo_bot, zalo_cong
     text = text.strip()[:zalo_bot.MAX_TEXT]
+    if zalo_cong.customer_chat(chat):
+        switch = 'auto_tro_ly_khach' if log.asker == 'KHACH' else 'auto_nguoi_la'
+        sent = zalo_cong.send(session, chat, log.message_id, 'tro_ly_khach' if log.asker == 'KHACH' else 'nguoi_la', text, switch)
+        log.answer = text if sent is not None else ''
+        session.commit()
+        return
     log.answer = text
     session.commit()
     zalo_bot.send_text(session, chat, text, None, 'tro_ly')
@@ -702,6 +709,11 @@ def handle(session: Session, message_id: int) -> ZaloAgentLog | None:
     asker = 'NHAN_VIEN' if staff is not None and staff.active else 'KHACH' if customer is not None and customer.status == 'DANG_DUNG' else 'CHUA_GAN'
     if image and asker != 'NHAN_VIEN':
         return None  # TUẤN 06/11: ảnh khách gửi không đưa cho AI, tin vẫn ở Tin nhắn Zalo.
+    if asker != 'NHAN_VIEN':
+        from . import zalo_cong
+        session.refresh(chat)
+        if chat.opt_out_at is not None or zalo_cong.paused(chat):
+            return None  # Hộp thư đợt 1: người đang xử lý hoặc khách ngừng nhận thì Trợ lý Zalo không xét tin này.
     log = _start_log(session, chat, msg, asker)
     if log is None:
         return None  # Tin này đã được xử lý.
