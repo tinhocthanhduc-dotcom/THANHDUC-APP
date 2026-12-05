@@ -3,17 +3,17 @@
 Thêm vào service_tickets: tech_created (thợ tự tạo), lead_source (khách đến từ), confirmed_at/confirmed_by
 (điều phối xác nhận). Phiếu cũ: tech_created=false, không cần xác nhận. Không đổi dữ liệu cũ.
 
-Rollback: alembic downgrade 0116. Các cột trên bị xóa: phiếu thợ tự tạo trở thành phiếu thường
+Rollback: alembic downgrade 0117. Các cột trên bị xóa: phiếu thợ tự tạo trở thành phiếu thường
 (mất dấu "thợ tự tạo" và lần xác nhận; hoa hồng tính như phiếu được giao).
 
-Revision ID: 0117
-Revises: 0116
+Revision ID: 0118
+Revises: 0117
 """
 import sqlalchemy as sa
 from alembic import op
 
-revision = '0117'
-down_revision = '0116'
+revision = '0118'
+down_revision = '0117'
 branch_labels = None
 depends_on = None
 
