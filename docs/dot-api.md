@@ -2,6 +2,7 @@
 
 Dot là trợ lý chạy **bên ngoài máy chủ** (hạ tầng OpenAI), gọi app qua tên miền `https://quanlythanhduc.com/dot/v1`.
 Không mở cổng mới, không mở SSH hay database ra internet: yêu cầu đi qua đường Cloudflare Tunnel sẵn có tới app.
+Nếu Dot gọi qua kết nối Windows → Z2 bằng công cụ dòng lệnh thay vì gọi thẳng: xem `docs/dot-cli.md`.
 
 ## Ba lớp bảo vệ
 
