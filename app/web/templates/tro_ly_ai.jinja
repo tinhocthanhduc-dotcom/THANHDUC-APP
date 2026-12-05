@@ -16,6 +16,7 @@
 {% for code, agent in agents.items() %}{% set key = keys.get(code) %}
 <section class="card ai-keybox" id="khoa-{{ code }}">
 <div class="ai-keyhead"><b>{{ agent.name }}</b>{% if not key %}{{ ui.badge('Chưa bật', 'nhap') }}{% elif key.paused %}{{ ui.badge('Đang tạm dừng', 'cho') }}{% else %}{{ ui.badge('Đang chạy', 'xong') }}{% endif %}</div>
+{% if code == 'awai' %}<a class="btn btn-ghost" href="/tro-ly-ai/awai">Gắn nhân viên · lịch sử AWAI</a>{% endif %}
 <span class="mu">{{ agent.hint }}{% if key %} · Khóa {{ key.prefix }}… · tạo {{ key.created_at|vn_time }}{% if key.last_used_at %} · dùng lần cuối {{ key.last_used_at|vn_time }}{% else %} · chưa dùng lần nào{% endif %}{% endif %}</span>
 {% if key %}<div class="ph-actions">
 <form method="post" action="/tro-ly-ai/tam-dung">{{ hidden(code) }}{% if key.paused %}<button class="btn btn-ok" name="dung" value="0">Cho chạy tiếp</button>{% else %}<button class="btn btn-ghost" name="dung" value="1">Tạm dừng</button>{% endif %}</form>

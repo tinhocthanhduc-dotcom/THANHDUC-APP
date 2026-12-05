@@ -29,11 +29,13 @@ KEEP = {
     "zalo_chats", "zalo_messages", "zalo_tro_ly", "production_boms", "production_bom_lines", "virtual_agents",
     "pl_settings",  # 0089: lương giám đốc mục tiêu là cấu hình
     "quote_terms",  # 0110: điều kiện bảo hành trên báo giá là cấu hình
+    "awai_user_links",  # 0119: mã gắn nhân viên AWAI là cấu hình (như ai_keys)
     "dot_permissions",  # 0117: bảng quyền Dot là cấu hình
     "approval_limits",  # 0091: hạn mức duyệt là cấu hình giám đốc đặt
     "repair_groups", "repair_models", "price_services", "repair_prices", "repair_options", "repair_symptoms",  # 0092: bảng giá chung là cấu hình
 }
 WIPE = {
+    "awai_requests",  # 0119: lịch sử yêu cầu AWAI
     "pl_adjustments", "virtual_agent_log", "team_tasks", "zalo_reply_drafts", "zalo_triage", "customer_messages", "quick_quotes", "contract_quotes", "repair_quote_versions", "repair_quote_groups", "repair_inspection_items", "repair_inspections", "zalo_ticket_drafts", "customer_ink_calls", "dispatch_zalo_sent", "zalo_ai_jobs", "zalo_agent_logs", "ai_actions", "dot_requests", "production_orders", "production_order_lines", "production_outputs", "equipment_reports",
     "notification_reads", "salary_advances", "payroll_lines", "payroll_months", "payroll_inputs",
     "commission_lines", "commission_months", "attendance_punches", "attendance_requests",
