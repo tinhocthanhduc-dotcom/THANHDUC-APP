@@ -2240,7 +2240,7 @@ class ZaloChat(Base):
     customer_code: Mapped[str | None] = mapped_column(ForeignKey('customers.code'))
     linked_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # 0119 Hộp thư khách đợt 1 (TUẤN 05/12/2026): người đang xử lý thì tự trả lời dừng; khách nhắn ngừng nhận tin.
+    # 0120 Hộp thư khách đợt 1 (TUẤN 05/12/2026): người đang xử lý thì tự trả lời dừng; khách nhắn ngừng nhận tin.
     ai_hold: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))  # dừng tới khi người bấm trả lại
     ai_paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # dừng có hạn (nhân viên vừa trả lời)
     ai_pause_reason: Mapped[str] = mapped_column(String(200), default='', server_default='')
@@ -2249,7 +2249,7 @@ class ZaloChat(Base):
 
 
 class ZaloAutoAction(Base):
-    """0119 Nhật ký cổng tự trả lời: mỗi quyết định gửi / chờ duyệt / bỏ qua / chuyển người của máy cho một hội thoại khách.
+    """0120 Nhật ký cổng tự trả lời: mỗi quyết định gửi / chờ duyệt / bỏ qua / chuyển người của máy cho một hội thoại khách.
 
     `key` duy nhất để chống xử lý trùng: 'tin:<id tin khách>' = mỗi tin khách tối đa một tin tự động, dù nhiều phần cùng xét.
     """
@@ -2330,13 +2330,13 @@ class ZaloTroLy(Base):
     bank_line: Mapped[str] = mapped_column(Text, default='', server_default='')
     # 0109 Trả lời tự động (TUẤN duyệt mẫu 19/11/2026): công tắc chung (mặc định tắt) + mức cho từng loại tin khách.
     auto_on: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
-    # 0119 (TUẤN 05/12/2026): mọi việc mặc định TẮT cho cài đặt mới; dòng cấu hình đang có giữ nguyên lựa chọn cũ.
+    # 0120 (TUẤN 05/12/2026): mọi việc mặc định TẮT cho cài đặt mới; dòng cấu hình đang có giữ nguyên lựa chọn cũ.
     auto_ngoai_gio: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
     auto_tinh_trang: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
     auto_hoi_gia: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')  # tin có giá không bao giờ tự gửi
     auto_bao_hong: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
     auto_nguoi_la: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
-    # 0119 Hộp thư khách đợt 1: Trợ lý Zalo nhắn khách đã gắn; xác nhận ngừng nhận tin; báo khách khi chuyển người.
+    # 0120 Hộp thư khách đợt 1: Trợ lý Zalo nhắn khách đã gắn; xác nhận ngừng nhận tin; báo khách khi chuyển người.
     auto_tro_ly_khach: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
     auto_ngung_nhan: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
     auto_chuyen_nguoi: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')

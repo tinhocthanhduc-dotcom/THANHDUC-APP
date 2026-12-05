@@ -371,6 +371,8 @@ def send_bot(session: Session, user: User, msg_id: int, version, text) -> Custom
     chat = linked_chat(session, row.customer_code)
     if chat is None:
         raise BusinessError('NOT_LINKED', 'Khách chưa gắn Zalo công ty. Hãy Sao chép rồi gửi bằng Zalo cá nhân.', status=409)
+    if row.kind == 'HOI_THAM' and chat.opt_out_at is not None:  # Hộp thư đợt 1: tôn trọng khách đã nhắn ngừng nhận tin
+        raise BusinessError('OPTED_OUT', 'Khách đã nhắn ngừng nhận tin nên không gửi tin hỏi thăm. Có thể Bỏ tin này.', status=409)
     _set_text(row, user, text)
     row.version += 1
     session.commit()

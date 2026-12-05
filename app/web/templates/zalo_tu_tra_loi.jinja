@@ -20,6 +20,25 @@
 <label><input type="radio" name="{{ key }}" value="{{ m }}"{% if cfg[key] == m %} checked{% endif %}><span>{{ label }}</span></label>{% endif %}{% endfor %}</div>
 {% if examples.get(key) %}<p class="ztl-ex">{{ examples[key] }}</p>{% endif %}
 </section>{% endfor %}
+{# Hộp thư khách đợt 1 (05/12/2026): việc mới đi qua cổng chung, mặc định Tắt. #}
+<h2 class="ztl-h">Hộp thư khách</h2>
+{% for key, title, note, allowed in gate_rules %}<section class="card ztl-rule">
+<div class="ztl-text"><b>{{ title }}</b><p class="hint">{{ note }}</p></div>
+<div class="ztl-seg" role="radiogroup" aria-label="{{ title }}">{% for m, label in modes.items() %}{% if m in allowed %}
+<label><input type="radio" name="{{ key }}" value="{{ m }}"{% if cfg[key] == m %} checked{% endif %}><span>{{ label }}</span></label>{% endif %}{% endfor %}</div>
+{% if examples.get(key) %}<p class="ztl-ex">{{ examples[key] }}</p>{% endif %}
+</section>{% endfor %}
+<section class="card ztl-rule">
+<div class="ztl-text"><b>Nhân viên trả lời thì máy dừng</b><p class="hint">Nhân viên vừa nhắn khách từ app thì máy không tự nhắn hội thoại đó trong số giờ này. Bấm "Nhận xử lý" ở Tất cả tin để dừng tới khi trả lại.</p></div>
+<label class="ztl-hours"><input type="number" name="pause_hours" min="1" max="168" value="{{ cfg.pause_hours or 24 }}" inputmode="numeric" required> giờ</label>
+</section>
 <div class="ztl-save"><button class="btn btn-ok">Lưu cài đặt</button></div>
 </form>
+<section class="card ztl-log" aria-label="Nhật ký máy tự trả lời">
+<h2 class="ztl-h">Nhật ký máy tự trả lời</h2>
+{% for a in actions %}{% set c = action_chats.get(a.chat_pk) %}<div class="ztl-log-row"><small class="mu">{{ when(a.created_at) }}</small>
+<a href="/zalo/hop-thu?chat={{ a.chat_pk }}">{{ c.display_name if c and c.display_name else 'Hội thoại ' ~ a.chat_pk }}</a>
+<span>{{ tasks.get(a.task, a.task) }}</span><b>{{ decisions.get(a.decision, a.decision) }}</b>{% if a.reason %}<small class="mu">{{ a.reason }}</small>{% endif %}</div>
+{% else %}{{ ui.empty('Máy chưa tự trả lời tin nào.') }}{% endfor %}
+</section>
 </div>{% endblock %}

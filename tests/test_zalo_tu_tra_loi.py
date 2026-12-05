@@ -24,7 +24,8 @@ FK = '00000000-0000-4000-8000-0000000001{:02d}'
 @pytest.fixture
 def setup(db, make_user, monkeypatch):
     monkeypatch.setattr(svc, '_now', lambda: NIGHT)
-    db.add(ZaloTroLy(id=1, enabled=False, auto_on=True))
+    db.add(ZaloTroLy(id=1, enabled=False, auto_on=True, auto_ngoai_gio='TU_GUI', auto_tinh_trang='TU_GUI', auto_hoi_gia='CHO_DUYET',
+                     auto_bao_hong='TU_GUI', auto_nguoi_la='TU_GUI'))  # 0120: mặc định mới là Tắt, đặt rõ mức cũ
     db.add(Customer(code='KTD-000001', name='Công ty Hưng Phát', search_text='ktd-000001 cong ty hung phat'))
     staff = make_user('tho.b', 'technician')
     db.flush()
@@ -140,10 +141,15 @@ def test_chi_giam_doc_cai_va_luu(client, db, make_user, setup):
     html = client.get('/zalo/tu-tra-loi').text
     assert 'Khách nhắn ngoài giờ làm' in html and 'Không bao giờ tự gửi giá' in html
     form = {'csrf': csrf, 'form_key': FK.format(1), 'auto_on': '1', 'auto_ngoai_gio': 'TU_GUI', 'auto_tinh_trang': 'CHO_DUYET',
-            'auto_hoi_gia': 'CHO_DUYET', 'auto_bao_hong': 'TAT', 'auto_nguoi_la': 'TU_GUI'}
+            'auto_hoi_gia': 'CHO_DUYET', 'auto_bao_hong': 'TAT', 'auto_nguoi_la': 'TU_GUI',
+            'auto_tro_ly_khach': 'TU_GUI', 'auto_ngung_nhan': 'TU_GUI', 'auto_chuyen_nguoi': 'TAT', 'pause_hours': '8'}
     assert client.post('/zalo/tu-tra-loi', data=form, follow_redirects=False).status_code == 303
     db.expire_all()
     cfg = db.get(ZaloTroLy, 1)
     assert (cfg.auto_tinh_trang, cfg.auto_bao_hong) == ('CHO_DUYET', 'TAT')
+    assert (cfg.auto_tro_ly_khach, cfg.auto_ngung_nhan, cfg.auto_chuyen_nguoi, cfg.pause_hours) == ('TU_GUI', 'TU_GUI', 'TAT', 8)
+    assert 'Hộp thư khách' in client.get('/zalo/tu-tra-loi').text
+    for i, (key, value) in enumerate((('auto_chuyen_nguoi', 'CHO_DUYET'), ('pause_hours', '0'), ('pause_hours', '200'))):
+        assert client.post('/zalo/tu-tra-loi', data={**form, 'form_key': FK.format(10 + i), key: value}).status_code == 422
     bad = {**form, 'form_key': FK.format(2), 'auto_hoi_gia': 'TU_GUI'}  # tin giá không được tự gửi
     assert client.post('/zalo/tu-tra-loi', data=bad).status_code == 422

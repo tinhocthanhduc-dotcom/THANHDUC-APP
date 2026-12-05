@@ -10,13 +10,13 @@
 Rollback: alembic downgrade 0118. Mất nhật ký cổng tự trả lời, trạng thái dừng/ngừng nhận của hội thoại và 3 công tắc mới;
 mặc định auto_* về như cũ. Tin Zalo, khách, đơn, phiếu không bị ảnh hưởng.
 
-Revision ID: 0119
+Revision ID: 0120
 Revises: 0118
 """
 import sqlalchemy as sa
 from alembic import op
 
-revision = '0119'
+revision = '0120'
 down_revision = '0118'
 branch_labels = None
 depends_on = None

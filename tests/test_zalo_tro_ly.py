@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app import zalo_agent as agent, zalo_bot
 from app.config import get_settings
-from app.models import (AuditLog, Customer, Product, SalesOrder, StockBalance, StockReservation, Warehouse, ZaloAgentLog,
+from app.models import (ZaloAutoAction, AuditLog, Customer, Product, SalesOrder, StockBalance, StockReservation, Warehouse, ZaloAgentLog,
                         ZaloChat, ZaloMessage, ZaloTroLy)
 from test_web import service_login
 from test_zalo_tin_nhan import H, SECRET, TOKEN, event
@@ -64,7 +64,8 @@ def shop(db, make_user):
     db.flush()
     db.add_all([StockBalance(warehouse_code='58', product_code='TD-0142', qty=Decimal(8), value=8 * 600000, avg_cost=600000),
                 StockBalance(warehouse_code='T-PHONG', product_code='TD-0142', qty=Decimal(2), value=2 * 600000, avg_cost=600000)])
-    db.add(ZaloTroLy(id=1, enabled=True, draft_user_id=users['sales'].id))
+    # 0120 Hộp thư đợt 1: Trợ lý nhắn khách / người lạ phải qua công tắc chung + công tắc riêng (mặc định Tắt).
+    db.add(ZaloTroLy(id=1, enabled=True, draft_user_id=users['sales'].id, auto_on=True, auto_tro_ly_khach='TU_GUI', auto_nguoi_la='TU_GUI'))
     db.commit()
     return users
 
@@ -94,6 +95,7 @@ def last_log(db):
 
 def test_tat_thi_khong_lam_gi(client, db, shop, zalo):
     db.get(ZaloTroLy, 1).enabled = False
+    db.get(ZaloTroLy, 1).auto_on = False
     db.commit()
     linked(client, db, user=shop['technician'])
     client.post('/zalo/webhook', json=event(mid='m1', text='còn 12A không'), headers=H)
@@ -108,6 +110,8 @@ def test_nguoi_chua_gan_chi_bao_da_nhan_mot_lan(client, db, shop, zalo):
     rows = db.scalars(select(ZaloAgentLog).order_by(ZaloAgentLog.id)).all()
     assert [(r.asker, r.result, r.cost_vnd) for r in rows] == [('CHUA_GAN', 'KHONG_TRA_LOI', 0)] * 2
     rows[0].created_at -= timedelta(hours=13)
+    for a in db.scalars(select(ZaloAutoAction)):  # nhật ký cổng tự trả lời cũng lùi 13 giờ
+        a.created_at -= timedelta(hours=13)
     db.commit()
     client.post('/zalo/webhook', json=event(mid='m3', text='alo'), headers=H)
     assert texts(zalo)[-1] == agent.RECEIVED_TEXT and len(texts(zalo)) == 3

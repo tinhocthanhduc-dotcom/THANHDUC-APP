@@ -78,7 +78,7 @@ for _s in SITES.values():  # Site menu phẳng = một nhóm không tiêu đề.
 
 # Mọi site đều mở được: đăng nhập, tài khoản, tệp tĩnh, link báo giá cho khách, hộp xem nhanh, QR.
 COMMON = ('/', '/dang-nhap', '/dang-xuat', '/doi-mat-khau', '/ho-so-cua-toi', '/ca-nhan', '/static', '/sw.js',
-          '/bg', '/bgg', '/bgh', '/hg', '/xem-nhanh', '/qr', '/tao-nhanh', '/api')
+          '/bg', '/bgg', '/bgh', '/hg', '/zt', '/xem-nhanh', '/qr', '/tao-nhanh', '/api')
 
 
 def key_of(host: str):

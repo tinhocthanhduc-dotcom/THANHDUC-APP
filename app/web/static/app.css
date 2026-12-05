@@ -3894,6 +3894,19 @@ summary.dw-row { list-style: none; } summary.dw-row::-webkit-details-marker { di
 .zht-ai-warn { color: var(--bad); }
 .zht-ai-acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .zht-ai-acts form { margin: 0; }
+.zht-gate { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); }
+.zht-gate-off { border-color: var(--bad); }
+.zht-gate-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.zht-gate-acts form { margin: 0; }
+.zht-gate-log { flex-basis: 100%; font-size: .85rem; }
+.zht-gate-log ul { margin: 4px 0 0; padding-left: 18px; }
+.zht-send { display: flex; align-items: center; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.zht-attach { cursor: pointer; }
+.zht-file { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ztl-h { font-size: 1rem; margin: 14px 0 6px; }
+.ztl-hours input { width: 80px; }
+.ztl-log-row { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); }
+.zht-img { display: block; max-width: min(240px, 100%); max-height: 240px; border-radius: 6px; margin: 4px 0; }
 @media (max-width: 1100px) { .zht-grid.zht-open { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); } .zht-grid.zht-open .zht-side { grid-column: 2; } }
 /* Khung đứng yên như Zalo PC (TUẤN 19/11/2026): cả khung vừa màn hình, mỗi cột tự cuộn, tin mới ở dưới. */
 .zht-grid { height: var(--zht-h, calc(100vh - 170px)); min-height: 460px; align-items: stretch; }

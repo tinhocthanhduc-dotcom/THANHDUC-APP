@@ -37,6 +37,13 @@ RULES = (
     ('auto_bao_hong', 'Báo máy hỏng, cần mực', 'Tạo phiếu nháp cho điều phối như cũ. Bot chỉ báo đã nhận.', tuple(MODES)),
     ('auto_nguoi_la', 'Người lạ chưa gắn khách', 'Chỉ báo đã nhận, hỏi tên công ty / số điện thoại. Không trả số liệu.', tuple(MODES)),
 )
+# Hộp thư khách đợt 1 (TUẤN 05/12/2026): thêm 3 việc, chỉ Tự gửi / Tắt, mặc định Tắt. Đi qua cổng chung zalo_cong.
+GATE_RULES = (
+    ('auto_tro_ly_khach', 'Trợ lý Zalo trả lời khách đã gắn', 'Câu "đã nhận yêu cầu" sau khi Trợ lý lập đơn / phiếu nháp. Tắt thì vẫn lập nháp, chỉ không nhắn khách.', ('TU_GUI', 'TAT')),
+    ('auto_ngung_nhan', 'Xác nhận khi khách nhắn ngừng nhận tin', 'Khách nhắn "ngừng nhận tin" thì máy luôn ngừng tự nhắn; bật để báo lại cho khách biết.', ('TU_GUI', 'TAT')),
+    ('auto_chuyen_nguoi', 'Báo khách khi chuyển người xử lý', 'Khiếu nại, xin giảm giá, công nợ, máy lỗi lại, xin gặp người: máy dừng và chuyển người; bật để báo khách đã chuyển. Không hứa giờ.', ('TU_GUI', 'TAT')),
+)
+PAUSE_RANGE = (1, 168)
 ONCE = timedelta(hours=12)
 KIND = 'tu_dong'
 
@@ -135,10 +142,13 @@ def _sent_recently(session: Session, chat: ZaloChat, text_start: str) -> bool:
         ZaloMessage.text.startswith(text_start), ZaloMessage.message_at >= _now() - ONCE).limit(1)) is not None
 
 
-def _act(session: Session, chat: ZaloChat, mode: str, text: str, rule: str) -> str:
-    """Tự gửi qua bot, hoặc để bản soạn ở Tất cả tin (Chờ duyệt). Trả về việc đã làm."""
+def _act(session: Session, chat: ZaloChat, mode: str, text: str, rule: str, message_id: int | None = None) -> str:
+    """Tự gửi qua cổng chung (zalo_cong: dừng khi người xử lý, ngừng nhận, mỗi tin khách một tin tự động),
+    hoặc để bản soạn ở Tất cả tin (Chờ duyệt). Trả về việc đã làm."""
     if mode == 'TU_GUI':
-        bot.send_text(session, chat, text, None, kind=KIND, hold=False)
+        from . import zalo_cong
+        if zalo_cong.send(session, chat, message_id, rule, text, mode='TU_GUI') is None:
+            return ''
         done = 'gui'
     elif mode == 'CHO_DUYET':
         for old in session.scalars(select(ZaloReplyDraft).where(ZaloReplyDraft.chat_pk == chat.id, ZaloReplyDraft.status.in_(('DANG', 'XONG', 'LOI')))):
@@ -167,16 +177,16 @@ def on_message(session: Session, message_id: int) -> str:
     if back is not None:
         if cfg.auto_ngoai_gio == 'TAT' or _sent_recently(session, chat, OFF_HOURS_TEXT[:20]):
             return ''
-        return _act(session, chat, cfg.auto_ngoai_gio, OFF_HOURS_TEXT.format(back=_back_label(back, _now())), 'ngoai_gio')
+        return _act(session, chat, cfg.auto_ngoai_gio, OFF_HOURS_TEXT.format(back=_back_label(back, _now())), 'ngoai_gio', msg.id)
     customer = session.get(Customer, chat.customer_code) if chat.customer_code else None
     if customer is None:
         if cfg.auto_nguoi_la == 'TAT' or _sent_recently(session, chat, STRANGER_TEXT[:20]):
             return ''
-        return _act(session, chat, cfg.auto_nguoi_la, STRANGER_TEXT, 'nguoi_la')
+        return _act(session, chat, cfg.auto_nguoi_la, STRANGER_TEXT, 'nguoi_la', msg.id)
     if cfg.auto_tinh_trang != 'TAT' and msg.kind == 'text' and asks_status(msg.text):
         text = status_text(session, customer.code)
         if text:
-            return _act(session, chat, cfg.auto_tinh_trang, text, 'tinh_trang')
+            return _act(session, chat, cfg.auto_tinh_trang, text, 'tinh_trang', msg.id)
     return ''
 
 
@@ -208,7 +218,7 @@ def on_triage(session: Session, row: ZaloTriage) -> str:
         return 'ai_soan'
     if row.intent in ('SUA', 'MUC') and cfg.auto_bao_hong != 'TAT':
         what = 'sửa máy' if row.intent == 'SUA' else 'giao mực'
-        return _act(session, chat, cfg.auto_bao_hong, BROKEN_TEXT.format(what=what), 'bao_hong')
+        return _act(session, chat, cfg.auto_bao_hong, BROKEN_TEXT.format(what=what), 'bao_hong', msg.id)
     return ''
 
 
@@ -221,9 +231,13 @@ def save(session: Session, user: User, form: dict) -> ZaloTroLy:
     if row is None:
         row = ZaloTroLy(id=1, enabled=False)
         session.add(row)
-    before = {k: getattr(row, k) for k in ('auto_on', *(r[0] for r in RULES))}
+    before = {k: getattr(row, k) for k in ('auto_on', *(r[0] for r in RULES + GATE_RULES), 'pause_hours')}
     row.auto_on = str(form.get('auto_on') or '') == '1'
-    for key, _, _, allowed in RULES:
+    raw = str(form.get('pause_hours') or '').strip()
+    if not raw.isdecimal() or not PAUSE_RANGE[0] <= int(raw) <= PAUSE_RANGE[1]:
+        raise BusinessError('VALIDATION', f'Số giờ dừng phải từ {PAUSE_RANGE[0]} đến {PAUSE_RANGE[1]}.', status=422)
+    row.pause_hours = int(raw)
+    for key, _, _, allowed in RULES + GATE_RULES:
         value = str(form.get(key) or '')
         if value not in allowed:
             raise BusinessError('VALIDATION', 'Mức trả lời không hợp lệ.', status=422)
