@@ -179,11 +179,12 @@ def run_once(session, key: AiKey, request_id: str, action: str, body: dict, work
     """Chạy work(actor) đúng một lần cho mỗi mã yêu cầu, cùng một transaction với việc ghi lại kết quả.
     work trả (entity, entity_id, response). Lỗi giữa chừng thì không còn gì được lưu, kể cả mã yêu cầu."""
     _check_request_id(request_id)
+    # Kiểm quyền trước cả khi trả kết quả cũ: giám đốc tắt quyền thì gửi lại cũng bị từ chối.
+    require(session, action)
     body_hash = _hash(body)
     done = _replay(session, request_id, action, body_hash)
     if done is not None:
         return done
-    require(session, action)
     actor = dot_user(session)
     try:
         with _transaction(session):

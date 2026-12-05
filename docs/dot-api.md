@@ -70,6 +70,8 @@ Header bắt buộc thêm `Idempotency-Key` (8–64 ký tự chữ, số, `- _ .
   Máy chủ tự tính tiền, VAT và tổng gồm VAT như dòng phí phiếu dịch vụ hiện tại.
 - Không giao thợ: Điều phối AI phân công như hiện tại.
 - `201` lần đầu, `200` + `"lap_lai": true` khi gửi lại cùng mã và cùng nội dung (trả đúng kết quả cũ).
+  Quyền được kiểm trước cả khi trả kết quả cũ: giám đốc đã tắt quyền thì gửi lại cũng bị `403 DOT_PERMISSION`.
+  Hai yêu cầu cùng mã đến cùng lúc chỉ tạo một phiếu; yêu cầu sau nhận kết quả của yêu cầu trước.
   Cùng mã khác nội dung: `409 IDEMPOTENCY_MISMATCH`.
 
 ```json
@@ -82,7 +84,8 @@ Lỗi trả `{"error": "<mã>", "message": "…", "details": {}}`: `DOT_DISABLED
 
 ## Bật thử (sau khi anh duyệt PR)
 
-1. Cập nhật Z2 như thường lệ, thêm `TD_DOT_ENABLED=true` vào `deploy/.env` rồi chạy lại lệnh cập nhật.
+1. Cập nhật Z2 như thường lệ, thêm `TD_DOT_ENABLED=true` vào `deploy/.env` rồi chạy lại lệnh cập nhật
+   (`deploy/docker-compose.yml` truyền biến này vào container api; không đặt thì là `false`).
 2. Trợ lý AI › Dot · Tích hợp › Tạo khóa: chép **khóa** và **khóa ký** vào cấu hình bí mật của Dot.
 3. Bảng Quyền của Dot: bật "Tạo phiếu Mực định kỳ".
 4. Thử trước với khách thử nghiệm; muốn dừng ngay: Tạm dừng hoặc Khóa truy cập, hoặc đặt `TD_DOT_ENABLED=false`.

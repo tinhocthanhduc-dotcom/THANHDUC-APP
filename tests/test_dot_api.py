@@ -242,3 +242,63 @@ def test_man_giam_doc_bat_tat_quyen(client, db, people, make_user):  # noqa: F81
     csrf = service_login(client, p['dispatcher'])
     r = client.post('/tro-ly-ai/dot/bat-van-hanh', data={'csrf': csrf}, follow_redirects=False)
     assert r.status_code == 403
+
+
+def test_tat_quyen_thi_gui_lai_cung_bi_tu_choi(client, db, people):  # noqa: F811
+    p = people
+    h = _key(db, p)
+    first = _post(client, h)
+    assert first.status_code == 201
+    dot.set_permission(db, p['director'], 'muc_dinh_ky.tao', False, None)
+    r = _post(client, h)  # cùng mã, cùng nội dung: trước đây trả kết quả cũ, giờ phải bị chặn
+    assert r.status_code == 403 and r.json()['error'] == 'DOT_PERMISSION' and 'ma_phieu' not in r.text
+    dot.set_permission(db, p['director'], 'muc_dinh_ky.tao', True, None)
+    again = _post(client, h)
+    assert again.status_code == 200 and again.json()['ma_phieu'] == first.json()['ma_phieu']
+    assert _count(db, ServiceTicket) == 1
+
+
+def test_hai_yeu_cau_cung_luc_chi_tao_mot_phieu(db, people):  # noqa: F811
+    import threading
+    from app.db import get_session
+
+    _key(db, people)
+    key_id = db.scalar(select(AiKey.id).where(AiKey.agent == 'dot', AiKey.revoked_at.is_(None)))
+    dot.dot_user(db)
+    gate = threading.Barrier(2)
+    results, errors = [], []
+
+    def run():
+        gen = get_session()
+        session = next(gen)
+        try:
+            key = session.get(AiKey, key_id)
+            gate.wait(timeout=10)
+            results.append(dot.create_ink_ticket(session, key, 'dot-cung-luc-01', dot.InkTicketIn(**BODY)))
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+        finally:
+            gen.close()
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    assert not errors, errors
+    assert len(results) == 2 and results[0]['ma_phieu'] == results[1]['ma_phieu']
+    assert sorted(r['lap_lai'] for r in results) == [False, True]
+    assert (_count(db, ServiceTicket), _count(db, PartRequest), _count(db, DotRequest)) == (1, 2, 1)
+
+
+def test_cong_tac_doc_tu_bien_moi_truong(monkeypatch):
+    # Compose truyền TD_DOT_ENABLED vào container (deploy/docker-compose.yml); mặc định tắt.
+    from app.config import Settings
+    monkeypatch.delenv('TD_DOT_ENABLED', raising=False)
+    assert Settings(_env_file=None).dot_enabled is False
+    for raw, want in (('true', True), ('false', False)):
+        monkeypatch.setenv('TD_DOT_ENABLED', raw)
+        assert Settings(_env_file=None).dot_enabled is want
+    import pathlib
+    compose = (pathlib.Path(__file__).resolve().parents[1] / 'deploy' / 'docker-compose.yml').read_text()
+    assert 'TD_DOT_ENABLED: ${TD_DOT_ENABLED:-false}' in compose
