@@ -3696,6 +3696,12 @@ summary.dw-row { list-style: none; } summary.dw-row::-webkit-details-marker { di
 .ai-open { width: 100%; }
 .ai-keybox, .ai-newkey { display: grid; gap: 10px; margin-bottom: 12px; }
 .ai-keyhead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dot-perms { margin-top: 14px; border-top: 1px solid var(--line, #e5e7eb); padding-top: 12px; }
+.dot-perms .ai-keyhead { justify-content: space-between; }
+.dot-group { margin-top: 10px; }
+.dot-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.dot-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line, #f1f5f9); }
+.dot-list form { display: flex; gap: 6px; align-items: center; }
 .ai-keybox .ph-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .ai-keyrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ai-keyrow code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 10px; border-radius: 8px; background: var(--tag); font-size: 14px; user-select: all; }

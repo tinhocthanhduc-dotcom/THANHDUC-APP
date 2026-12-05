@@ -2165,6 +2165,32 @@ class AiKey(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Khóa có hạn (Dot: 90 ngày, 0117). Trống = không hết hạn như các khóa cũ.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DotPermission(Base):
+    """Bảng quyền của Dot (0117): mỗi thao tác một công tắc, giám đốc bật/tắt. Không có dòng = tắt."""
+    __tablename__ = 'dot_permissions'
+    code: Mapped[str] = mapped_column(String(48), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+    updated_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DotRequest(Base):
+    """Mỗi yêu cầu ghi của Dot đã chạy xong (0117): gửi lại cùng mã yêu cầu thì trả kết quả cũ, không làm lại."""
+    __tablename__ = 'dot_requests'
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    request_id: Mapped[str] = mapped_column(String(64), unique=True)
+    action: Mapped[str] = mapped_column(String(48))
+    body_hash: Mapped[str] = mapped_column(String(64))
+    entity: Mapped[str] = mapped_column(String(32))
+    entity_id: Mapped[str] = mapped_column(String(32))
+    response: Mapped[dict] = mapped_column(JSONB, default=dict, server_default='{}')
+    key_id: Mapped[int] = mapped_column(ForeignKey('ai_keys.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class AiAction(Base):

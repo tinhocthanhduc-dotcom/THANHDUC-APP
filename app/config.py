@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     # Khóa ký phiên đăng nhập. Bắt buộc đặt chuỗi ngẫu nhiên dài trên máy chủ thật.
     secret_key: str = "change-me"
     token_minutes: int = 12 * 60
+    # Dot · Tích hợp (05/12/2026): cửa /dot/v1 cho Dot chạy bên ngoài (OpenAI) gọi qua tên miền. Mặc định tắt;
+    # bật bằng TD_DOT_ENABLED=true sau khi anh tạo khóa. Yêu cầu ký HMAC phải lệch giờ không quá dot_clock_skew_seconds.
+    dot_enabled: bool = False
+    dot_clock_skew_seconds: int = Field(default=300, ge=30, le=900)
     # Phiên đăng nhập trên web tự gia hạn khi còn dùng (TUẤN 11/11/2026): bỏ không dùng quá web_idle_days thì phải đăng nhập lại,
     # và dù dùng liên tục cũng phải đăng nhập lại sau web_max_days kể từ lần nhập mật khẩu. Đổi mật khẩu, khóa tài khoản vẫn văng ngay.
     web_idle_days: int = Field(default=7, ge=1, le=90)
