@@ -44,12 +44,14 @@ PERMISSIONS = (
     ('dich_vu.lap', 'Dịch vụ', 'Nhận đơn dịch vụ (sửa tại chỗ, mang về, bảo hành)', False, True),
     ('lich.sua', 'Lịch kỹ thuật', 'Đặt / dời giờ hẹn (trước khi thợ bắt đầu làm)', False, True),
     ('phan_cong.giao', 'Phân công', 'Giao / đổi thợ', False, True),
+    ('phan_cong.tu_giao', 'Phân công', 'Tự giao việc sau khi chốt (cần bật cả Giao / đổi thợ)', False, True),
     ('khach_hang.xem', 'Khách hàng', 'Tra cứu khách hàng', False, True),
     ('khach_hang.sua', 'Khách hàng', 'Tạo / sửa khách hàng (không đổi hạn mức nợ)', False, True),
     ('ban_hang.xem', 'Bán hàng', 'Xem báo giá, đơn bán', False, True),
     ('ban_hang.lap', 'Bán hàng', 'Lập báo giá, đơn bán nháp (người làm chốt)', False, True),
     ('bao_gia.phat_hanh', 'Bán hàng', 'Phát hành báo giá (chuyển sang Đã gửi, không nhắn khách)', False, True),
     ('bao_gia.pdf', 'Bán hàng', 'Xuất PDF báo giá đã phát hành', False, True),
+    ('ban_hang.tu_chot', 'Bán hàng', 'Tự xác nhận đơn bán khi khách đồng ý rõ qua Zalo (sai lệch thì chuyển người)', False, True),
     ('kho.xem', 'Kho', 'Xem tồn kho (không giá vốn)', False, True),
     ('kho.phieu', 'Kho', 'Lập phiếu kho nháp (thủ kho ghi sổ)', False, True),
     ('bao_cao.xem', 'Báo cáo', 'Xem báo cáo vận hành (không số tiền)', False, True),
@@ -61,7 +63,7 @@ PERMISSIONS = (
 )
 BY_CODE = {p[0]: p for p in PERMISSIONS}
 # Quyền giám đốc bật riêng từng cái (TUẤN 05/12/2026): không nằm trong nút "Bật tất cả vận hành".
-MANUAL = frozenset({'bao_gia.phat_hanh', 'bao_gia.pdf'})
+MANUAL = frozenset({'bao_gia.phat_hanh', 'bao_gia.pdf', 'ban_hang.tu_chot', 'phan_cong.tu_giao'})
 REQUEST_ID = re.compile(r'^[A-Za-z0-9_.:-]{8,64}$')
 
 
@@ -155,6 +157,12 @@ def disable_all(session, user) -> int:
             _set(session, user, row.code, False)
             count += 1
     return count
+
+
+def is_enabled(session, code: str) -> bool:
+    spec = BY_CODE.get(code)
+    row = session.get(DotPermission, code)
+    return bool(spec and spec[4] and row is not None and row.enabled)
 
 
 def require(session, code: str):

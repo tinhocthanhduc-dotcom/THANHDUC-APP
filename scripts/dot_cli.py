@@ -35,7 +35,7 @@ KEY_PREFIX = 'tdai_'
 RETRY_STATUS = (502, 503, 504)
 WORK_COMMANDS = ('quyen', 'tao-phieu-muc', 'phieu-dich-vu', 'xem-phieu', 'tho', 'nhan-don', 'doi-hen', 'giao-tho',
                  'tim-khach', 'xem-khach', 'tao-khach', 'sua-khach', 'don-ban', 'xem-don', 'lap-don', 'bao-gia', 'xem-bao-gia',
-                 'lap-bao-gia', 'phat-hanh-bao-gia', 'pdf-bao-gia', 'ton-kho', 'lap-phieu-kho', 'bao-cao', 'cham-cong')
+                 'lap-bao-gia', 'phat-hanh-bao-gia', 'pdf-bao-gia', 'tu-chot-don', 'tu-giao-don', 'tu-giao-phieu', 'ton-kho', 'lap-phieu-kho', 'bao-cao', 'cham-cong')
 
 
 class CliError(Exception):
@@ -258,6 +258,12 @@ def run_work(cfg, args) -> dict:
                 fh.write(data)
             return dict(info, tep=str(out))
         return dict(info, ten_tep=f'BaoGia-{args.id}.pdf', pdf_base64=base64.b64encode(data).decode())
+    if c == 'tu-chot-don':
+        return _write(cfg, args, f'/dot/v1/don-ban/{_seg(args.id)}/tu-chot', _json_arg(args.json))
+    if c == 'tu-giao-don':
+        return _write(cfg, args, f'/dot/v1/don-ban/{args.id}/tu-giao', {})
+    if c == 'tu-giao-phieu':
+        return _write(cfg, args, f'/dot/v1/phieu-dich-vu/{_seg(args.so)}/tu-giao', {})
     if c == 'ton-kho':
         return _read(cfg, '/dot/v1/ton-kho', q=args.q, kho=args.kho)
     if c == 'lap-phieu-kho':
@@ -329,6 +335,9 @@ def build_parser(work_only=False):
     json_write('lap-bao-gia', 'Lập báo giá NHÁP (JSON như POST /quotes)')
     p = write('phat-hanh-bao-gia', 'Phát hành báo giá nháp → Đã gửi (không nhắn khách, không tạo đơn)')
     p.add_argument('id', type=int); p.add_argument('--phien-ban', required=True, type=int)
+    json_write('tu-chot-don', 'Tự chốt đơn bán khi khách đồng ý rõ (JSON: phien_ban, ma_tin_zalo, mat_hang, tong_cong_gom_vat, cach_nhan)', 'id')
+    write('tu-giao-don', 'Tự giao người giao hàng cho đơn đã chốt').add_argument('id', type=int)
+    write('tu-giao-phieu', 'Tự giao thợ cho phiếu dịch vụ mới').add_argument('so')
     p = sub.add_parser('pdf-bao-gia', help='PDF báo giá đã phát hành (mặc định in base64 trong JSON)')
     p.add_argument('id', type=int); p.add_argument('--ra', help='Lưu ra tệp (chỉ khi chạy tay trên Z2, không qua SSH)')
     # Kho

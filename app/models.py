@@ -2290,7 +2290,7 @@ class ZaloAutoAction(Base):
     """
     __tablename__ = 'zalo_auto_actions'
     __table_args__ = (UniqueConstraint('key', name='uq_zalo_auto_actions_key'),
-                      CheckConstraint("decision in ('GUI','CHO_DUYET','BO_QUA','CHUYEN_NGUOI','NGUNG_NHAN','NHAN_LAI','LOI')",
+                      CheckConstraint("decision in ('GUI','CHO_DUYET','BO_QUA','CHUYEN_NGUOI','NGUNG_NHAN','NHAN_LAI','LOI','TU_CHOT','TU_GIAO')",
                                       name='ck_zalo_auto_actions_decision'),
                       Index('ix_zalo_auto_actions_chat', 'chat_pk', 'id'), Index('ix_zalo_auto_actions_at', 'created_at'))
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
