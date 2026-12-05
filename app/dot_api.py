@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
-from . import ai_agent, dot, dot_ops, dot_sign
+from . import ai_agent, dot, dot_auto, dot_ops, dot_sign
 from .config import get_settings
 from .db import get_session
 from .errors import BusinessError
@@ -39,6 +39,7 @@ def permissions(_: AiKey = Depends(dot_key), session: Session = Depends(get_sess
 def create_ink(body: dot.InkTicketIn, idempotency_key: str = Header(default=''), key: AiKey = Depends(dot_key),
                session: Session = Depends(get_session)):
     result = dot.create_ink_ticket(session, key, idempotency_key.strip(), body)
+    result = _then_assign(session, key, idempotency_key.strip(), result, 'PHIEU_DV', result.get('ma_phieu'))
     return JSONResponse(result, status_code=200 if result['lap_lai'] else 201)
 
 
@@ -71,7 +72,8 @@ def technicians(_: AiKey = Depends(dot_key), session: Session = Depends(get_sess
 @router.post('/phieu-dich-vu')
 def create_ticket(body: dot_ops.TicketIn, idempotency_key: str = Header(default=''), key: AiKey = Depends(dot_key),
                   session: Session = Depends(get_session)):
-    return _done(dot_ops.create_ticket(session, key, _rid(idempotency_key), body))
+    result = dot_ops.create_ticket(session, key, _rid(idempotency_key), body)
+    return _done(_then_assign(session, key, _rid(idempotency_key), result, 'PHIEU_DV', result.get('ma_phieu')))
 
 
 @router.post('/phieu-dich-vu/{so}/hen')
@@ -178,3 +180,38 @@ def attendance(thang: str = '', _: AiKey = Depends(dot_key), session: Session = 
     except ValueError:
         raise BusinessError('BAD_MONTH', 'thang phải dạng YYYY-MM.')
     return dot_ops.attendance(session, month)
+
+
+# ---------- Tự chốt đơn, tự giao việc (công tắc bật riêng) ----------
+
+def _then_assign(session, key, rid, result, kind, ident, ma_tin_zalo=None):
+    """Đơn / phiếu đã lưu xong: nếu giám đốc bật Tự giao việc thì giao người trong transaction riêng."""
+    if ident and dot_auto.tu_giao_on(session):
+        try:
+            result = dict(result, giao_viec=dot_auto.auto_assign(session, key, dot_auto.follow_rid(rid), kind, ident, ma_tin_zalo))
+        except BusinessError as exc:  # giao lỗi không làm hỏng việc đã lưu
+            session.rollback()
+            result = dict(result, giao_viec=dict(ket_qua='LOI', ly_do=exc.message))
+    return result
+
+
+@router.post('/don-ban/{don_id}/tu-chot')
+def auto_confirm(don_id: int, body: dot_auto.AutoConfirmIn, idempotency_key: str = Header(default=''),
+                 key: AiKey = Depends(dot_key), session: Session = Depends(get_session)):
+    rid = _rid(idempotency_key)
+    result = dot_auto.auto_confirm(session, key, rid, don_id, body)
+    if result['ket_qua'] == 'DA_CHOT':
+        result = _then_assign(session, key, rid, result, 'DON_BAN', don_id, body.ma_tin_zalo)
+    return _done(result)
+
+
+@router.post('/don-ban/{don_id}/tu-giao')
+def auto_assign_order(don_id: int, idempotency_key: str = Header(default=''), key: AiKey = Depends(dot_key),
+                      session: Session = Depends(get_session)):
+    return _done(dot_auto.auto_assign(session, key, _rid(idempotency_key), 'DON_BAN', don_id))
+
+
+@router.post('/phieu-dich-vu/{so}/tu-giao')
+def auto_assign_ticket(so: str, idempotency_key: str = Header(default=''), key: AiKey = Depends(dot_key),
+                       session: Session = Depends(get_session)):
+    return _done(dot_auto.auto_assign(session, key, _rid(idempotency_key), 'PHIEU_DV', so))

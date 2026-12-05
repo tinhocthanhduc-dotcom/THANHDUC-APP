@@ -29,9 +29,11 @@ TASKS = {
     'tro_ly_khach': 'Trợ lý Zalo trả lời khách', 'ngoai_gio': 'Ngoài giờ làm', 'tinh_trang': 'Tình trạng máy / đơn',
     'bao_hong': 'Báo hỏng, cần mực', 'nguoi_la': 'Người lạ chưa gắn', 'ngung_nhan': 'Khách ngừng nhận tin',
     'chuyen_nguoi': 'Chuyển người xử lý', 'nguoi': 'Nhân viên',
+    'dot_tu_chot': 'Dot tự chốt đơn', 'dot_tu_giao': 'Dot tự giao việc',
 }
 DECISIONS = {'GUI': 'Đã gửi', 'CHO_DUYET': 'Chờ duyệt', 'BO_QUA': 'Bỏ qua', 'CHUYEN_NGUOI': 'Chuyển người',
-             'NGUNG_NHAN': 'Ngừng nhận', 'NHAN_LAI': 'Nhận lại', 'LOI': 'Lỗi gửi'}
+             'NGUNG_NHAN': 'Ngừng nhận', 'NHAN_LAI': 'Nhận lại', 'LOI': 'Lỗi gửi', 'TU_CHOT': 'Dot chốt đơn',
+             'TU_GIAO': 'Dot giao việc'}
 KIND = 'tu_dong'
 ONCE = timedelta(hours=12)
 

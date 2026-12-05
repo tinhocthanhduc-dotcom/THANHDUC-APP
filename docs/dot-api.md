@@ -37,12 +37,14 @@ và nhân viên. Nhật ký (`audit_log`) ghi rõ Dot làm, kèm mã yêu cầu 
 | Dịch vụ | `dich_vu.lap` | `POST /phieu-dich-vu` | Sửa tại chỗ, mang về, bảo hành; không giao thợ |
 | Lịch kỹ thuật | `lich.sua` | `POST /phieu-dich-vu/{so}/hen` | Chỉ khi phiếu chưa bắt đầu làm; cần `phien_ban` |
 | Phân công | `phan_cong.giao` | `POST /phieu-dich-vu/{so}/giao-tho` | Giao / đổi thợ; cần `phien_ban` |
+| Phân công | `phan_cong.tu_giao` *(bật riêng, cần cả `phan_cong.giao`)* | `POST /don-ban/{id}/tu-giao`, `/phieu-dich-vu/{so}/tu-giao`; tự chạy sau `tu-chot`, `POST /phieu-dich-vu`, `POST /muc-dinh-ky` | Theo gợi ý điều phối sẵn có; không người phù hợp thì vào hàng chờ, không hứa giờ |
 | Khách hàng | `khach_hang.xem` | `GET /khach-hang?q=`, `/khach-hang/{ma}` | Tìm từ 2 ký tự |
 | Khách hàng | `khach_hang.sua` | `POST /khach-hang`, `/khach-hang/{ma}/sua` | Không đổi hạn mức nợ, cho nợ, trạng thái (`FIELD_FORBIDDEN`) |
 | Bán hàng | `ban_hang.xem` | `GET /don-ban`, `/don-ban/{id}`, `/bao-gia`, `/bao-gia/{id}` | |
 | Bán hàng | `ban_hang.lap` | `POST /don-ban`, `/bao-gia` | Chỉ tạo bản **nháp**; người làm chốt |
 | Bán hàng | `bao_gia.phat_hanh` *(bật riêng)* | `POST /bao-gia/{id}/phat-hanh` `{"phien_ban": n}` | Nháp → Đã gửi bằng đúng hàm nút "Gửi"; không nhắn khách, không tạo đơn / hóa đơn; báo giá hết hiệu lực bị từ chối |
 | Bán hàng | `bao_gia.pdf` *(bật riêng)* | `GET /bao-gia/{id}/pdf` | Chỉ báo giá Đã gửi / Chấp nhận; đúng mẫu `bao_gia_in.jinja`, trả tệp qua kết nối đã ký, không lưu, không link công khai |
+| Bán hàng | `ban_hang.tu_chot` *(bật riêng)* | `POST /don-ban/{id}/tu-chot` | Chỉ chốt khi đủ điều kiện ở mục "Tự chốt đơn"; thiếu thì chuyển người |
 | Kho | `kho.xem` | `GET /ton-kho?q=&kho=` | Tồn, đặt giữ, khả dụng; không giá vốn |
 | Kho | `kho.phieu` | `POST /phieu-kho` | Phiếu **nháp**, chưa đổi tồn; thủ kho ghi sổ |
 | Báo cáo | `bao_cao.xem` | `GET /bao-cao/van-hanh` | Số phiếu, việc trễ; không số tiền |
@@ -108,3 +110,25 @@ Máy chủ dựng đúng trang in A4 nhân viên đang dùng (`/bao-gia/{id}/in`
 (`--headless --print-to-pdf`) in ra PDF như bấm "In / Lưu PDF". Chromium chỉ được tải font chữ Google, không mở địa chỉ
 nào khác. Ảnh Docker cài sẵn `chromium` (`TD_PDF_BROWSER=/usr/bin/chromium`). Thiếu Chromium thì trả 503 `PDF_UNAVAILABLE`.
 Mỗi lần xuất ghi nhật ký `dot.bao_gia.pdf` (số báo giá, kích thước tệp).
+
+## Tự chốt đơn (`POST /don-ban/{id}/tu-chot`)
+
+Nội dung: `phien_ban`, `ma_tin_zalo` (id tin khách trong Hộp thư Zalo của app), `mat_hang` [`{ma_hang | mo_ta, so_luong}`],
+`tong_cong_gom_vat`, `cach_nhan` (`TAI_QUAY` / `KHACH_LAY_SAU` / `THO_GIAO` / `VAN_CHUYEN`).
+
+App chỉ chốt (đúng hàm nút Chốt) khi **tất cả** đúng:
+1. Tin là tin chữ khách gửi, ở hội thoại riêng đã gắn đúng mã khách của đơn, đến sau lúc lập đơn (đã gửi báo giá không phải là đồng ý).
+2. Lời khách đồng ý rõ; không hỏi lại, không lưỡng lự, không xin giảm giá, công nợ, khiếu nại (dùng bộ lọc chuyển người của cổng Zalo).
+3. Đơn còn Nháp, đúng `phien_ban`; đúng mặt hàng, số lượng, cách nhận hàng.
+4. Đủ tồn khả dụng từng mã; tổng gồm VAT tính lại ngay lúc chốt khớp `tong_cong_gom_vat`; không vượt hạn mức công nợ; không lỗi nghiệp vụ (bán dưới giá vốn...).
+
+Kết quả `ket_qua`: `DA_CHOT`, `CHUYEN_NGUOI` (không chốt; máy dừng ở hội thoại đó, ghi lý do để nhân viên xử lý),
+`TIN_LAP` (tin này đã xét, không làm gì), `DA_XU_LY` (đơn không còn Nháp). Mọi quyết định ghi `audit_log`
+(`dot.tu_chot.quyet_dinh`) và nhật ký cổng Zalo (`TU_CHOT` / `CHUYEN_NGUOI` / `BO_QUA`). App không nhắn khách.
+
+## Tự giao việc
+
+Đơn bán Thợ giao đã chốt → người giao hàng; phiếu dịch vụ Mới → thợ. Dùng bảng gợi ý của điều phối
+(`delivery_claim.rank_orders`, `service_suggest.rank_many`), chỉ lấy người không nghỉ, đã vào ca (trong giờ làm), chưa đủ
+số việc mở (`TD_SELF_CLAIM_MAX_OPEN`), không trùng hẹn (phiếu). Không có ai thì `HANG_CHO`: việc nằm ở hàng chờ như cũ,
+`hen_gio` luôn `null`. Đơn đi theo phiếu, đơn khách lấy / vận chuyển: `BO_QUA`. Giao lỗi không làm hỏng việc đã lưu.
