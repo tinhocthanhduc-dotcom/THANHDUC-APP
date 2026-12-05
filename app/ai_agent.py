@@ -72,6 +72,8 @@ AGENTS = {
                            hint='Chỉ gửi ảnh + mã hàng anh chụp ở cổng tải thành việc Đăng web tự đăng (không giá, không số tháng bảo hành), đọc trạng thái việc mình gửi. Tự đăng chỉ sau khi app đã nhắn Zalo cho anh 4 giờ. Không đọc khách, tiền, kho.'),
     'growth-os-lai': dict(name='Growth OS · Lãi đóng góp (có giá vốn)', scopes=('marketing_cost',), ready=True,
                           hint='Chỉ tính: với danh sách đơn bán Growth OS gửi, trả doanh thu thuần, giá vốn lúc bán, chi phí phát sinh, lãi đóng góp từng đơn. Không trả giá vốn từng mã, không đọc khách. Chỉ tạo khi anh muốn Growth OS biết lãi.'),
+    'dot': dict(name='Dot · Tích hợp', scopes=('dot',), ready=True, days=90,
+                hint='Dot chạy bên ngoài (OpenAI) gọi cửa /dot/v1 qua tên miền, mỗi yêu cầu kèm khóa + chữ ký riêng (không dùng chung với AWAI). Chỉ làm những thao tác anh bật ở bảng Quyền của Dot bên dưới (mặc định tắt hết); việc nhạy cảm chỉ được gửi đề xuất chờ anh duyệt. Khóa hết hạn sau 90 ngày.'),
 }
 
 
@@ -105,11 +107,16 @@ def create_key(session, user, agent='dieu-phoi') -> str:
         session.flush()
     raw = PREFIX + secrets.token_urlsafe(32)
     key = AiKey(agent=agent, scopes=list(spec['scopes']), prefix=raw[:len(PREFIX) + 4], key_hash=_hash(raw),
-                paused=paused, created_by=user.id)
+                paused=paused, created_by=user.id, expires_at=now + timedelta(days=spec['days']) if spec.get('days') else None)
     session.add(key)
     session.flush()
-    audit.record(session, user, 'ai.key_create', 'ai_key', str(key.id), None, dict(agent=agent, prefix=key.prefix, scopes=key.scopes))
+    audit.record(session, user, 'ai.key_create', 'ai_key', str(key.id), None, dict(agent=agent, prefix=key.prefix, scopes=key.scopes,
+                 expires_at=key.expires_at.isoformat() if key.expires_at else None))
     session.commit()
+    if agent == 'dot':
+        # Tài khoản đứng tên việc Dot làm: tạo sẵn để nhật ký ghi "Dot · Tích hợp", không đứng tên người nào.
+        from . import dot
+        dot.dot_user(session)
     return raw
 
 
@@ -135,15 +142,18 @@ def set_paused(session, user, paused: bool, agent='dieu-phoi'):
     session.commit()
 
 
-def authenticate(session, raw: str | None, headers, scope: str) -> AiKey:
-    """Khóa chỉ dùng được từ trong máy chủ (yêu cầu đi qua Cloudflare bị chặn) và chỉ trong phạm vi của nó."""
-    if headers.get('cf-connecting-ip') or headers.get('cf-ray'):
+def authenticate(session, raw: str | None, headers, scope: str, remote_ok: bool = False) -> AiKey:
+    """Khóa chỉ dùng được từ trong máy chủ (yêu cầu đi qua Cloudflare bị chặn) và chỉ trong phạm vi của nó.
+    remote_ok: riêng cửa Dot (gọi từ bên ngoài, bắt buộc thêm chữ ký HMAC ở dot_sign) được đi qua Cloudflare."""
+    if not remote_ok and (headers.get('cf-connecting-ip') or headers.get('cf-ray')):
         raise BusinessError('AI_LOCAL_ONLY', 'Khóa Trợ lý AI chỉ dùng được từ trong máy chủ.', status=403)
     if not raw or not raw.startswith(PREFIX):
         raise BusinessError('UNAUTHENTICATED', 'Thiếu khóa Trợ lý AI.', status=401)
     key = session.scalar(select(AiKey).where(AiKey.key_hash == _hash(raw), AiKey.revoked_at.is_(None)))
     if key is None or not hmac.compare_digest(key.key_hash, _hash(raw)):
         raise BusinessError('UNAUTHENTICATED', 'Khóa Trợ lý AI không đúng hoặc đã bị thu hồi.', status=401)
+    if key.expires_at is not None and _now() >= key.expires_at:
+        raise BusinessError('AI_KEY_EXPIRED', 'Khóa đã hết hạn, giám đốc tạo khóa mới ở Trợ lý AI.', status=401)
     if scope not in (key.scopes or []):
         raise BusinessError('AI_SCOPE', 'Khóa này không được dùng cho việc này.', status=403)
     if key.paused:

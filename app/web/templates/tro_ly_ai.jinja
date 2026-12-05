@@ -8,7 +8,9 @@
 
 {% if new_key %}<section class="card ai-newkey" aria-live="polite"><b>Khóa mới của Trợ lý AI · chỉ hiện một lần</b>
 <p>Chép khóa này vào máy chủ Z2 theo hướng dẫn. Tải lại trang là khóa không hiện nữa; nếu làm mất thì tạo khóa mới.</p>
-<div class="ai-keyrow"><code id="ai-key-value">{{ new_key }}</code><button type="button" class="btn btn-ghost" data-copy-key>Chép</button></div></section>{% endif %}
+<div class="ai-keyrow"><code id="ai-key-value">{{ new_key }}</code><button type="button" class="btn btn-ghost" data-copy-key>Chép</button></div>
+{% if new_sign %}<p><b>Khóa ký yêu cầu của Dot</b> · chép cả hai vào phần cấu hình bí mật của Dot, không dán vào chat hay tài liệu.</p>
+<div class="ai-keyrow"><code>{{ new_sign }}</code></div>{% endif %}</section>{% endif %}
 
 {% macro hidden(code) %}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="tro_ly" value="{{ code }}">{% endmacro %}
 {% for code, agent in agents.items() %}{% set key = keys.get(code) %}
@@ -21,6 +23,7 @@
 <form method="post" action="/tro-ly-ai/khoa/thu-hoi">{{ hidden(code) }}<button class="btn btn-danger">Khóa truy cập</button></form></div>
 <p class="hint">"Tạm dừng" thì bật lại là chạy tiếp. "Khóa truy cập" cắt hẳn, muốn dùng lại phải tạo khóa mới và chép vào máy chủ.</p>
 {% else %}<form method="post" action="/tro-ly-ai/khoa/tao">{{ hidden(code) }}<button class="btn btn-new">Tạo khóa cho {{ agent.name }}</button></form>{% endif %}
+{% if code == 'dot' %}{% include '_quyen_dot.jinja' %}{% endif %}
 </section>
 {% endfor %}
 
