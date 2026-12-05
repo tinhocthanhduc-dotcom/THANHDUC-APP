@@ -72,6 +72,9 @@ AGENTS = {
                            hint='Chỉ gửi ảnh + mã hàng anh chụp ở cổng tải thành việc Đăng web tự đăng (không giá, không số tháng bảo hành), đọc trạng thái việc mình gửi. Tự đăng chỉ sau khi app đã nhắn Zalo cho anh 4 giờ. Không đọc khách, tiền, kho.'),
     'growth-os-lai': dict(name='Growth OS · Lãi đóng góp (có giá vốn)', scopes=('marketing_cost',), ready=True,
                           hint='Chỉ tính: với danh sách đơn bán Growth OS gửi, trả doanh thu thuần, giá vốn lúc bán, chi phí phát sinh, lãi đóng góp từng đơn. Không trả giá vốn từng mã, không đọc khách. Chỉ tạo khi anh muốn Growth OS biết lãi.'),
+    'awai': dict(name='AWAI · Siêu Tốc Việt (chỉ đọc, chạy thử)', scopes=('awai_read',), ready=True,
+                 hint='Cổng R1 cho trợ lý AWAI: chỉ tra cứu theo đúng quyền từng nhân viên đã gắn, bỏ SĐT/địa chỉ/giá vốn/lương. '
+                      'Không ghi, không xóa. Khóa hết hạn sau 90 ngày. Còn phải bật TD_AWAI_ENABLED trên máy chủ.'),
     'dot': dict(name='Dot · Tích hợp', scopes=('dot',), ready=True, days=90,
                 hint='Dot chạy bên ngoài (OpenAI) gọi cửa /dot/v1 qua tên miền, mỗi yêu cầu kèm khóa + chữ ký riêng (không dùng chung với AWAI). Chỉ làm những thao tác anh bật ở bảng Quyền của Dot bên dưới (mặc định tắt hết); việc nhạy cảm chỉ được gửi đề xuất chờ anh duyệt. Khóa hết hạn sau 90 ngày.'),
 }

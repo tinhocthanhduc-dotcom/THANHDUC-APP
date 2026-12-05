@@ -1,0 +1,54 @@
+{% extends "base.jinja" %}
+{% import '_ui.jinja' as ui %}
+{% block title %}Cổng AWAI{% endblock %}
+{% block main %}<div class="page-wide list-page ai-page">
+{# Cổng AWAI R1 (TUẤN 02/12/2026): trợ lý AWAI của Siêu Tốc Việt chỉ tra cứu theo quyền từng nhân viên đã gắn. Không ghi, không xóa. #}
+{% call ui.page_head('Cổng AWAI', sub='Trợ lý AWAI (Siêu Tốc Việt) chỉ được tra cứu, theo đúng quyền của từng nhân viên anh gắn ở đây. Không ghi, không xóa, không có SĐT, địa chỉ, giá vốn, lương.', back='/tro-ly-ai') %}{% endcall %}
+{{ ui.hub_tabs(hub|default([]), 'Đội AI') }}
+
+<section class="card ai-keybox">
+<div class="ai-keyhead"><b>Trạng thái kết nối</b>
+{% if not o.enabled %}{{ ui.badge('Công tắc máy chủ đang tắt', 'nhap') }}{% elif not o.key %}{{ ui.badge('Chưa có khóa', 'nhap') }}{% elif o.key.paused %}{{ ui.badge('Đang tạm dừng', 'cho') }}{% else %}{{ ui.badge('Sẵn sàng', 'xong') }}{% endif %}</div>
+<span class="mu">Công tắc máy chủ (TD_AWAI_ENABLED): <b>{{ 'Bật' if o.enabled else 'Tắt' }}</b>
+{% if o.key %} · Khóa {{ o.key.prefix }}… tạo {{ o.key.created_at|vn_time }}, hết hạn sau {{ o.key_days }} ngày{% if o.key.last_used_at %} · dùng lần cuối {{ o.key.last_used_at|vn_time }}{% endif %}{% else %} · Tạo khóa ở trang <a href="/tro-ly-ai#khoa-awai">Trợ lý AI</a>{% endif %}</span>
+<p class="hint">Ngắt ngay: bấm "Tạm dừng" hoặc "Khóa truy cập" ở khung AWAI trang Trợ lý AI. Muốn chặn một người thì bấm "Thu hồi" ở dòng người đó bên dưới.
+Hôm nay: {{ o.today.get('DA_TRA', 0) }} lần trả · {{ o.today.get('TU_CHOI', 0) }} lần từ chối · {{ o.today.get('LOI', 0) }} lỗi.</p>
+</section>
+
+{% if new_code %}<section class="card ai-newkey" aria-live="polite"><b>Mã gắn nhân viên · chỉ hiện một lần</b>
+<p>Đưa mã này cho người đó nhập vào AWAI. Tải lại trang là mã không hiện nữa; mất thì tạo mã mới (mã cũ tự hết hiệu lực).</p>
+<div class="ai-keyrow"><code id="ai-key-value">{{ new_code }}</code><button type="button" class="btn btn-ghost" data-copy-key>Chép</button></div></section>{% endif %}
+
+<section class="card">
+<h2>Nhân viên đã gắn</h2>
+<div class="table-scroll"><table class="list"><thead><tr><th>Nhân viên</th><th>Mã</th><th>Subject (R2)</th><th>Hết hạn</th><th>Dùng lần cuối</th><th></th></tr></thead><tbody>
+{% for l in o.links %}<tr><td><b>{{ o.names.get(l.user_id, l.user_id) }}</b></td><td><code>{{ l.prefix }}…</code></td><td><code>{{ l.subject }}</code></td>
+<td class="num">{{ l.expires_at|vn_time }}{% if l.expires_at <= o.now %} {{ ui.badge('Hết hạn', 'huy') }}{% endif %}</td>
+<td class="num">{{ l.last_used_at|vn_time if l.last_used_at else 'Chưa dùng' }}</td>
+<td><form method="post" action="/tro-ly-ai/awai/{{ l.id }}/thu-hoi"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><button class="btn btn-danger">Thu hồi</button></form></td></tr>
+{% else %}<tr><td colspan="6">{{ ui.empty('Chưa gắn nhân viên nào. AWAI chưa tra được gì.') }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if o.unlinked %}<p><b>Gắn thêm người:</b></p><div class="ph-actions">
+{% for u in o.unlinked %}<form method="post" action="/tro-ly-ai/awai/gan"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="nguoi" value="{{ u.id }}"><button class="btn btn-new">{{ u.full_name }}</button></form>
+{% endfor %}</div>{% endif %}
+</section>
+
+<section class="card">
+<h2>Công cụ AWAI được gọi</h2>
+<div class="table-scroll"><table class="list"><thead><tr><th>Công cụ</th><th>Loại</th><th>Ai dùng được</th></tr></thead><tbody>
+{% for t in o.tools %}<tr><td><b>{{ t.title }}</b><br><small class="mu">{{ t.description }}</small></td>
+<td>{% if t.mode == 'READ' %}{{ ui.badge('Chỉ đọc', 'xong') }}{% else %}{{ ui.badge('Ghi · đang khóa', 'nhap') }}{% endif %}</td><td>{{ t.roles }}</td></tr>{% endfor %}
+</tbody></table></div>
+</section>
+
+<section class="card list-frame">
+<h2>50 yêu cầu gần nhất</h2>
+<div class="table-scroll"><table class="list ai-log"><thead><tr><th>Lúc</th><th>Nhân viên</th><th>Công cụ</th><th>Kết quả</th></tr></thead><tbody>
+{% for r in o.recent %}<tr><td class="num">{{ r.created_at|vn_time }}</td><td>{{ o.names.get(r.user_id, 'Chưa rõ') if r.user_id else 'Chưa rõ' }}</td><td>{{ r.tool }}</td>
+<td>{{ o.status_labels.get(r.status, r.status) }}{% if r.error_code %} <small class="mu">{{ r.error_code }}</small>{% else %} <small class="mu">{{ r.rows }} dòng</small>{% endif %}</td></tr>
+{% else %}<tr><td colspan="4">{{ ui.empty('AWAI chưa gọi lần nào.') }}</td></tr>{% endfor %}
+</tbody></table></div>
+</section>
+</div>
+{% if new_code %}<script>document.addEventListener('click',function(e){var b=e.target.closest('[data-copy-key]');if(!b)return;var t=document.getElementById('ai-key-value').textContent;function sel(){var r=document.createRange();r.selectNodeContents(document.getElementById('ai-key-value'));var s=getSelection();s.removeAllRanges();s.addRange(r);}if(navigator.clipboard){navigator.clipboard.writeText(t).then(function(){b.textContent='Đã chép';},sel);}else sel();});</script>{% endif %}
+{% endblock %}

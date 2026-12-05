@@ -67,6 +67,18 @@ class Settings(BaseSettings):
     # Thợ tự tạo phiếu phát sinh (nút + màn thợ, TUẤN 05/12/2026): công tắc chung, mặc định bật cho mọi thợ.
     tho_tao_phieu: bool = True
 
+    # Cổng AWAI (Siêu Tốc Việt) R1, TUẤN 02/12/2026: công tắc tổng, mặc định TẮT. Bật bằng TD_AWAI_ENABLED=true trong deploy/.env.
+    # Tắt là mọi yêu cầu AWAI bị từ chối ngay (503), kể cả khi khóa còn hiệu lực.
+    awai_enabled: bool = False
+    awai_key_days: int = Field(default=90, ge=1, le=365)
+    awai_link_days: int = Field(default=30, ge=1, le=180)
+    awai_rate_key_per_min: int = Field(default=60, ge=1, le=1000)
+    awai_rate_user_per_min: int = Field(default=20, ge=1, le=500)
+    awai_clock_skew_seconds: int = Field(default=300, ge=30, le=900)
+    # R2 phong bì ký HMAC (bản thử, chưa nối mạng): 2 khóa độc lập theo chiều, mỗi khóa ≥ 32 byte. Trống = từ chối mọi phong bì.
+    awai_task_key: str = ''
+    awai_result_key: str = ''
+
     # Tin nhắn Zalo Bot (TUẤN 05/11/2026). Trống thì webhook từ chối mọi yêu cầu.
     zalo_bot_token: str = ''
     zalo_webhook_secret: str = ''

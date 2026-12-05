@@ -7,17 +7,17 @@
   Đổi mặc định của các cột auto_* sang TAT cho cài đặt mới; KHÔNG đổi lựa chọn đang lưu.
 - Bảng zalo_auto_actions: nhật ký cổng tự trả lời, khóa duy nhất `key` chống xử lý trùng.
 
-Rollback: alembic downgrade 0118. Mất nhật ký cổng tự trả lời, trạng thái dừng/ngừng nhận của hội thoại và 3 công tắc mới;
+Rollback: alembic downgrade 0119. Mất nhật ký cổng tự trả lời, trạng thái dừng/ngừng nhận của hội thoại và 3 công tắc mới;
 mặc định auto_* về như cũ. Tin Zalo, khách, đơn, phiếu không bị ảnh hưởng.
 
 Revision ID: 0120
-Revises: 0118
+Revises: 0119
 """
 import sqlalchemy as sa
 from alembic import op
 
 revision = '0120'
-down_revision = '0118'
+down_revision = '0119'
 branch_labels = None
 depends_on = None
 
