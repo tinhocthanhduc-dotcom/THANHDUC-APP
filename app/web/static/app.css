@@ -5909,3 +5909,36 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 /* Sổ quỹ: 2 nút đầu trang không bị ép 44px của nút ← (02/12/2026) */
 .kq-head-acts { display: flex; flex-wrap: wrap; gap: 8px; flex: none; justify-content: flex-end; }
 .kq-head-acts .btn { width: auto; height: auto; min-height: 44px; padding: 8px 14px; font-size: .95rem; white-space: nowrap; }
+
+/* Nút + màn thợ: thợ tự tạo phiếu phát sinh (TUẤN duyệt mẫu 05/12/2026) */
+.tho-fab { position: fixed; right: 18px; bottom: calc(96px + env(safe-area-inset-bottom)); width: 64px; height: 64px; border-radius: 50%; background: #1d4ed8; color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px rgba(0,0,0,.25); z-index: 30; text-decoration: none; }
+.tho-fab:hover, .tho-fab:focus-visible { color: #fff; background: #1e40af; }
+.tpm-top { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 1.2rem; }
+.tpm-top .btn { min-width: 48px; font-size: 1.3rem; font-weight: 800; }
+.tpm-top b { flex: 1; }
+.tpm-form { display: grid; gap: 18px; }
+.tpm-sec { display: grid; gap: 8px; margin: 0; }
+.tpm-sec .group-label { font-weight: 800; margin: 0; }
+.tpm-picked { display: flex; justify-content: space-between; align-items: center; gap: 8px; border: 2px solid var(--ok, #15803d); border-radius: 12px; padding: 8px 12px; }
+.tpm-picked span { display: grid; min-width: 0; }
+.tpm-picked small, .tpm-hit small { color: var(--muted); font-size: .85rem; }
+.tpm-results { display: grid; border: 2px solid var(--line); border-radius: 12px; overflow: hidden; }
+.tpm-results:empty { display: none; }
+.tpm-results .hint { padding: 8px 12px; margin: 0; }
+.tpm-hit { display: grid; text-align: left; min-height: 52px; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--line); background: var(--surface); color: var(--text); }
+.tpm-new { min-height: 48px; border: 2px dashed #1d4ed8; border-radius: 12px; background: transparent; color: #1d4ed8; font-weight: 800; text-align: left; padding: 0 12px; }
+.tpm-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tpm-grid3 .chip span { width: 100%; justify-content: center; text-align: center; padding: 4px 6px; line-height: 1.2; }
+.tpm-newm { display: grid; gap: 6px; }
+.tpm-tick { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.tpm-photo { display: flex; align-items: center; justify-content: center; min-height: 96px; border: 2px dashed var(--muted); border-radius: 12px; font-weight: 800; text-align: center; padding: 8px; cursor: pointer; }
+.tpm-photo.on { border-color: var(--ok, #15803d); color: var(--ok, #15803d); }
+.tpm-photo input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.tpm-bar { position: sticky; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 21; background: var(--bg); padding: 10px 0; border-top: 2px solid var(--line); display: grid; gap: 6px; }
+.tpm-checks { display: flex; flex-wrap: wrap; gap: 4px 10px; list-style: none; margin: 0; padding: 0; font-size: .85rem; }
+.tpm-checks li[data-ok="0"] { color: var(--bad, #b91c1c); font-weight: 700; }
+.tpm-checks li[data-ok="1"] { color: var(--muted); text-decoration: line-through; }
+.tpm-sheet { border: 0; border-radius: 18px 18px 0 0; padding: 16px; width: 100%; max-width: 480px; margin: auto auto 0; background: var(--bg); color: var(--text); }
+.tpm-sheet::backdrop { background: rgba(17, 24, 39, .55); }
+.tpm-sheet .form { display: grid; gap: 8px; }
+.tho-tag-tu-tao { align-self: flex-start; background: #fef3c7; color: #78350f; border: 1px solid #d97706; border-radius: 8px; padding: 2px 8px; font-size: .85rem; font-weight: 700; }

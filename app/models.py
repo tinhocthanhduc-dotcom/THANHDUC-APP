@@ -365,6 +365,8 @@ class ServiceTicket(Base):
         CheckConstraint("billing in ('THU_TIEN','MIEN_PHI')", name="ck_service_tickets_billing"),
         CheckConstraint("billing <> 'MIEN_PHI' or free_reason <> ''", name="ck_service_tickets_free_reason"),
         CheckConstraint("(priced_at is null) = (total is null)", name="ck_service_tickets_priced"),
+        CheckConstraint("lead_source in ('','GOI_THO','TAI_CHO','GIOI_THIEU')", name="ck_service_tickets_lead_source"),
+        CheckConstraint("(confirmed_at is null) = (confirmed_by is null)", name="ck_service_tickets_confirmed"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -408,6 +410,12 @@ class ServiceTicket(Base):
     counter_intake: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     # Thợ tự nhận (TUẤN 04/11/2026): phiếu mới chưa giao hiện ở màn tất cả thợ tới giờ này; null là không mở.
     self_claim_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Thợ tự tạo phiếu phát sinh ngoài app (TUẤN duyệt 05/12/2026): làm ngay, điều phối xác nhận sau.
+    # Chưa xác nhận thì chưa tính hoa hồng. lead_source: khách đến từ đâu (GOI_THO / TAI_CHO / GIOI_THIEU).
+    tech_created: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    lead_source: Mapped[str] = mapped_column(String(16), default='', server_default='')
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[int | None] = mapped_column(ForeignKey('users.id', name='fk_service_tickets_confirmed_by'))
     warranty_months: Mapped[int | None] = mapped_column(SmallInteger)
     warranty_scope: Mapped[str | None] = mapped_column(String(200), default='', server_default='')
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))

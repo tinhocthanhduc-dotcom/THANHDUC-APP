@@ -60,6 +60,8 @@ class Settings(BaseSettings):
     # thợ đang có từ self_claim_max_open việc mở trở lên thì không tự nhận thêm.
     self_claim_minutes: int = Field(default=30, ge=0, le=480)
     self_claim_max_open: int = Field(default=2, ge=1, le=50)
+    # Thợ tự tạo phiếu phát sinh (nút + màn thợ, TUẤN 05/12/2026): công tắc chung, mặc định bật cho mọi thợ.
+    tho_tao_phieu: bool = True
 
     # Tin nhắn Zalo Bot (TUẤN 05/11/2026). Trống thì webhook từ chối mọi yêu cầu.
     zalo_bot_token: str = ''
