@@ -1,0 +1,130 @@
+"""Công cụ dòng lệnh Dot trên Z2 (scripts/dot_cli.py): cấu hình ẩn, 2 lệnh cố định, tự ký, giữ mã chống trùng khi thử lại.
+
+Dữ liệu giả; gọi thẳng vào app thử qua TestClient thay cho mạng.
+"""
+import json
+import os
+import stat
+
+import pytest
+from sqlalchemy import func, select
+
+from app import ai_agent, dot
+from app.config import get_settings
+from app.models import ServiceTicket
+from scripts import dot_cli
+from test_my_work import people, purchase_people  # noqa: F401
+
+LINE = ['--dong', 'TD-0002:5:120000']
+INK = ['tao-phieu-muc', '--khach', 'KTD-000001', '--ngay', '2026-10-19', '--ca', 'SANG', *LINE, '--ghi-chu', 'Khách thử']
+
+
+@pytest.fixture
+def cli(client, db, people, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(get_settings(), 'dot_enabled', True)
+    monkeypatch.setenv('TD_DOT_CONFIG_DIR', str(tmp_path / 'cfg'))
+    raw = ai_agent.create_key(db, people['director'], 'dot')
+    from app import dot_sign
+    secret = dot_sign.signing_secret(raw)
+    sent = []
+
+    def send(method, url, headers, body):
+        assert url.startswith(dot_cli.DEFAULT_URL)
+        sent.append(dict(method=method, path=url[len(dot_cli.DEFAULT_URL):], headers=dict(headers)))
+        r = client.request(method, url[len(dot_cli.DEFAULT_URL):], content=body or None, headers=headers)
+        return r.status_code, r.content
+    monkeypatch.setattr(dot_cli, 'SEND', send)
+    dot_cli.save_config(raw, secret, dot_cli.DEFAULT_URL)
+    return dict(raw=raw, secret=secret, sent=sent, people=people)
+
+
+def run(capsys, argv, **kw):
+    code = dot_cli.main(argv, **kw)
+    out = capsys.readouterr()
+    return code, json.loads(out.out), out.out + out.err
+
+
+def test_cau_hinh_luu_ngoai_repo_chi_chu_doc(cli, tmp_path):
+    path = dot_cli.config_path()
+    assert str(path).startswith(str(tmp_path)) and 'THANHDUC-APP' not in str(path.parent)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600 and stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    os.chmod(path, 0o644)
+    with pytest.raises(dot_cli.CliError) as e:
+        dot_cli.load_config()
+    assert 'chmod 600' in str(e.value)
+    os.chmod(path, 0o600)
+    for key, secret in (('sai', cli['secret']), (cli['raw'], 'ngan'), (cli['raw'], 'z' * 64)):
+        with pytest.raises(dot_cli.CliError):
+            dot_cli.save_config(key, secret, dot_cli.DEFAULT_URL)
+    with pytest.raises(dot_cli.CliError):
+        dot_cli.save_config(cli['raw'], cli['secret'], 'http://may-la.example')
+
+
+def test_cau_hinh_khong_nhan_khoa_qua_duong_ong(cli, capsys, monkeypatch):
+    monkeypatch.setattr('sys.stdin.isatty', lambda: False)
+    code, out, text = run(capsys, ['cau-hinh'])
+    assert code == 1 and 'gõ tay' in out['message']
+
+
+def test_kiem_tra_quyen_roi_tao_phieu(cli, db, capsys):
+    p = cli['people']
+    code, out, text = run(capsys, ['quyen'])
+    assert code == 0 and out['dang_bat'] == []
+    # Chưa bật quyền: báo rõ, không tạo gì
+    code, out, text = run(capsys, INK)
+    assert code == 4 and out['error'] == 'DOT_PERMISSION'
+    dot.set_permission(db, p['director'], 'muc_dinh_ky.tao', True, None)
+    code, out, text = run(capsys, ['quyen'])
+    assert out['dang_bat'] == ['Tạo phiếu Mực định kỳ']
+    code, out, text = run(capsys, INK)
+    assert code == 0 and out['lap_lai'] is False, text
+    assert (out['tong_chua_vat'], out['tien_vat'], out['tong_cong']) == (600000, 48000, 648000)
+    # Chạy lại đúng lệnh (Dot thử lại): cùng mã chống trùng, không thêm phiếu
+    code, again, text2 = run(capsys, INK)
+    assert again['lap_lai'] is True and again['ma_phieu'] == out['ma_phieu'] and again['ma_yeu_cau'] == out['ma_yeu_cau']
+    assert db.scalar(select(func.count()).select_from(ServiceTicket)) == 1
+    # Cố ý tạo thêm phiếu giống hệt: đưa mã mới
+    code, third, _ = run(capsys, [*INK, '--ma-yeu-cau', 'dot-tay-0002'])
+    assert third['lap_lai'] is False and third['ma_phieu'] != out['ma_phieu']
+    # Không bao giờ in khóa
+    for t in (text, text2):
+        assert cli['raw'] not in t and cli['secret'] not in t
+    assert all('/dot/v1/' in s['path'] for s in cli['sent'])
+
+
+def test_thu_lai_khi_mang_loi_giu_nguyen_ma(cli, db, capsys, monkeypatch):
+    dot.set_permission(db, cli['people']['director'], 'muc_dinh_ky.tao', True, None)
+    real, calls = dot_cli.SEND, []
+
+    def flaky(method, url, headers, body):
+        calls.append(headers['Idempotency-Key'])
+        if len(calls) == 1:
+            real(method, url, headers, body)  # app đã tạo phiếu nhưng câu trả lời bị mất
+            raise OSError('mất mạng')
+        if len(calls) == 2:
+            return 503, b'{"error":"TAM","message":"tam"}'
+        return real(method, url, headers, body)
+    monkeypatch.setattr(dot_cli, 'SEND', flaky)
+    monkeypatch.setattr(dot_cli.time, 'sleep', lambda s: None)
+    code, out, _ = run(capsys, INK)
+    assert code == 0 and out['lap_lai'] is True and len(set(calls)) == 1 and len(calls) == 3
+    assert db.scalar(select(func.count()).select_from(ServiceTicket)) == 1
+
+
+def test_duong_ssh_chi_nhan_hai_lenh(cli, db, capsys):
+    for bad in ('', 'cau-hinh', 'bash', 'quyen; rm -rf ~', 'ssh', 'python3 -c 1', 'tao-phieu-muc --khach $(id)'):
+        code, out, _ = run(capsys, ['ssh'], environ={'SSH_ORIGINAL_COMMAND': bad})
+        assert code != 0, bad
+    assert db.scalar(select(func.count()).select_from(ServiceTicket)) == 0
+    code, out, _ = run(capsys, ['ssh'], environ={'SSH_ORIGINAL_COMMAND': 'quyen'})
+    assert code == 0 and 'quyen' in out
+
+
+def test_chu_ky_khop_may_chu():
+    from app import dot_sign
+    args = ('a' * 64, '1700000000', 'POST', '/dot/v1/muc-dinh-ky', 'dot-x-12345678', b'{"a":1}')
+    assert dot_cli.sign(*args) == dot_sign.sign(*args)
+    assert dot_cli.parse_line('TD-0002:5:120.000:10') == dict(ma_hang='TD-0002', so_luong=5, don_gia_chua_vat=120000, vat=10)
+    import argparse
+    with pytest.raises(argparse.ArgumentTypeError):
+        dot_cli.parse_line('TD-0002:5')
