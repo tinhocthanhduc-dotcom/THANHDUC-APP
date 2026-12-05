@@ -20,7 +20,7 @@ def shop(db, make_user):
     users = {r: make_user('pn.' + r, r) for r in ('dispatcher', 'sales', 'technician', 'finance', 'director')}
     db.add_all([Customer(code='KTD-000001', name='Công ty An Phú', address='12 Nguyễn Văn Linh', search_text='ktd-000001 cong ty an phu'),
                 Customer(code='KTD-000002', name='Đã ngừng', status='NGUNG', search_text='da ngung')])
-    db.add(ZaloTroLy(id=1, enabled=True, draft_user_id=users['sales'].id))
+    db.add(ZaloTroLy(id=1, enabled=True, draft_user_id=users['sales'].id, auto_on=True, auto_tro_ly_khach='TU_GUI'))  # 0120: phải bật để nhắn khách
     db.commit()
     return users
 
