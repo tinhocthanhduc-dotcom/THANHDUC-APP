@@ -14,6 +14,7 @@ Không đọc database, không đọc deploy/.env, không chạy lệnh nào kh�
 Chỉ dùng thư viện có sẵn của Python.
 """
 import argparse
+import base64
 import getpass
 import hashlib
 import hmac
@@ -34,7 +35,7 @@ KEY_PREFIX = 'tdai_'
 RETRY_STATUS = (502, 503, 504)
 WORK_COMMANDS = ('quyen', 'tao-phieu-muc', 'phieu-dich-vu', 'xem-phieu', 'tho', 'nhan-don', 'doi-hen', 'giao-tho',
                  'tim-khach', 'xem-khach', 'tao-khach', 'sua-khach', 'don-ban', 'xem-don', 'lap-don', 'bao-gia', 'xem-bao-gia',
-                 'lap-bao-gia', 'ton-kho', 'lap-phieu-kho', 'bao-cao', 'cham-cong')
+                 'lap-bao-gia', 'phat-hanh-bao-gia', 'pdf-bao-gia', 'ton-kho', 'lap-phieu-kho', 'bao-cao', 'cham-cong')
 
 
 class CliError(Exception):
@@ -104,7 +105,7 @@ def _urllib_send(method, url, headers, body):
 SEND = _urllib_send  # test thay bằng client của app
 
 
-def call(cfg, method, path, payload=None, request_id='', retries=3, sleep=time.sleep, query=None):
+def call(cfg, method, path, payload=None, request_id='', retries=3, sleep=time.sleep, query=None, binary=False):
     """Gửi một yêu cầu đã ký. Lỗi mạng / 502-504 thì thử lại với CÙNG mã yêu cầu (ký lại giờ mới)."""
     body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode() if payload is not None else b''
     last = None
@@ -122,6 +123,8 @@ def call(cfg, method, path, payload=None, request_id='', retries=3, sleep=time.s
         except (urllib.error.URLError, OSError) as exc:
             last = CliError(f'Không kết nối được app ở {cfg["url"]}: {getattr(exc, "reason", exc)}', code=3)
         else:
+            if binary and status < 400:
+                return status, raw
             try:
                 data = json.loads(raw or b'null')
             except ValueError:
@@ -241,6 +244,20 @@ def run_work(cfg, args) -> dict:
         return _read(cfg, f'/dot/v1/bao-gia/{args.id}')
     if c == 'lap-bao-gia':
         return _write(cfg, args, '/dot/v1/bao-gia', _json_arg(args.json))
+    if c == 'phat-hanh-bao-gia':
+        return _write(cfg, args, f'/dot/v1/bao-gia/{args.id}/phat-hanh', dict(phien_ban=args.phien_ban))
+    if c == 'pdf-bao-gia':
+        _, data = call(cfg, 'GET', f'/dot/v1/bao-gia/{args.id}/pdf', binary=True)
+        if not data.startswith(b'%PDF'):
+            raise CliError('App không trả về tệp PDF.', code=4)
+        info = dict(ok=True, kich_thuoc=len(data), sha256=hashlib.sha256(data).hexdigest())
+        if args.ra:
+            out = Path(args.ra).expanduser()
+            fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'wb') as fh:
+                fh.write(data)
+            return dict(info, tep=str(out))
+        return dict(info, ten_tep=f'BaoGia-{args.id}.pdf', pdf_base64=base64.b64encode(data).decode())
     if c == 'ton-kho':
         return _read(cfg, '/dot/v1/ton-kho', q=args.q, kho=args.kho)
     if c == 'lap-phieu-kho':
@@ -310,6 +327,10 @@ def build_parser(work_only=False):
     p = sub.add_parser('bao-gia', help='Danh sách báo giá'); p.add_argument('--q', default=''); p.add_argument('--trang-thai', default='')
     sub.add_parser('xem-bao-gia', help='Xem một báo giá').add_argument('id', type=int)
     json_write('lap-bao-gia', 'Lập báo giá NHÁP (JSON như POST /quotes)')
+    p = write('phat-hanh-bao-gia', 'Phát hành báo giá nháp → Đã gửi (không nhắn khách, không tạo đơn)')
+    p.add_argument('id', type=int); p.add_argument('--phien-ban', required=True, type=int)
+    p = sub.add_parser('pdf-bao-gia', help='PDF báo giá đã phát hành (mặc định in base64 trong JSON)')
+    p.add_argument('id', type=int); p.add_argument('--ra', help='Lưu ra tệp (chỉ khi chạy tay trên Z2, không qua SSH)')
     # Kho
     p = sub.add_parser('ton-kho', help='Tồn kho (không giá vốn)'); p.add_argument('--q', default=''); p.add_argument('--kho', default='')
     json_write('lap-phieu-kho', 'Lập phiếu kho NHÁP (JSON như POST /stock-docs)')
@@ -342,6 +363,8 @@ def main(argv=None, environ=None):
             if not words or words[0] not in WORK_COMMANDS:
                 raise CliError('Chỉ nhận các lệnh làm việc: ' + ', '.join(WORK_COMMANDS), code=2)
             args = build_parser(work_only=True).parse_args(words)
+            if getattr(args, 'ra', None):
+                raise CliError('Qua SSH không lưu tệp trên Z2: bỏ --ra, PDF trả về trong JSON (pdf_base64).', code=2)
             if getattr(args, 'json', '-') != '-':
                 # Qua SSH không cho đọc tệp trên Z2 (tránh lộ tệp cấu hình/khóa): nội dung JSON chỉ đi qua stdin.
                 raise CliError('Qua SSH chỉ dùng --json - (gửi nội dung qua stdin).', code=2)

@@ -5,7 +5,7 @@ Ba lớp: công tắc TD_DOT_ENABLED (mặc định tắt) → khóa "dot" (tạ
 cửa ghi bắt buộc Idempotency-Key. Không mở cổng mới, không mở SSH/database. Xem docs/dot-api.md.
 """
 from fastapi import APIRouter, Depends, Header, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
 from . import ai_agent, dot, dot_ops, dot_sign
@@ -138,6 +138,20 @@ def quote(bg_id: int, _: AiKey = Depends(dot_key), session: Session = Depends(ge
 def create_quote(body: QuoteIn, idempotency_key: str = Header(default=''), key: AiKey = Depends(dot_key),
                  session: Session = Depends(get_session)):
     return _done(dot_ops.create_quote(session, key, _rid(idempotency_key), body))
+
+
+@router.post('/bao-gia/{bg_id}/phat-hanh')
+def publish_quote(bg_id: int, body: dot_ops.PublishQuoteIn, idempotency_key: str = Header(default=''), key: AiKey = Depends(dot_key),
+                  session: Session = Depends(get_session)):
+    return _done(dot_ops.publish_quote(session, key, _rid(idempotency_key), bg_id, body))
+
+
+@router.get('/bao-gia/{bg_id}/pdf')
+def quote_pdf(bg_id: int, key: AiKey = Depends(dot_key), session: Session = Depends(get_session)):
+    """Tệp PDF trả thẳng qua kết nối đã ký; không lưu, không link tải công khai."""
+    name, data = dot_ops.quote_pdf(session, key, bg_id)
+    return Response(data, media_type='application/pdf', headers={
+        'Content-Disposition': f'attachment; filename="{name}"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
 
 
 @router.get('/ton-kho')

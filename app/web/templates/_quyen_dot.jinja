@@ -5,11 +5,11 @@
 <form method="post" action="/tro-ly-ai/dot/bat-van-hanh"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><button class="btn btn-ok">Bật tất cả vận hành</button></form>
 <form method="post" action="/tro-ly-ai/dot/tat-het"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><button class="btn btn-danger">Tắt hết</button></form>
 </div></div>
-<p class="hint">"Bật tất cả vận hành" không bật nhóm Nhạy cảm. Thao tác ghi "Làm ở bản sau" là chưa có cửa cho Dot.</p>
+<p class="hint">"Bật tất cả vận hành" không bật nhóm Nhạy cảm và các quyền ghi "bật riêng". Thao tác ghi "Làm ở bản sau" là chưa có cửa cho Dot.</p>
 {% for g in dot_table %}
 <div class="dot-group"><b>{{ g.group }}</b>{% if g.sensitive %} <span class="mu">· Dot chỉ gửi đề xuất, anh bấm Duyệt mới chạy</span>{% endif %}
 <ul class="dot-list">
-{% for i in g['items'] %}<li><span>{{ i.label }}</span>
+{% for i in g['items'] %}<li><span>{{ i.label }}{% if i.manual %} <small class="mu">· bật riêng</small>{% endif %}</span>
 {% if not i.ready %}{{ ui.badge('Làm ở bản sau', 'nhap') }}
 {% else %}<form method="post" action="/tro-ly-ai/dot/quyen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="quyen" value="{{ i.code }}"><input type="hidden" name="version" value="{{ i.version }}">
 {% if i.enabled %}{{ ui.badge('Đang bật', 'xong') }} <button class="btn btn-ghost" name="bat" value="0">Tắt</button>{% else %}{{ ui.badge('Đang tắt', 'nhap') }} <button class="btn btn-ok" name="bat" value="1">Bật</button>{% endif %}

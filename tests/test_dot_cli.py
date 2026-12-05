@@ -167,3 +167,24 @@ def test_ssh_khong_cho_doc_tep_tren_z2(cli, db, capsys):
         assert code == 2, bad
         assert cli['raw'] not in text and cli['secret'] not in text
     assert not any('khach-hang' in s['path'] or 'don-ban' in s['path'] for s in cli['sent'])
+
+
+def test_pdf_bao_gia_qua_ssh_tra_base64_khong_luu_tep(cli, db, capsys, monkeypatch, tmp_path):
+    import base64
+    from app import quote_pdf, quotes
+    from app.schemas import QuoteIn
+    d = cli['people']['director']
+    for code_ in ('bao_gia.phat_hanh', 'bao_gia.pdf'):
+        dot.set_permission(db, d, code_, True, None)
+    q = quotes.create(db, cli['people']['sales'], QuoteIn(customer_code='KTD-000001', lines=[
+        dict(product_code='TD-0001', qty='1', unit_price=100000, vat_rate=8)]))
+    monkeypatch.setattr(quote_pdf, 'html_to_pdf', lambda html: b'%PDF-1.7 gia lap')
+    code, out, text = run(capsys, ['ssh'], environ={'SSH_ORIGINAL_COMMAND': f'phat-hanh-bao-gia {q.id} --phien-ban {q.version}'})
+    assert code == 0 and out['trang_thai'] == 'DA_GUI', text
+    code, out, text = run(capsys, ['ssh'], environ={'SSH_ORIGINAL_COMMAND': f'pdf-bao-gia {q.id}'})
+    assert code == 0 and base64.b64decode(out['pdf_base64']).startswith(b'%PDF'), text
+    target = tmp_path / 'x.pdf'
+    code, out, _ = run(capsys, ['ssh'], environ={'SSH_ORIGINAL_COMMAND': f'pdf-bao-gia {q.id} --ra {target}'})
+    assert code == 2 and not target.exists()
+    code, out, _ = run(capsys, ['pdf-bao-gia', str(q.id), '--ra', str(target)])
+    assert code == 0 and target.read_bytes().startswith(b'%PDF') and stat.S_IMODE(target.stat().st_mode) == 0o600
