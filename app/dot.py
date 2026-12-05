@@ -33,24 +33,25 @@ USERNAME = 'dot-tich-hop'
 FULL_NAME = 'Dot · Tích hợp'
 # Vai trò nghiệp vụ của tài khoản hệ thống: đủ cho các hàm Dot được gọi. Tài khoản không đăng nhập được, nên
 # quyền thật của Dot là bảng công tắc bên dưới, kiểm ở từng cửa /dot/v1.
-ROLES = ['dispatcher']
+ROLES = ['dispatcher', 'sales', 'warehouse']
 
 SENSITIVE_GROUP = 'Nhạy cảm'
 # (mã, nhóm, tên, nhạy cảm, đã có cửa). Thêm thao tác mới: thêm dòng ở đây và cửa ở dot_api.
+# Việc đổi tiền / tồn kho thật (chốt đơn, ghi sổ kho, thu chi) không nằm ở đây: Dot chỉ lập nháp, người làm ghi sổ.
 PERMISSIONS = (
     ('muc_dinh_ky.tao', 'Dịch vụ', 'Tạo phiếu Mực định kỳ', False, True),
-    ('dich_vu.xem', 'Dịch vụ', 'Xem phiếu dịch vụ', False, False),
-    ('dich_vu.lap', 'Dịch vụ', 'Nhận đơn dịch vụ khác, chuyển trạng thái', False, False),
-    ('lich.sua', 'Lịch kỹ thuật', 'Đặt / dời giờ hẹn', False, False),
-    ('phan_cong.giao', 'Phân công', 'Giao / đổi thợ', False, False),
-    ('khach_hang.xem', 'Khách hàng', 'Tra cứu khách hàng', False, False),
-    ('khach_hang.sua', 'Khách hàng', 'Tạo / sửa khách hàng', False, False),
-    ('ban_hang.xem', 'Bán hàng', 'Xem báo giá, đơn bán', False, False),
-    ('ban_hang.lap', 'Bán hàng', 'Lập báo giá, đơn bán', False, False),
-    ('kho.xem', 'Kho', 'Xem tồn kho', False, False),
-    ('kho.phieu', 'Kho', 'Lập phiếu nhập / xuất / chuyển kho', False, False),
-    ('bao_cao.xem', 'Báo cáo', 'Xem báo cáo', False, False),
-    ('cham_cong.xem', 'Chấm công', 'Tra cứu chấm công', False, False),
+    ('dich_vu.xem', 'Dịch vụ', 'Xem phiếu dịch vụ, danh sách thợ', False, True),
+    ('dich_vu.lap', 'Dịch vụ', 'Nhận đơn dịch vụ (sửa tại chỗ, mang về, bảo hành)', False, True),
+    ('lich.sua', 'Lịch kỹ thuật', 'Đặt / dời giờ hẹn (trước khi thợ bắt đầu làm)', False, True),
+    ('phan_cong.giao', 'Phân công', 'Giao / đổi thợ', False, True),
+    ('khach_hang.xem', 'Khách hàng', 'Tra cứu khách hàng', False, True),
+    ('khach_hang.sua', 'Khách hàng', 'Tạo / sửa khách hàng (không đổi hạn mức nợ)', False, True),
+    ('ban_hang.xem', 'Bán hàng', 'Xem báo giá, đơn bán', False, True),
+    ('ban_hang.lap', 'Bán hàng', 'Lập báo giá, đơn bán nháp (người làm chốt)', False, True),
+    ('kho.xem', 'Kho', 'Xem tồn kho (không giá vốn)', False, True),
+    ('kho.phieu', 'Kho', 'Lập phiếu kho nháp (thủ kho ghi sổ)', False, True),
+    ('bao_cao.xem', 'Báo cáo', 'Xem báo cáo vận hành (không số tiền)', False, True),
+    ('cham_cong.xem', 'Chấm công', 'Tra cứu chấm công', False, True),
     ('nguoi_dung.doi_quyen', SENSITIVE_GROUP, 'Đổi quyền người dùng', True, False),
     ('hang_loat.huy', SENSITIVE_GROUP, 'Hủy / ngừng hàng loạt', True, False),
     ('hoa_don.xuat', SENSITIVE_GROUP, 'Xuất hóa đơn', True, False),
@@ -73,6 +74,12 @@ def dot_user(session) -> User:
         user = User(username=USERNAME, full_name=FULL_NAME, password_hash=hash_password(secrets.token_urlsafe(32)),
                     roles=list(ROLES), active=False)
         session.add(user)
+        session.commit()
+    elif sorted(user.roles or []) != sorted(ROLES) or user.active:
+        # Tài khoản tạo từ bản trước (chỉ có vai điều phối): cập nhật vai cho đủ các cửa mới, vẫn không đăng nhập được.
+        before = dict(roles=list(user.roles or []), active=user.active)
+        user.roles, user.active = list(ROLES), False
+        audit.record(session, None, 'dot.system_user', 'user', str(user.id), before, dict(roles=list(ROLES), active=False))
         session.commit()
     return user
 

@@ -128,3 +128,42 @@ def test_chu_ky_khop_may_chu():
     import argparse
     with pytest.raises(argparse.ArgumentTypeError):
         dot_cli.parse_line('TD-0002:5')
+
+
+def test_lenh_van_hanh_ky_ca_query_va_json_stdin(cli, db, capsys, monkeypatch):
+    import io
+    d = cli['people']['director']
+    for code_ in ('khach_hang.xem', 'khach_hang.sua', 'dich_vu.xem', 'bao_cao.xem'):
+        dot.set_permission(db, d, code_, True, None)
+    code, out, text = run(capsys, ['tim-khach', 'KTD'])
+    assert code == 0 and out['ok'], text
+    assert cli['sent'][-1]['path'].startswith('/dot/v1/khach-hang?q=KTD')
+    code, out, text = run(capsys, ['phieu-dich-vu', '--chua-giao'])
+    assert code == 0, text
+    code, out, text = run(capsys, ['bao-cao'])
+    assert code == 0, text
+    # Chưa bật quyền bán hàng: báo rõ
+    code, out, _ = run(capsys, ['don-ban'])
+    assert code == 4 and out['error'] == 'DOT_PERMISSION'
+    # Tạo khách qua SSH, JSON đi qua stdin; chạy lại giữ nguyên mã chống trùng
+    from sqlalchemy import text as sql
+    db.execute(sql("SELECT setval('ktd_seq', 100)")); db.commit()
+    body = json.dumps({'customer': {'name': 'Khách thử CLI', 'phones': ['0900000009']}})
+    for i in range(2):
+        monkeypatch.setattr('sys.stdin', io.StringIO(body))
+        code, out, text = run(capsys, ['ssh'], environ={'SSH_ORIGINAL_COMMAND': 'tao-khach --json -'})
+        assert code == 0, text
+        assert out['lap_lai'] is (i == 1)
+        if i == 0:
+            first = out['ma_yeu_cau']
+    assert out['ma_yeu_cau'] == first
+    assert cli['raw'] not in text and cli['secret'] not in text
+
+
+def test_ssh_khong_cho_doc_tep_tren_z2(cli, db, capsys):
+    path = str(dot_cli.config_path())
+    for bad in (f'tao-khach --json {path}', 'lap-don --json /etc/passwd', 'cau-hinh --url http://127.0.0.1:8010'):
+        code, out, text = run(capsys, ['ssh'], environ={'SSH_ORIGINAL_COMMAND': bad})
+        assert code == 2, bad
+        assert cli['raw'] not in text and cli['secret'] not in text
+    assert not any('khach-hang' in s['path'] or 'don-ban' in s['path'] for s in cli['sent'])

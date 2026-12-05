@@ -834,17 +834,21 @@ def open_counts(session: Session) -> dict[int, int]:
 
 
 def reschedule(session, user, ticket_id, version, appointment_at, appointment_slot=None, note=''):
-    _require(user, DISPATCHERS, 'Chỉ điều phối được đổi hẹn trước khi làm.')
     with _transaction(session):
-        t = _get(session,user,ticket_id,lock=True);_check_version(t,version)
-        if t.status not in ('MOI','DA_GIAO','DA_NHAN','DA_HEN'):
-            raise BusinessError('BAD_STATUS','Chỉ đổi hẹn trước khi bắt đầu làm.',status=409)
-        from .service_appointments import validate
-        validate(appointment_at,appointment_slot,_now())
-        before=snapshot(t);t.appointment_at=appointment_at;t.appointment_slot=appointment_slot
-        t.due_at=service_sla.due_at(t.status,t.priority,_now(),t.appointment_at,t.appointment_slot)
-        t.version += 1
-        _record(session,user,t,'reschedule',before,t.status,note)
+        return reschedule_in_tx(session, user, ticket_id, version, appointment_at, appointment_slot, note)
+
+
+def reschedule_in_tx(session, user, ticket_id, version, appointment_at, appointment_slot=None, note=''):
+    _require(user, DISPATCHERS, 'Chỉ điều phối được đổi hẹn trước khi làm.')
+    t = _get(session,user,ticket_id,lock=True);_check_version(t,version)
+    if t.status not in ('MOI','DA_GIAO','DA_NHAN','DA_HEN'):
+        raise BusinessError('BAD_STATUS','Chỉ đổi hẹn trước khi bắt đầu làm.',status=409)
+    from .service_appointments import validate
+    validate(appointment_at,appointment_slot,_now())
+    before=snapshot(t);t.appointment_at=appointment_at;t.appointment_slot=appointment_slot
+    t.due_at=service_sla.due_at(t.status,t.priority,_now(),t.appointment_at,t.appointment_slot)
+    t.version += 1
+    _record(session,user,t,'reschedule',before,t.status,note)
     return t
 
 
