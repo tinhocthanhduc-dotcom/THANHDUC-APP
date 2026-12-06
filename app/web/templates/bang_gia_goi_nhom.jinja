@@ -1,0 +1,48 @@
+{% extends "base.jinja" %}
+{% import '_ui.jinja' as ui %}
+{# TUẤN 06/12/2026: mỗi nhóm máy tùy biến danh sách gói riêng (Thêm / Sửa / Xóa khỏi nhóm), nhóm khác không đổi. #}
+{% set f = form or {} %}
+{% macro val(name, current='') %}{{ f[name] if name in f else current }}{% endmacro %}
+{% macro money_val(name, current) %}{% if name in f %}{{ f[name] }}{% elif current %}{{ current|money }}{% endif %}{% endmacro %}
+{% set title = ('Sửa gói · ' ~ s.name) if s and in_group else ('Thêm gói cho nhóm') %}
+{% block title %}{{ title }}{% endblock %}
+{% block main %}<div class="page-wide doc-view bg-page bgn-page">
+{% call ui.page_head(title, sub=g.name, back='/bang-gia?tab=goi&nhom=' ~ g.id) %}{% endcall %}
+{% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}">{{ error }}</p>{% endif %}
+<form method="post" action="/bang-gia/nhom/{{ g.id }}/goi/luu" class="card doc-card bgn-form" id="bgn-form">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
+{% if s %}<input type="hidden" name="id" value="{{ s.id }}"><input type="hidden" name="version" value="{{ s.version }}">{% endif %}
+{% if not s %}
+<fieldset class="bg-seg bgn-src"><legend>Thêm gói</legend>
+<label><input type="radio" name="nguon" value="co-san" {% if val('nguon', 'co-san' if pickable else 'moi') == 'co-san' %}checked{% endif %} {% if not pickable %}disabled{% endif %} data-bgn-src><span>Gói có sẵn ở nhóm khác</span></label>
+<label><input type="radio" name="nguon" value="moi" {% if val('nguon', 'co-san' if pickable else 'moi') == 'moi' %}checked{% endif %} data-bgn-src><span>Gói mới</span></label></fieldset>
+<label class="bgn-pick" data-bgn-pick>Gói có sẵn<select name="id" aria-label="Gói có sẵn"><option value="">Chọn gói…</option>{% for p in pickable %}<option value="{{ p.id }}" {% if val('id')|string == p.id|string %}selected{% endif %}>{{ p.name }}{% if p.where %} · đang ở {{ p.where }}{% endif %}</option>{% endfor %}</select></label>
+<label class="bgn-new" data-bgn-new>Tên gói mới<input name="name" value="{{ val('name') }}" placeholder="vd: Vệ sinh đầu phun" maxlength="160"></label>
+<p class="hint">Gói mới chỉ có ở nhóm này. Phạm vi từng cấp, phương án kỹ thuật thêm sau ở Sửa đầy đủ.</p>
+{% else %}
+<label>Tên gói<input name="name" value="{{ val('name', s.name) }}" required maxlength="160" data-bgn-name data-old="{{ s.name }}"></label>
+{% if other_groups %}<fieldset class="bgn-rename" data-bgn-rename {% if val('name', s.name) == s.name %}hidden{% endif %}><legend>Gói này còn ở {{ other_groups|length }} nhóm khác ({{ other_groups|join(', ') }}). Đổi tên cho:</legend>
+<label class="bg-check"><input type="radio" name="doi_ten" value="rieng" {% if val('doi_ten', 'rieng') == 'rieng' %}checked{% endif %}> Chỉ nhóm này <span class="hint">(tách thành gói riêng, nhóm khác giữ tên cũ)</span></label>
+<label class="bg-check"><input type="radio" name="doi_ten" value="tat-ca" {% if val('doi_ten') == 'tat-ca' %}checked{% endif %}> Mọi nhóm</label></fieldset>{% endif %}
+{% endif %}
+<h2 class="doc-h">Giá cho {{ g.name }} <span class="hint">· chưa VAT · để trống = nhóm này không làm cấp đó</span></h2>
+<div class="bgn-levels">{% for lv, label in levels.items() %}{% set p = cur.get(lv) %}<div class="bgn-lv" data-level="{{ lv }}"><b>Cấp {{ lv }} · {{ label }}</b>
+<label>Giá<input name="p{{ lv }}" value="{{ money_val('p' ~ lv, p.price if p else 0) }}" inputmode="numeric" data-money data-vat-src placeholder="—"><span class="bg-vat" data-vat>{% if p %}gồm VAT {{ with_vat(p.price)|money }}{% endif %}</span></label>
+<label>Chính hãng <span class="hint">(nếu có)</span><input name="ch{{ lv }}" value="{{ money_val('ch' ~ lv, p.price_genuine if p else 0) }}" inputmode="numeric" data-money data-vat-src placeholder="—"><span class="bg-vat" data-vat>{% if p and p.price_genuine %}gồm VAT {{ with_vat(p.price_genuine)|money }}{% endif %}</span></label>
+<label>Bảo hành (tháng)<input name="bh{{ lv }}" value="{{ val('bh' ~ lv, p.warranty_months if p else default_bh.get(lv, '')) }}" inputmode="numeric" placeholder="0"></label>
+</div>{% endfor %}</div>
+<p class="hint">Chỉ đổi giá, bảo hành của nhóm này. Giá cấp sau từ giá cấp trước trở lên.{% if s %} Phạm vi cấp, phương án kỹ thuật, giá riêng model: <a href="/bang-gia/dich-vu/{{ s.id }}">Sửa đầy đủ ›</a>{% endif %}</p>
+<div class="action-bar bg-save"><button class="btn-ok">{{ 'Lưu cho nhóm này' if s and in_group else 'Thêm vào nhóm' }}</button></div>
+</form>
+{% if s and in_group %}
+<details class="card bg-delete" id="xoa"{% if open_delete %} open{% endif %}><summary>{{ 'Xóa khỏi nhóm này' if other_groups else 'Xóa gói' }}</summary>
+{% if other_groups %}<p class="hint">Bỏ giá của nhóm {{ g.name }} (và giá riêng các model trong nhóm). Gói vẫn còn ở {{ other_groups|join(', ') }}. Phiếu đã áp báo giá giữ nguyên tên và giá.</p>
+<form method="post" action="/bang-gia/nhom/{{ g.id }}/goi/{{ s.id }}/xoa"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
+<button class="btn btn-danger" data-remove-group>Xóa "{{ s.name }}" khỏi nhóm này</button></form>
+{% else %}<p class="hint">Gói chỉ còn ở nhóm này nên xóa là xóa hẳn gói. Đã dùng trên phiếu kiểm tra máy thì không xóa được, chỉ bỏ "Đang dùng" ở Sửa đầy đủ.</p>
+<form method="post" action="/bang-gia/dich-vu/{{ s.id }}/xoa"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="nhom" value="{{ g.id }}">
+<button class="btn btn-danger" data-delete-service>Xóa hẳn "{{ s.name }}"</button></form>{% endif %}
+</details>
+{% endif %}
+<script src="{{ asset('bang-gia-goi.js') }}" defer></script>
+</div>{% endblock %}

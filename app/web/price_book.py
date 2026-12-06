@@ -152,7 +152,85 @@ def delete_service(request: Request, service_id: int, form=Depends(checked_form)
         if exc.status in (403, 404):
             raise
         return _service_page(request, session, user, svc.load_service(session, service_id), error=exc, status=exc.status)
-    return RedirectResponse(f'/bang-gia?tab={"goi" if kind == "GOI" else "dich-vu"}&da_luu=xoa', status_code=303)
+    nhom = str(form.get('nhom', '') or '')
+    back = f'&nhom={int(nhom)}' if kind == 'GOI' and nhom.isdigit() else ''
+    return RedirectResponse(f'/bang-gia?tab={"goi" if kind == "GOI" else "dich-vu"}{back}&da_luu=xoa', status_code=303)
+
+
+# ---------- gói theo từng nhóm máy (TUẤN 06/12/2026) ----------
+
+def _group_package_page(request, session, user, group_id, service=None, form=None, error=None, status=200, open_delete=False):
+    svc.require_edit(user)
+    g = svc.load_group(session, group_id)
+    s = service
+    table = svc.price_table(session, s.id) if s else {'group': {}, 'model': {}}
+    names = {x.id: x.name for x in svc.groups(session, active_only=False)}
+    in_groups = svc.package_groups(session, s.id) if s else set()
+    pickable = []
+    if not s:
+        for p in svc.services(session, 'GOI', active_only=True):
+            where = svc.package_groups(session, p.id)
+            if g.id not in where:
+                pickable.append(dict(id=p.id, name=p.name, where=', '.join(names[i] for i in sorted(where) if i in names)))
+    known = svc.level_warranties(session, s.id) if s else {}
+    return render(request, 'bang_gia_goi_nhom.jinja', g=g, s=s, in_group=g.id in in_groups, cur=table['group'].get(g.id, {}),
+                  other_groups=[names[i] for i in sorted(in_groups - {g.id}) if i in names], pickable=pickable,
+                  default_bh={lv: max(v) for lv, v in known.items()}, levels=svc.LEVELS, with_vat=svc.with_vat, form=form, open_delete=open_delete,
+                  error=error.message if error else None, error_code=error.code if error else '', status=status)
+
+
+@router.get('/bang-gia/nhom/{group_id}/goi/moi')
+def new_group_package(request: Request, group_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    return _group_package_page(request, session, user, group_id)
+
+
+@router.get('/bang-gia/nhom/{group_id}/goi/{service_id}')
+def edit_group_package(request: Request, group_id: int, service_id: int, xoa: str = '', user: User = Depends(web_user),
+                       session: Session = Depends(get_session)):
+    return _group_package_page(request, session, user, group_id, svc.load_service(session, service_id), open_delete=xoa == '1')
+
+
+@router.post('/bang-gia/nhom/{group_id}/goi/luu')
+def save_group_package(request: Request, group_id: int, form=Depends(checked_form), session: Session = Depends(get_session)):
+    user = request.state.user
+    svc.require_edit(user)
+    data = {k: form.get(k) for k in form.keys()}
+    adding = 'nguon' in data
+    if adding:
+        if data.get('nguon') == 'moi':
+            data['id'] = ''
+        else:
+            data['name'] = ''
+            if not str(data.get('id') or '').isdigit():
+                return _group_package_page(request, session, user, group_id, form=data, status=400,
+                                           error=BusinessError('PICK_SERVICE', 'Chọn một gói có sẵn, hoặc chọn Gói mới.'))
+            data['version'] = svc.load_service(session, data['id']).version
+    try:
+        s = svc.save_group_package(session, user, group_id, data)
+    except BusinessError as exc:
+        session.rollback()
+        if exc.status in (403, 404):
+            raise
+        sid = str(data.get('id') or '')
+        service = svc.load_service(session, sid) if sid.isdigit() and not adding else None
+        return _group_package_page(request, session, user, group_id, service, form=data, error=exc, status=exc.status)
+    return RedirectResponse(f'/bang-gia?tab=goi&nhom={int(group_id)}&da_luu=1#goi-{s.id}', status_code=303)
+
+
+@router.post('/bang-gia/nhom/{group_id}/goi/{service_id}/xoa')
+def remove_group_package(request: Request, group_id: int, service_id: int, form=Depends(checked_form),
+                         session: Session = Depends(get_session)):
+    user = request.state.user
+    svc.require_edit(user)
+    try:
+        svc.remove_group_package(session, user, group_id, service_id)
+    except BusinessError as exc:
+        session.rollback()
+        if exc.status in (403, 404):
+            raise
+        return _group_package_page(request, session, user, group_id, svc.load_service(session, service_id), error=exc, status=exc.status,
+                                   open_delete=True)
+    return RedirectResponse(f'/bang-gia?tab=goi&nhom={int(group_id)}&da_luu=xoa', status_code=303)
 
 
 @router.post('/bang-gia/dich-vu/{service_id}/gia-model')

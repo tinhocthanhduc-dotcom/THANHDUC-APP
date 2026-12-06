@@ -167,16 +167,28 @@
       if (hit) { group.appendChild(document.createTextNode('Nhóm: ')); group.appendChild(el('b', '', hit.name)); }
       else group.textContent = 'Chưa có trong bảng giá';
     }
-    if (!hit || !ogMain || !ogOther) return;
-    [].slice.call(pick.querySelectorAll('option[value]:not([value=""])')).forEach(function (o) {
+    if (!ogMain || !ogOther) return;
+    var all = [].slice.call(ogMain.querySelectorAll('option')).concat([].slice.call(ogOther.querySelectorAll('option')));
+    all.forEach(function (o) {
       var keys = (o.dataset.priced || '').split(' ');
-      (keys.indexOf(hit.g) >= 0 || keys.indexOf(hit.m) >= 0 ? ogMain : ogOther).appendChild(o);
+      (!hit || keys.indexOf(hit.g) >= 0 || keys.indexOf(hit.m) >= 0 ? ogMain : ogOther).appendChild(o);
     });
+    strict(hit);
     refresh();
+  }
+  // TUẤN 06/12/2026: máy đã rõ nhóm thì chỉ cho chọn dịch vụ của nhóm đó (máy phun không thấy cụm sấy, cụm quang của laser).
+  // Model chưa có trong bảng giá, hoặc nhóm chưa có gói nào: hiện mọi dịch vụ. Gỡ hẳn khỏi ô chọn vì iPhone bỏ qua hidden trên option.
+  function strict(hit) {
+    if (!pick || !ogMain || !ogOther) return;
+    var only = !!hit && ogMain.querySelector('option') !== null;
+    ogMain.label = hit ? 'Dịch vụ của nhóm máy này' : 'Tất cả dịch vụ (model chưa có trong bảng giá)';
+    if (only && ogOther.parentNode === pick) pick.removeChild(ogOther);
+    else if (!only && ogOther.parentNode !== pick) pick.appendChild(ogOther);
   }
   if (model) {
     model.addEventListener('change', regroup);
     model.addEventListener('input', regroup);
+    regroup();
   }
   refresh();
   summary();

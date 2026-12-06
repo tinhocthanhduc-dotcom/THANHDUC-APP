@@ -5961,3 +5961,25 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .tpm-sheet::backdrop { background: rgba(17, 24, 39, .55); }
 .tpm-sheet .form { display: grid; gap: 8px; }
 .tho-tag-tu-tao { align-self: flex-start; background: #fef3c7; color: #78350f; border: 1px solid #d97706; border-radius: 8px; padding: 2px 8px; font-size: .85rem; font-weight: 700; }
+
+/* Gói theo nhóm máy (TUẤN 06/12/2026): Thêm / Sửa / Xóa riêng từng nhóm, tiền tố bgn- */
+.bg-row-act { width: 1%; }
+.bg-row-act .btn { display: flex; justify-content: center; min-width: 64px; }
+.bg-row-act .btn + .btn { margin-top: 6px; }
+.bg-row-act .bg-del { color: var(--bad, #b42318); }
+.bgn-form { display: grid; gap: 12px; max-width: 900px; }
+.bgn-form .doc-h { margin-top: 6px; }
+.bgn-levels { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0,1fr)); }
+.bgn-lv { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.bgn-lv input { text-align: right; }
+.bgn-lv .bg-vat { display: block; font-size: 12px; color: var(--muted); min-height: 16px; text-align: right; }
+.bgn-rename { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 0; display: grid; gap: 6px; }
+.bgn-rename legend { font-weight: 600; padding: 0 4px; }
+.bgn-page .bg-delete { max-width: 900px; margin-top: 16px; }
+@media (max-width: 760px) {
+  .bgn-levels { grid-template-columns: minmax(0,1fr); }
+  .bg-table.lt-cards td.bg-row-act { display: flex; justify-content: flex-end; gap: 8px; }
+  .bg-table.lt-cards td.bg-row-act { width: auto; }
+  .bg-table.lt-cards td.bg-row-act .btn { flex: 1; }
+  .bg-table.lt-cards td.bg-row-act .btn + .btn { margin-top: 0; }
+}

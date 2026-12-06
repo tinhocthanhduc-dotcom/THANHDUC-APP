@@ -300,3 +300,19 @@ def test_internal_inspection_print_has_details_no_prices(client, db, workshop, m
     client.cookies.clear()
     service_login(client, p['sales'])
     assert client.get(f'/kiem-tra-may/{t.id}/in').status_code == 403
+
+
+def test_remove_package_from_group_blocked_by_open_inspection(db, workshop, make_user):
+    """TUẤN 06/12/2026: Xóa gói khỏi một nhóm máy không làm hỏng phiếu kiểm tra đang chờ áp báo giá của nhóm đó."""
+    p, a, b, t, eq = workshop
+    boss = make_user('rq.bgn', 'director')
+    fuser, feed, opts = book(db, boss)
+    a3 = db.scalar(select(RepairGroup).where(RepairGroup.code == 'LASER_A3'))
+    a4 = db.scalar(select(RepairGroup).where(RepairGroup.code == 'LASER_A4_DON'))
+    fuser = pb.save_group_package(db, boss, a3.id, dict(id=str(fuser.id), version=str(fuser.version), p2='900.000'))
+    ri.save(db, p['technician'], t.id, form(fuser, opts, ['Thay bao lụa sấy']))
+    e = err('SERVICE_IN_USE', pb.remove_group_package, db, boss, a4.id, fuser.id)
+    assert 'chưa áp báo giá' in e.message
+    db.rollback()
+    assert pb.remove_group_package(db, boss, a3.id, fuser.id) == 'Sửa chữa cụm sấy'
+    assert pb.package_groups(db, fuser.id) == {a4.id}

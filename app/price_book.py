@@ -685,6 +685,135 @@ def package_rows(session, group_id: int, q: str = '') -> list[dict]:
     return rows
 
 
+# ---------- gói theo từng nhóm máy (TUẤN 06/12/2026: Thêm / Sửa / Xóa riêng cho từng nhóm) ----------
+# Gói thuộc nhóm nào là do có giá cho nhóm đó (repair_prices.group_id). Thêm = đặt giá cho nhóm; Xóa khỏi nhóm = bỏ giá
+# nhóm đó (và giá riêng các model của nhóm), nhóm khác giữ nguyên. Đổi tên chỉ nhóm này = tách thành gói riêng.
+
+def package_groups(session, service_id) -> set[int]:
+    return set(session.scalars(select(RepairPrice.group_id).where(RepairPrice.service_id == service_id, RepairPrice.group_id.is_not(None))))
+
+
+def _open_uses_in_group(session, service_id, group_id) -> int:
+    """Phiếu kiểm tra máy chưa áp báo giá, phiếu chưa đóng, máy thuộc nhóm này, có chọn gói này (giá còn tra lại từ bảng)."""
+    from .models import RepairInspection, RepairInspectionItem, ServiceTicket
+    model_ids = select(RepairModel.id).where(RepairModel.group_id == group_id)
+    return session.scalar(
+        select(func.count()).select_from(RepairInspectionItem)
+        .join(RepairInspection, RepairInspection.ticket_id == RepairInspectionItem.ticket_id)
+        .join(ServiceTicket, ServiceTicket.id == RepairInspection.ticket_id)
+        .where(RepairInspectionItem.service_id == service_id, RepairInspection.model_id.in_(model_ids),
+               RepairInspection.applied_at.is_(None), ServiceTicket.status.not_in(('HOAN_THANH', 'DA_DONG', 'KHONG_LAM_DUOC', 'DA_HUY')))) or 0
+
+
+def _group_levels(form: dict, label: str) -> dict:
+    levels = _level_inputs({f'n_p{lv}': form.get(f'p{lv}') for lv in LEVELS} | {f'n_ch{lv}': form.get(f'ch{lv}') for lv in LEVELS}
+                           | {f'n_bh{lv}': form.get(f'bh{lv}') for lv in LEVELS}, 'n', label)
+    if not levels:
+        raise BusinessError('NO_PRICE', 'Nhập giá ít nhất một cấp. Không làm gói này cho nhóm thì bấm Xóa khỏi nhóm.')
+    return levels
+
+
+def _copy_package(session, user, s: PriceService, name: str) -> PriceService:
+    """Tách gói: bản sao (mô tả, phạm vi, giờ chuẩn, phương án) với tên mới, dùng riêng cho một nhóm."""
+    new = PriceService(kind='GOI', name=name, customer_name='', description=s.description, technical_note=s.technical_note,
+                       unit=s.unit, active=True, sort=s.sort, scope_1=s.scope_1, scope_2=s.scope_2, scope_3=s.scope_3,
+                       hours_1=s.hours_1, hours_2=s.hours_2, hours_3=s.hours_3, search_text=fold(name),
+                       updated_by=user.id, updated_at=datetime.now(UTC))
+    session.add(new)
+    session.flush()
+    session.add_all([RepairOption(service_id=new.id, name=o.name, part_hint=o.part_hint, is_main=o.is_main, sort=o.sort)
+                     for o in options(session, s.id)])
+    audit.record(session, user, 'price_service.create', 'price_service', str(new.id), None, dict(_service_snapshot(new), tach_tu=s.id))
+    return new
+
+
+def save_group_package(session, user, group_id, form: dict) -> PriceService:
+    """Thêm gói vào một nhóm máy hoặc sửa gói của nhóm đó: tên, giá 3 cấp (+ chính hãng), bảo hành. Nhóm khác không đổi.
+
+    form: id (gói có sẵn, trống = gói mới), version, name, p1..p3, ch1..ch3, bh1..bh3,
+    doi_ten = 'tat-ca' (đổi tên gói ở mọi nhóm) | 'rieng' (tách thành gói riêng cho nhóm này).
+    """
+    require_edit(user)
+    g = load_group(session, group_id)
+    name = _text(form.get('name'), 160)
+    sid = str(form.get('id', '') or '').strip()
+    levels = _group_levels(form, g.name)
+    if sid:
+        s = load_service(session, sid)
+        if s.kind != 'GOI':
+            raise BusinessError('BAD_KIND', 'Chỉ gói sửa chữa mới đặt theo nhóm máy ở đây.')
+        if str(form.get('version', '')) != str(s.version):
+            raise BusinessError('VERSION_CONFLICT', 'Người khác vừa sửa gói này, hãy tải lại trang.', status=409)
+        name = name or s.name
+    if len(name) < 2:
+        raise BusinessError('SERVICE_NAME', 'Tên gói cần ít nhất 2 ký tự.')
+    clash = session.scalar(select(PriceService).where(PriceService.kind == 'GOI', func.lower(PriceService.name) == name.lower()))
+    if not sid:
+        if clash:
+            raise BusinessError('DUPLICATE_SERVICE', f'Đã có gói "{clash.name}". Chọn gói đó ở ô "Gói có sẵn" để thêm vào nhóm.', status=409)
+        s = PriceService(kind='GOI', name=name, search_text=fold(name), updated_by=user.id, updated_at=datetime.now(UTC))
+        session.add(s)
+        session.flush()
+        audit.record(session, user, 'price_service.create', 'price_service', str(s.id), None, dict(_service_snapshot(s), nhom=g.id))
+    elif name != s.name:
+        if clash and clash.id != s.id:
+            raise BusinessError('DUPLICATE_SERVICE', f'Đã có gói "{clash.name}", chọn tên khác.', status=409)
+        others = package_groups(session, s.id) - {g.id}
+        if others and str(form.get('doi_ten', '')) == 'rieng':
+            old = s
+            s = _copy_package(session, user, old, name)
+            _move_group(session, user, old, s, g)
+        else:
+            before = _service_snapshot(s)
+            s.name, s.search_text = name, fold(f'{name} {s.customer_name}')
+            s.updated_by, s.updated_at = user.id, datetime.now(UTC)
+            try:
+                session.flush()
+            except StaleDataError:
+                session.rollback()
+                raise BusinessError('VERSION_CONFLICT', 'Người khác vừa sửa gói này, hãy tải lại trang.', status=409)
+            audit.record(session, user, 'price_service.update', 'price_service', str(s.id), before, _service_snapshot(s))
+    _apply_levels(session, user, s, levels, group_id=g.id, label=g.name)
+    session.commit()
+    return s
+
+
+def _move_group(session, user, old: PriceService, new: PriceService, g: RepairGroup):
+    """Tách gói: giá riêng của các model trong nhóm và hiện tượng riêng của nhóm chuyển sang gói mới; bỏ giá nhóm ở gói cũ."""
+    model_ids = list(session.scalars(select(RepairModel.id).where(RepairModel.group_id == g.id)))
+    for r in session.scalars(select(RepairPrice).where(RepairPrice.service_id == old.id, RepairPrice.model_id.in_(model_ids))):
+        r.service_id = new.id
+    for r in session.scalars(select(RepairSymptom).where(RepairSymptom.service_id == old.id, RepairSymptom.group_id == g.id)):
+        r.service_id = new.id
+    _apply_levels(session, user, old, {}, group_id=g.id, label=g.name)
+
+
+def remove_group_package(session, user, group_id, service_id) -> str:
+    """Xóa gói khỏi một nhóm máy: bỏ giá nhóm và giá riêng các model của nhóm. Gói và giá ở nhóm khác giữ nguyên.
+
+    Chặn khi: gói chỉ còn ở nhóm này (dùng Xóa gói ở màn Sửa), hoặc còn phiếu kiểm tra chưa áp báo giá đang dùng gói ở nhóm này.
+    Báo giá đã áp vào phiếu giữ tên và giá đã ghi nên không bị ảnh hưởng."""
+    require_edit(user)
+    g = load_group(session, group_id)
+    s = load_service(session, service_id)
+    mine = package_groups(session, s.id)
+    if g.id not in mine:
+        raise BusinessError('NOT_IN_GROUP', f'"{s.name}" không có giá ở nhóm {g.name}.', status=409)
+    if not mine - {g.id}:
+        raise BusinessError('LAST_GROUP', f'"{s.name}" chỉ còn ở nhóm này. Muốn bỏ hẳn thì mở Sửa đầy đủ rồi bấm Xóa gói, '
+                                          'hoặc bỏ tick "Đang dùng".', status=409)
+    used = _open_uses_in_group(session, s.id, g.id)
+    if used:
+        raise BusinessError('SERVICE_IN_USE', f'Còn {used} phiếu kiểm tra máy nhóm này đang chọn "{s.name}" chưa áp báo giá. '
+                                              'Áp báo giá hoặc bỏ dịch vụ trên phiếu đó trước.', status=409)
+    model_ids = list(session.scalars(select(RepairModel.id).where(RepairModel.group_id == g.id)))
+    for mid in set(session.scalars(select(RepairPrice.model_id).where(RepairPrice.service_id == s.id, RepairPrice.model_id.in_(model_ids)))):
+        _apply_levels(session, user, s, {}, model_id=mid, label=f'{g.name} · model')
+    _apply_levels(session, user, s, {}, group_id=g.id, label=g.name)
+    session.commit()
+    return s.name
+
+
 def lookup(session, service_id, model: str, level: int, genuine: bool = False) -> dict:
     """Tra giá gói: model ghi đè → giá nhóm của model → Cần xác minh. Không bao giờ đoán giá.
 

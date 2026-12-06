@@ -369,3 +369,93 @@ def test_delete_service_and_manage_machine_groups(client, db, make_user):
     assert client.post('/bang-gia/nhom-may/luu', data=dict(csrf=csrf, name='Nhóm lạ')).status_code == 403
     assert client.post(f'/bang-gia/dich-vu/{fuser.id}/xoa', data=dict(csrf=csrf)).status_code == 403
     assert 'data-delete-service' not in client.get(f'/bang-gia/dich-vu/{fuser.id}').text
+
+
+def test_group_package_add_edit_split_remove(db, make_user):
+    """TUẤN 06/12/2026: mỗi nhóm máy tùy biến gói riêng. Thêm/sửa/xóa ở một nhóm không đụng nhóm khác."""
+    boss, sales = make_user('bgn.boss', 'director'), make_user('bgn.sales', 'sales')
+    a4, a3, epson = group(db, 'LASER_A4_DON'), group(db, 'LASER_A3'), group(db, 'PHUN_EPSON')
+    s = fuser_package(db, boss)
+    pb.save_model(db, boss, 'Canon LBP 3500', a3.id)
+    pb.save_model_price(db, boss, s.id, 'Canon LBP 3500', dict(m_p2='950.000'))
+    names = lambda g: [r['service'].name for r in pb.package_rows(db, g.id)]
+    # Gói mới chỉ cho nhóm in phun Epson: nhóm laser không thấy.
+    head = pb.save_group_package(db, boss, epson.id, dict(name='Vệ sinh đầu phun', p1='200.000', bh1='1', p2='350.000', bh2='3'))
+    assert names(epson) == ['Vệ sinh đầu phun'] and 'Vệ sinh đầu phun' not in names(a4) and pb.package_groups(db, head.id) == {epson.id}
+    assert pb.lookup(db, head.id, 'Canon LBP 3500', 1)['ok'] is False
+    fail('DUPLICATE_SERVICE', pb.save_group_package, db, boss, a4.id, dict(name='vệ sinh đầu phun', p1='100.000'))
+    db.rollback()
+    fail('NO_PRICE', pb.save_group_package, db, boss, a4.id, dict(name='Gói rỗng'))
+    db.rollback()
+    fail('FORBIDDEN', pb.save_group_package, db, sales, epson.id, dict(name='Lạ', p1='1'))
+    db.rollback()
+    # Thêm gói có sẵn vào nhóm Epson, rồi sửa giá A3: A4 giữ nguyên.
+    s = db.get(PriceService, s.id)
+    pb.save_group_package(db, boss, epson.id, dict(id=str(s.id), version=str(s.version), p1='300.000', bh1='2'))
+    assert pb.package_groups(db, s.id) == {a4.id, a3.id, epson.id}
+    pb.save_group_package(db, boss, a3.id, dict(id=str(s.id), version=str(s.version), name=s.name, p2='1.000.000', bh2='6', p3='1.500.000', bh3='6'))
+    tbl = pb.price_table(db, s.id)['group']
+    assert {lv: r.price for lv, r in tbl[a3.id].items()} == {2: 1_000_000, 3: 1_500_000} and tbl[a3.id][2].warranty_months == 6
+    assert {lv: r.price for lv, r in tbl[a4.id].items()} == {1: 250_000, 2: 450_000, 3: 650_000} and tbl[a4.id][2].price_genuine == 600_000
+    fail('BAD_PRICE', pb.save_group_package, db, boss, a3.id, dict(id=str(s.id), version=str(s.version), p1='900.000', p2='500.000'))
+    db.rollback()
+    fail('VERSION_CONFLICT', pb.save_group_package, db, boss, a3.id, dict(id=str(s.id), version='999', p2='1.000.000'))
+    db.rollback()
+    # Đổi tên chỉ nhóm A3: tách thành gói riêng, giá riêng model của nhóm A3 đi theo; A4, Epson giữ tên cũ.
+    s = db.get(PriceService, s.id)
+    new = pb.save_group_package(db, boss, a3.id, dict(id=str(s.id), version=str(s.version), name='Sửa cụm sấy A3', doi_ten='rieng',
+                                                      p2='1.000.000', bh2='6'))
+    assert new.id != s.id and pb.package_groups(db, new.id) == {a3.id} and pb.package_groups(db, s.id) == {a4.id, epson.id}
+    assert [o.name for o in pb.options(db, new.id)] == ['Thay bao lụa sấy', 'Thay rulo ép', 'Thay bạc ép']
+    r = pb.lookup(db, new.id, 'Canon LBP 3500', 2)
+    assert r['ok'] and r['price'] == 950_000 and r['source'] == 'model'
+    assert not pb.lookup(db, s.id, 'Canon LBP 3500', 2)['ok']
+    assert db.get(PriceService, s.id).name == 'Sửa chữa cụm sấy'
+    # Đổi tên mọi nhóm: cùng một gói.
+    s = db.get(PriceService, s.id)
+    same = pb.save_group_package(db, boss, epson.id, dict(id=str(s.id), version=str(s.version), name='Sửa chữa cụm sấy (mọi nhóm)',
+                                                       doi_ten='tat-ca', p1='300.000', bh1='2'))
+    assert same.id == s.id and pb.package_groups(db, s.id) == {a4.id, epson.id}
+    # Xóa khỏi nhóm Epson: A4 còn nguyên; xóa nốt nhóm cuối bị chặn (dùng Xóa gói).
+    assert pb.remove_group_package(db, boss, epson.id, s.id) == 'Sửa chữa cụm sấy (mọi nhóm)'
+    assert pb.package_groups(db, s.id) == {a4.id} and {lv for lv in pb.price_table(db, s.id)['group'][a4.id]} == {1, 2, 3}
+    fail('NOT_IN_GROUP', pb.remove_group_package, db, boss, epson.id, s.id)
+    fail('LAST_GROUP', pb.remove_group_package, db, boss, a4.id, s.id)
+    acts = db.scalars(select(AuditLog.action).where(AuditLog.entity_id.in_([str(s.id), str(new.id), str(head.id)]))).all()
+    assert acts.count('price_service.create') == 3 and 'repair_price.save' in acts and 'price_service.update' in acts
+
+
+def test_group_package_web(client, db, make_user):
+    boss, sales = make_user('bgn.wboss', 'director'), make_user('bgn.wsales', 'sales')
+    a4, epson = group(db, 'LASER_A4_DON'), group(db, 'PHUN_EPSON')
+    s = fuser_package(db, boss)
+    sid = s.id
+    csrf = web_login(client, boss)
+    page = client.get(f'/bang-gia?tab=goi&nhom={a4.id}').text
+    assert 'data-group-add' in page and f'/bang-gia/nhom/{a4.id}/goi/{sid}' in page and 'data-group-remove' in page
+    add = client.get(f'/bang-gia/nhom/{epson.id}/goi/moi').text
+    assert 'Sửa chữa cụm sấy' in add and 'Gói có sẵn' in add
+    r = client.post(f'/bang-gia/nhom/{epson.id}/goi/luu', data=dict(csrf=csrf, nguon='moi', id=str(sid), name='Vệ sinh đầu phun', p1='200.000'),
+                    follow_redirects=False)
+    assert r.status_code == 303 and r.headers['location'].startswith(f'/bang-gia?tab=goi&nhom={epson.id}&da_luu=1')
+    r = client.post(f'/bang-gia/nhom/{epson.id}/goi/luu', data=dict(csrf=csrf, nguon='co-san', id='', p1='200.000'))
+    assert r.status_code == 400 and 'Chọn một gói có sẵn' in r.text
+    r = client.post(f'/bang-gia/nhom/{epson.id}/goi/luu', data=dict(csrf=csrf, nguon='co-san', id=str(sid), name='bỏ qua', p1='300.000'),
+                    follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    assert db.get(PriceService, sid).name == 'Sửa chữa cụm sấy' and epson.id in pb.package_groups(db, sid)
+    edit = client.get(f'/bang-gia/nhom/{epson.id}/goi/{sid}?xoa=1').text
+    assert 'data-bgn-rename' in edit and 'data-remove-group' in edit and '<details class="card bg-delete" id="xoa" open>' in edit
+    r = client.post(f'/bang-gia/nhom/{epson.id}/goi/{sid}/xoa', data=dict(csrf=csrf), follow_redirects=False)
+    assert r.status_code == 303 and r.headers['location'] == f'/bang-gia?tab=goi&nhom={epson.id}&da_luu=xoa'
+    db.expire_all()
+    assert epson.id not in pb.package_groups(db, sid)
+    a3 = group(db, 'LASER_A3')
+    assert client.post(f'/bang-gia/nhom/{a3.id}/goi/{sid}/xoa', data=dict(csrf=csrf), follow_redirects=False).status_code == 303
+    r = client.post(f'/bang-gia/nhom/{a4.id}/goi/{sid}/xoa', data=dict(csrf=csrf))
+    assert r.status_code == 409 and 'chỉ còn ở nhóm này' in r.text
+    csrf = web_login(client, sales)
+    assert 'data-group-add' not in client.get(f'/bang-gia?tab=goi&nhom={a4.id}').text
+    assert client.get(f'/bang-gia/nhom/{a4.id}/goi/moi').status_code == 403
+    assert client.post(f'/bang-gia/nhom/{a4.id}/goi/{sid}/xoa', data=dict(csrf=csrf)).status_code == 403
