@@ -172,3 +172,38 @@ def test_pages_show_agent_and_check(db, team, client):
     assert 'Nhân sự AI' in page and 'name="payroll_day"' in page
     luong = client.get('/luong').text
     assert 'Nhân sự AI soát trước' in luong and 'chưa có mức lương' in luong
+
+
+def test_payroll_check_flags_config_mistakes(db, team, make_user):
+    """Đánh giá 08/12/2026 (A3): KPI tiền thiếu số 0, tài khoản phụ của giám đốc trong bảng lương, hai dòng cùng người."""
+    from app.models import KpiTarget
+    month = DAY.replace(day=1)
+    phu = make_user('nsa.gd_kt', 'technician')
+    phu.full_name = 'Bùi Minh Tuấn_KT'
+    thanh2 = make_user('nsa.thanh_kt', 'technician')
+    thanh2.full_name = 'Nguyễn Thị Thanh_KT'
+    for i, u in enumerate((phu, thanh2)):
+        db.add(Employee(user_id=u.id, code=f'NV-P{i}', position='Kỹ thuật', start_date=date(2026, 1, 1), created_by=team['gd'].id))
+    db.add(KpiTarget(month=month, user_id=team['thanh'].id, metric_key='kd_tien_thu', target=50, set_by=team['gd'].id,
+                     set_at=at('08:00')))
+    db.add(KpiTarget(month=month, user_id=team['phong'].id, metric_key='tho_hoan_thanh', target=50, set_by=team['gd'].id,
+                     set_at=at('08:00')))
+    db.commit()
+    check = nsa.payroll_check(db, month)
+    titles = [i['title'] for i in check['items']]
+    assert '1 mục tiêu KPI tiền nhỏ bất thường' in titles            # chỉ mục tiêu tiền, không tính "50 lần"
+    kpi_item = next(i for i in check['items'] if 'KPI' in i['title'])
+    assert 'Nguyễn Thị Thanh' in kpi_item['detail'] and '50 đ' in kpi_item['detail'] and kpi_item['level'] == 'hot'
+    assert any(t.startswith('Bùi Minh Tuấn_KT là tài khoản của giám đốc') for t in titles)
+    assert any(t.startswith('Bùi Minh Tuấn là tài khoản của giám đốc') for t in titles)
+    dup = next(i for i in check['items'] if 'cùng một người' in i['title'])
+    assert 'Nguyễn Thị Thanh_KT' in dup['detail']
+    assert not any('cấu hình lương' in o for o in check['ok'])
+
+
+def test_payroll_check_config_clean(db, team):
+    db.delete(db.scalar(select(Employee).where(Employee.user_id == team['gd'].id)))
+    db.commit()
+    check = nsa.payroll_check(db, DAY.replace(day=1))
+    assert not any('giám đốc' in i['title'] or 'KPI' in i['title'] or 'cùng một người' in i['title'] for i in check['items'])
+    assert 'cấu hình lương, hoa hồng, KPI không thấy chỗ bất thường' in check['ok']
