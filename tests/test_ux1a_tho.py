@@ -212,3 +212,15 @@ def test_contact_prefers_contact_phone():
     from app.web.technician import contact
     customer = NS(address='12 Lê Lợi', phones=[NS(phone='0901 111 111', is_contact=False), NS(phone='0909 999 999', is_contact=True)])
     assert contact(customer)['phone'] == '0909999999'
+
+
+def test_primary_error_keeps_other_sheet_closed(client,db,people):
+    # TUẤN 08/12/2026: bấm Tiếp tục làm bị lỗi thì hiện lỗi, không bật khung Việc khác che kín màn hình.
+    p=people;t=ticket(db,p,'CHO_LINH_KIEN');login(client,p);path=f'/tho/phieu/{t.id}'
+    form=Page(client.get(path).text).forms['service-DANG_LAM']
+    response=client.post(form['action'],data={**form['fields'],'version':'999'},follow_redirects=False)
+    assert response.status_code==409 and 'role="alert"' in response.text
+    assert '<details class="card tho-other" id="viec-khac" >' in response.text
+    form=Page(response.text).forms['service-DANG_LAM']
+    response=client.post(form['action'],data={**form['fields'],'note':''},follow_redirects=False)
+    assert response.status_code==303
