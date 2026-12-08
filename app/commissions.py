@@ -256,10 +256,12 @@ def draft(session,month,user_ids=None):
     month=_period(month)[0]
     if session.get(Month,month,populate_existing=True):return _stored(session,month,user_ids)
     query,params=_draft_query(month)
-    query='select d.*,u.full_name from ('+query+') d join users u on u.id=d.user_id'
+    # Tài khoản phụ của giám đốc (Tuấn_KT): giám đốc tự làm, không tính hoa hồng (TUẤN 08/12/2026).
+    query=('select d.*,u.full_name from ('+query+') d join users u on u.id=d.user_id left join users m on m.id=u.main_user_id'
+           " where not coalesce('director'=any(m.roles),false)")
     if user_ids is not None:
         if not user_ids:return []
-        query+=' where d.user_id=any(:users)';params['users']=list(user_ids)
+        query+=' and d.user_id=any(:users)';params['users']=list(user_ids)
     rows=[dict(r) for r in session.execute(text(query.replace(':month::date','cast(:month as date)')),params).mappings()]
     return sorted(rows+_stored(session,month,user_ids,adjustments=True),key=lambda r:(r['user_id'],r['source'],r['number']))
 
@@ -287,8 +289,10 @@ def lock(session,user,month):
 def month_total(session,user_id,month):
     month=_period(month)[0]
     if isinstance(user_id,(list,tuple,set)):
-        values=dict(session.execute(select(Line.user_id,func.sum(Line.amount)).join(Month,Month.month==Line.month)
-            .where(Line.user_id.in_(user_id),Line.month==month).group_by(Line.user_id)).all())
+        # Tài khoản phụ (TUẤN 08/12/2026): hoa hồng của Thạnh_KT cộng vào dòng lương của Thạnh.
+        owner=func.coalesce(User.main_user_id,Line.user_id)
+        values=dict(session.execute(select(owner,func.sum(Line.amount)).join(Month,Month.month==Line.month).join(User,User.id==Line.user_id)
+            .where(owner.in_(user_id),Line.month==month).group_by(owner)).all())
         return {ident:int(values.get(ident,0)) for ident in user_id}
     return int(session.scalar(select(func.coalesce(func.sum(Line.amount),0)).join(Month,Month.month==Line.month)
                               .where(Line.user_id==user_id,Line.month==month)))

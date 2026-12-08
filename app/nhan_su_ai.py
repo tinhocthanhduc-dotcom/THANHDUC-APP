@@ -458,6 +458,11 @@ def _config_checks(session, month, thang, rows, comm_draft, add, ok):
     directors = {u.id: u for u in session.scalars(select(User).where(User.roles.any('director')))}
     director_names = {_same_person(u.full_name) for u in directors.values() if u.full_name}
     comm = comm_draft if comm_draft is not None else {r['user_id']: int(r['commission'] or 0) for r in rows}
+    mains = dict(session.execute(select(User.id, User.main_user_id).where(User.main_user_id.is_not(None))).all())
+    merged = {}
+    for uid, amt in comm.items():   # hoa hồng tài khoản phụ tính cho tài khoản chính
+        merged[mains.get(uid, uid)] = merged.get(mains.get(uid, uid), 0) + amt
+    comm = merged
     # 1. Giám đốc hoặc tài khoản phụ của giám đốc nằm trong bảng lương / có hoa hồng
     for r in rows:
         own = r['user_id'] in directors or _same_person(r['full_name']) in director_names

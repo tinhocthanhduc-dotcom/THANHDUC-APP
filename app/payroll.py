@@ -78,8 +78,9 @@ def _version(row,version):
 
 def _people(session,month,lock=False):
     end=attendance.month_end(month)
+    # Tài khoản phụ không có dòng lương riêng; hoa hồng gộp vào tài khoản chính (commissions.month_total).
     q=select(Employee,User.full_name).join(User,User.id==Employee.user_id).where(Employee.start_date<=end,
-        (Employee.end_date.is_(None))|(Employee.end_date>=month)).order_by(Employee.id)
+        (Employee.end_date.is_(None))|(Employee.end_date>=month),User.main_user_id.is_(None)).order_by(Employee.id)
     if lock:q=q.with_for_update(of=Employee).execution_options(populate_existing=True)
     return list(session.execute(q))
 

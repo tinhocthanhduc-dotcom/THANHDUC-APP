@@ -31,6 +31,7 @@ ROLES = ("sales", "reception", "dispatcher", "warehouse", "technician", "finance
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint('main_user_id is null or main_user_id <> id', name='ck_users_main_not_self'),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     username: Mapped[str] = mapped_column(String(64), unique=True)
@@ -46,6 +47,8 @@ class User(Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Kho phụ trách: chỉ lọc Việc của tôi/chuông của thủ kho, không chặn quyền. Rỗng = mọi kho.
     warehouse_codes: Mapped[list[str]] = mapped_column(ARRAY(String(16)), default=list, server_default='{}')
+    # Tài khoản phụ của cùng một người (TUẤN 08/12/2026, ví dụ Thạnh_KT → Thạnh): KPI, hoa hồng, bảng lương gộp về tài khoản chính.
+    main_user_id: Mapped[int | None] = mapped_column(ForeignKey('users.id', name='fk_users_main_user_id'))
 
 
 class Customer(Base):

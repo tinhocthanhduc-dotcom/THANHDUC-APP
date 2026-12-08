@@ -25,7 +25,7 @@ def temporary_password():
 
 
 def snapshot(user):
-    return dict(username=user.username,full_name=user.full_name,phone=user.phone,roles=list(user.roles),warehouse_codes=list(user.warehouse_codes or []),active=user.active,
+    return dict(username=user.username,full_name=user.full_name,phone=user.phone,roles=list(user.roles),warehouse_codes=list(user.warehouse_codes or []),active=user.active,main_user_id=user.main_user_id,
         must_change_password=user.must_change_password,token_version=user.token_version,
         updated_at=user.updated_at.isoformat() if user.updated_at else None)
 
@@ -138,7 +138,30 @@ def update_roles(session,admin,user_id,roles,version):
     return update(session,admin,user_id,roles,version)
 
 
-def update(session,admin,user_id,roles,version,full_name=None,phone=None,warehouse_codes=None):
+_KEEP=object()
+
+
+def _main_account(session,user,main_id,roles):
+    """Gắn tài khoản phụ (TUẤN 08/12/2026). Trả về id tài khoản chính hoặc None."""
+    if main_id in (None,'',0,'0'):return None
+    try:main_id=int(main_id)
+    except (TypeError,ValueError):raise BusinessError('BAD_MAIN_USER','Tài khoản chính không hợp lệ.')
+    if main_id==user.id:raise BusinessError('BAD_MAIN_USER','Không gắn tài khoản làm phụ của chính nó.')
+    main=session.get(User,main_id)
+    if main is None or not main.active:raise BusinessError('BAD_MAIN_USER','Tài khoản chính không tồn tại hoặc đã khóa.')
+    if main.main_user_id is not None:raise BusinessError('BAD_MAIN_USER',f'{main.full_name} đã là tài khoản phụ, hãy chọn tài khoản chính của người đó.')
+    if 'director' in roles:raise BusinessError('BAD_MAIN_USER','Tài khoản giám đốc không làm tài khoản phụ được.')
+    if session.scalar(select(User.id).where(User.main_user_id==user.id).limit(1)):
+        raise BusinessError('BAD_MAIN_USER','Tài khoản này đang là tài khoản chính của tài khoản khác.')
+    from .attendance import today
+    from .models import Employee
+    emp=session.scalar(select(Employee).where(Employee.user_id==user.id,(Employee.end_date.is_(None))|(Employee.end_date>=today())))
+    if emp is not None:
+        raise BusinessError('SUB_HAS_EMPLOYEE',f'Tài khoản này còn hồ sơ nhân viên {emp.code}. Kết thúc hồ sơ ở Nhân sự trước, lương và hoa hồng sẽ tính ở tài khoản chính.',status=409)
+    return main_id
+
+
+def update(session,admin,user_id,roles,version,full_name=None,phone=None,warehouse_codes=None,main_user_id=_KEEP):
     with _admin_tx(session,admin) as actor:
         user,warehouses=_load(session,user_id);_version(user,version)
         roles=_roles(roles);_last_admin(session,user,roles=roles)
@@ -153,6 +176,8 @@ def update(session,admin,user_id,roles,version,full_name=None,phone=None,warehou
                 if warehouse.active:
                     old=inventory_catalogs.snapshot(warehouse);warehouse.active=False;warehouse.version+=1
                     session.flush();audit.record(session,actor,'warehouse.update','warehouse',warehouse.code,old,inventory_catalogs.snapshot(warehouse))
+        if main_user_id is not _KEEP:user.main_user_id=_main_account(session,user,main_user_id,roles)
+        elif user.main_user_id is not None and 'director' in roles:raise BusinessError('BAD_MAIN_USER','Tài khoản giám đốc không làm tài khoản phụ được.')
         user.roles=roles
         if warehouse_codes is not None:user.warehouse_codes=_warehouse_codes(session,warehouse_codes)
         if full_name is not None or phone is not None:
