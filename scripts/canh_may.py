@@ -22,6 +22,7 @@ Lệnh thử:
   python3 scripts/canh_may.py --xem       in tình trạng, không gửi gì
   python3 scripts/canh_may.py --thu-zalo  gửi một tin thử qua Zalo để kiểm tra token và mã cuộc trò chuyện
   python3 scripts/canh_may.py --lay-ma-chat  in mã chat của người vừa nhắn bot riêng (bot không cài webhook)
+  python3 scripts/canh_may.py --gui-tin "nội dung"  gửi một tin bất kỳ qua bot canh máy (scripts/tu-cap-nhat.sh dùng)
 """
 from __future__ import annotations
 
@@ -420,6 +421,13 @@ def main(argv: list[str]) -> int:
     now = datetime.now(VN)
     if '--lay-ma-chat' in argv:
         return lay_ma_chat(cfg)
+    if '--gui-tin' in argv:
+        i = argv.index('--gui-tin')
+        text = ' '.join(argv[i + 1:]).strip()
+        if not text:
+            print('Thiếu nội dung tin sau --gui-tin.')
+            return 2
+        return 0 if gui_zalo(cfg, text) else 1
     if '--thu-zalo' in argv:
         ok = gui_zalo(cfg, f'🟢 Tin thử canh máy chủ từ {os.uname().nodename} lúc {hd(now)}. Nhận được tin này là Zalo đã thông.')
         print('Đã gửi tin thử.' if ok else 'Gửi tin thử KHÔNG được.')
