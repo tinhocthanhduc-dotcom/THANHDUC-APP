@@ -47,7 +47,7 @@ for kind in 'thanhduc-2*.dump' 'thanhduc-files-*.tar.gz' 'n8n-*.tar.gz'; do
 done
 # rclone-ok: dấu "đẩy Google Drive thành công" cho scripts/canh_may.py.
 if [ -n "$REMOTE" ]; then
-  rclone sync "$DIR" "$REMOTE" --exclude backup.log --exclude canh-may.log --exclude rclone-ok --exclude '*.tmp'
+  rclone sync "$DIR" "$REMOTE" --exclude backup.log --exclude canh-may.log --exclude tu-cap-nhat.log --exclude rclone-ok --exclude '*.tmp'
   touch "$DIR/rclone-ok"
 fi
 echo "$(date -Is) OK $FILE $(du -h "$FILE" | cut -f1) $FILES $(du -h "$FILES" | cut -f1)"
