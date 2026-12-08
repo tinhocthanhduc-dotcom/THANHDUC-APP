@@ -2,7 +2,7 @@
 {# Nút + màn thợ: thợ tự tạo phiếu phát sinh (TUẤN duyệt mẫu 05/12/2026). #}
 {% block title %}Phiếu phát sinh{% endblock %}
 {% block main %}<div class="tho-screen tpm">
-<p class="hint">Việc khách nhờ ngoài app. Phiếu giao luôn cho bạn, làm được ngay; điều phối xác nhận sau.</p>
+<p class="hint">Việc khách nhờ ngoài app. Phiếu giao luôn cho bạn. Sửa tại chỗ thì vào làm ngay, không cần hẹn khách.</p>
 {% if error %}<p class="alert bad" role="alert" data-tpm-error>{{ error }}</p>{% endif %}
 <form id="tho-phieu-moi" method="post" action="/tho/phieu-moi" enctype="multipart/form-data" class="form tpm-form" data-tpm>
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">

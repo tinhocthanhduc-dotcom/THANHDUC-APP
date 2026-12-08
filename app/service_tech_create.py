@@ -1,8 +1,8 @@
 """Thợ tự tạo phiếu phát sinh ngoài app (TUẤN duyệt 05/12/2026).
 
 Khách gọi thẳng thợ, hoặc nhờ thêm việc khi thợ đang ở chỗ: thợ bấm + ở màn Hôm nay để lập phiếu dịch vụ,
-phiếu giao luôn cho chính thợ (Đã nhận) và làm được ngay. Điều phối xác nhận sau; phiếu chưa xác nhận
-thì chưa tính hoa hồng (commissions.py). Tiền, vật tư, kho đi như phiếu thường.
+phiếu giao luôn cho chính thợ (Đã nhận; Sửa tại chỗ thì vào Đang làm ngay). TUẤN 08/12/2026 bỏ bước điều phối
+xác nhận: phiếu ghi xác nhận luôn lúc tạo, hoa hồng tính như phiếu được giao. Tiền, vật tư, kho đi như phiếu thường.
 
 Quy tắc TUẤN chốt: không giới hạn số phiếu mỗi ngày, bật cho mọi thợ (TD_THO_TAO_PHIEU), được Miễn phí (lý do
 bắt buộc như phiếu thường, điều phối soát khi xác nhận). Thợ không chọn Bảo hành, Khẩn; cùng máy đang có phiếu
@@ -73,7 +73,14 @@ def create(session, user: User, body: ServiceTicketIn, lead_source: str, photo: 
         t.due_at = service_sla.due_at('DA_GIAO', t.priority, now, None)
         svc._record(session, user, t, 'assign', before, from_status, NOTE + (f' · GPS {gps}' if gps else ''))
         svc.transition_in_tx(session, user, t, 'DA_NHAN', NOTE)
+        # TUẤN 08/12/2026: bỏ bước điều phối xác nhận; phiếu ghi xác nhận luôn lúc tạo (người tạo) nên hoa hồng
+        # tính như phiếu được giao. Cột confirmed_* giữ lại để biết phiếu nào thợ tự tạo, ai tạo, lúc nào.
+        t.confirmed_at, t.confirmed_by = now, user.id
         attachments.add(session, user, 'service_ticket', str(t.id), 'TRUOC', photo[0] or 'anh.jpg', photo[1], _in_tx=True)
+        if t.kind == 'SUA_TAI_CHO':
+            # Sửa tại chỗ: thợ đang ở chỗ khách, làm ngay, không qua bước hẹn khách (TUẤN 08/12/2026).
+            t.appointment_at = now
+            svc.transition_in_tx(session, user, t, 'DANG_LAM', NOTE)
     return t
 
 

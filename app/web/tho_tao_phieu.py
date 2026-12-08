@@ -142,6 +142,9 @@ async def create(request: Request, form=Depends(checked_form), user: User = Depe
         if isinstance(exc, ValidationError):
             return _form_page(request, session, user, data, _error_text(exc), 'BAD_FORM', 422)
         return _form_page(request, session, user, data, exc.message, exc.code, exc.status)
+    if t.status == 'DANG_LAM':
+        # Sửa tại chỗ: vào thẳng phiếu để làm luôn (TUẤN 08/12/2026).
+        return RedirectResponse(f'/tho/phieu/{t.id}?da_luu=1', status_code=303)
     return RedirectResponse(f'/tho?tao={t.number}#sap-toi', status_code=303)
 
 

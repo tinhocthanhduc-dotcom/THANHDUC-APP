@@ -24,7 +24,7 @@
 <div class="tho-jobs">{% for row in unreported %}<a class="card tho-job tho-unreported" href="{{ row.href }}" data-unreported="{{ row.id }}">
 <span class="cardtop"><span>{{ row.number }}</span><span class="tag tone-{{ tones.get(row.status,'mute') }}">{{ service_status(row) }}</span></span>
 <b>{{ row.customer }}</b><span class="tho-foot"><span class="tho-due">Còn {{ row.due|money }} đ</span><span class="tho-next">Báo thu ›</span></span></a>{% endfor %}</div>{% endif %}
-{% if tao %}<p class="alert ok" role="status" data-tao>Đã tạo phiếu {{ tao }}. Điều phối sẽ xác nhận sau, bạn làm việc được ngay.</p>{% endif %}
+{% if tao %}<p class="alert ok" role="status" data-tao>Đã tạo phiếu {{ tao }}, phiếu đã giao cho bạn.</p>{% endif %}
 {% if claimed %}<p class="alert ok" role="status" data-claimed>Đã nhận {{ claimed }}. Việc đã vào mục Sắp tới.</p>{% endif %}
 {% if claim_error %}<p class="alert bad" role="alert" data-claim-error>{{ claim_error }}</p>{% endif %}
 {% if claims or order_claims %}<h2 class="tho-grp" id="cho-nhan" data-claim-title>Việc chờ nhận · {{ claims|length + order_claims|length }}</h2>

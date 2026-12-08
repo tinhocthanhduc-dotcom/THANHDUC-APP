@@ -37,13 +37,25 @@ def test_technician_creates_ticket_assigned_to_self(db, people):
     p = people
     t = make(db, p)
     db.expire_all(); t = db.get(ServiceTicket, t.id)
-    assert t.assignee_id == p['technician'].id and t.status == 'DA_NHAN'
-    assert t.tech_created and t.lead_source == 'GOI_THO' and t.confirmed_at is None
+    # TUẤN 08/12/2026: Sửa tại chỗ vào Đang làm ngay, không hẹn khách; không chờ điều phối xác nhận.
+    assert t.assignee_id == p['technician'].id and t.status == 'DANG_LAM'
+    assert t.tech_created and t.lead_source == 'GOI_THO'
+    assert t.confirmed_at is not None and t.confirmed_by == p['technician'].id and tech.pending_count(db) == 0
     assert t.created_by == p['technician'].id
     steps = list(db.scalars(select(ServiceStep).where(ServiceStep.ticket_id == t.id).order_by(ServiceStep.id)))
     assert [s.action for s in steps][:2] == ['create', 'assign'] and steps[1].note.startswith(tech.NOTE)
     shots = list(db.scalars(select(Attachment).where(Attachment.entity == 'service_ticket', Attachment.entity_id == str(t.id))))
     assert [a.tag for a in shots] == ['TRUOC']
+
+
+def test_bring_back_and_ink_wait_at_accepted(db, people):
+    p = people
+    for i, kind in enumerate(('MANG_VE', 'MUC_DINH_KY')):
+        db.add(Equipment(serial=f'SN-NV{i}', customer_code='KTD-090001', model_name='HP M404', search_text=f'sn-nv{i}', created_by=p['dispatcher'].id))
+        db.commit()
+        t = make(db, p, kind=kind, serial=f'SN-NV{i}')
+        db.expire_all()
+        assert db.get(ServiceTicket, t.id).status == 'DA_NHAN'
 
 
 def test_rules_photo_kind_lead_and_role(db, people):
@@ -87,16 +99,9 @@ def test_no_daily_limit(db, people):
     assert len(numbers) == 4
 
 
-def test_dispatcher_confirms_once_technician_cannot(db, people):
+def test_no_dispatcher_confirmation_needed(db, people):
     p = people
     t = make(db, p)
-    with pytest.raises(BusinessError) as err:
-        tech.confirm(db, p['technician'], t.id, None)
-    assert err.value.status == 403
-    assert tech.pending_count(db) == 1
-    tech.confirm(db, p['dispatcher'], t.id, None)
-    db.expire_all(); t = db.get(ServiceTicket, t.id)
-    assert t.confirmed_by == p['dispatcher'].id and t.confirmed_at is not None
     assert tech.pending_count(db) == 0
     with pytest.raises(BusinessError) as err:
         tech.confirm(db, p['dispatcher'], t.id, None)
@@ -115,15 +120,11 @@ def test_flags_free_and_same_customer(db, people):
     assert any(first.number in f for f in flags)
 
 
-def test_bell_dispatcher_now_director_after_24h(db, people):
-    from sqlalchemy import text
+def test_no_confirm_bell(db, people):
     p = people
     t = make(db, p)
     ids = lambda u: {x['id'] for x in notifications.items(db, u)}
-    assert f'tech_created:{t.id}' in ids(p['dispatcher'])
-    assert f'tech_created:{t.id}' not in ids(p['director'])
-    db.execute(text("UPDATE service_tickets SET created_at = now() - interval '25 hours' WHERE id=:id"), dict(id=t.id)); db.commit()
-    assert f'tech_created:{t.id}' in ids(p['director'])
+    assert f'tech_created:{t.id}' not in ids(p['dispatcher']) | ids(p['director'])
 
 
 # ---- Hoa hồng: phiếu thợ tự tạo chỉ tính khi đã xác nhận ----
@@ -151,7 +152,7 @@ def _key(page, action):
     return re.search(r'name="form_key" value="([^"]+)"', block).group(1)
 
 
-def test_web_flow_fab_form_quick_customer_create_and_confirm(client, db, people):
+def test_web_flow_fab_form_quick_customer_create(client, db, people):
     p = people
     service_login(client, p['technician'])
     home = client.get('/tho')
@@ -174,17 +175,11 @@ def test_web_flow_fab_form_quick_customer_create_and_confirm(client, db, people)
     assert r.status_code == 303, r.text
     t = db.scalar(select(ServiceTicket).where(ServiceTicket.customer_code == new_code))
     assert t.tech_created and t.serial.startswith('MT-') and t.symptom == 'Kẹt giấy'
-    home = client.get(r.headers['location'])
-    assert f'Đã tạo phiếu {t.number}' in home.text and 'data-tu-tao' in home.text
-
+    assert t.status == 'DANG_LAM' and r.headers['location'] == f'/tho/phieu/{t.id}?da_luu=1'
+    assert client.get(r.headers['location']).status_code == 200
     service_login(client, p['dispatcher'])
-    board = client.get('/dieu-phoi?view=tech')
-    assert f'data-tech-pending="{t.id}"' in board.text and 'Thợ tự tạo · chờ xác nhận' in board.text
-    r = client.post(f'/dich-vu/{t.id}/xac-nhan-tho-tao', data=dict(csrf=csrf_of(board.text), form_key=_key(board.text, f'/dich-vu/{t.id}/xac-nhan-tho-tao'),
-                    version=str(t.version), quay_ve='/dieu-phoi?view=tech'), follow_redirects=False)
-    assert r.status_code == 303 and r.headers['location'] == '/dieu-phoi?view=tech'
-    db.expire_all()
-    assert db.get(ServiceTicket, t.id).confirmed_by == p['dispatcher'].id
+    board = client.get('/dieu-phoi')
+    assert f'data-tech-pending="{t.id}"' not in board.text and 'Thợ tự tạo · chờ xác nhận' not in board.text
 
 
 def test_web_create_error_keeps_choices(client, db, people):
