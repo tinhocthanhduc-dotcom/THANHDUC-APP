@@ -2,7 +2,7 @@
 {% import '_ui.jinja' as ui %}
 {% block title %}Khách hàng{% endblock %}
 {% block main %}<div class="page-wide list-page" data-list-page="khach-hang">
-{% call ui.page_head('Khách hàng', sub='Khách cá nhân và công ty. Bấm dòng để xem máy, đơn, phiếu dịch vụ' ~ (' và công nợ.' if can_debt else '.')) %}{% if can_write %}<a class="btn btn-new" href="/khach-hang/moi">+ Thêm khách</a>{% endif %}{% endcall %}
+{% call ui.page_head('Khách hàng', sub='Khách cá nhân và công ty. Bấm dòng để xem máy, đơn, phiếu dịch vụ' ~ (' và công nợ.' if can_debt else '.')) %}{% if can_open('/khach-hang/don-dep') %}<a class="btn btn-ghost" href="/khach-hang/don-dep">Dọn khách</a>{% endif %}{% if can_write %}<a class="btn btn-new" href="/khach-hang/moi">+ Thêm khách</a>{% endif %}{% endcall %}
 {{ ui.tiles(tiles) }}
 <section class="card list-frame">
 {{ ui.list_tabs(tabs) }}

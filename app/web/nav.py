@@ -30,6 +30,8 @@ GROUPS = (
         {'label': 'Giao hàng', 'href': '/kho/giao', 'prefixes': ('/kho/giao',), 'roles': ('warehouse', 'sales'), 'hidden': True, 'highlight': '/viec-cua-toi'},
         # Menu gọn 17/11/2026: nhóm Khách hàng chỉ có một mục nên thành mục đầu menu.
         {'label': 'Khách hàng', 'href': '/khach-hang', 'prefixes': ('/khach-hang',), 'roles': ('dispatcher', 'reception', 'sales', 'finance')},
+        # B7 Dọn khách (TUẤN duyệt mẫu 09/12/2026): kinh doanh/kế toán xem + điền thiếu; chỉ giám đốc gộp (kiểm ở app/customer_cleanup.py).
+        {'label': 'Dọn khách', 'href': '/khach-hang/don-dep', 'prefixes': ('/khach-hang/don-dep',), 'roles': ('sales', 'finance'), 'hidden': True, 'highlight': '/khach-hang'},
         # Tạo mới nhanh trong cửa sổ: quyền thật theo từng loại kiểm ở quick_create (như form đầy đủ).
         {'label': 'Tạo mới nhanh', 'href': '/tao-nhanh/khach', 'prefixes': ('/tao-nhanh',), 'roles': ('dispatcher', 'reception', 'sales', 'finance', 'warehouse'), 'hidden': True},
         {'label': 'Hôm nay', 'href': '/tho', 'prefixes': ('/tho',), 'roles': ('technician',), 'technician_page': True},

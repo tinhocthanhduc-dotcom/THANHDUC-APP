@@ -1,0 +1,23 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}Gộp khách{% endblock %}
+{% block main %}<div class="page-mid" data-dk-merge>
+{{ ui.page_head('Gộp ' ~ source.code ~ ' vào ' ~ target.code ~ '?', sub='Sau khi gộp, ' ~ source.code ~ ' vào tab Đã gộp; tìm mã cũ vẫn ra ' ~ target.code ~ '. Không hoàn tác được.', back='/khach-hang/don-dep') }}
+<section class="card">
+<div class="dk-pair">
+<div><span class="lt-sub">Bị gộp</span><b>{{ source.name }}</b><span class="lt-sub">{{ source.code }}{% if source.tax_code %} · MST {{ source.tax_code }}{% endif %}</span></div>
+<div><span class="lt-sub">Mã giữ</span><b>{{ target.name }}</b><span class="lt-sub">{{ target.code }}{% if target.tax_code %} · MST {{ target.tax_code }}{% endif %}</span></div>
+</div>
+<p class="group-label">Chuyển sang {{ target.code }}</p>
+{% if counts %}<dl class="totals">{% for label, n in counts %}<dt>{{ label }}</dt><dd>{{ n }}</dd>{% endfor %}</dl>{% else %}<p class="hint">{{ source.code }} chưa có chứng từ nào.</p>{% endif %}
+<p class="hint">SĐT, người liên hệ gộp vào mã giữ (bỏ số trùng). MST, địa chỉ, email chỉ chép sang khi mã giữ đang trống. Số chứng từ đã in giữ nguyên; công nợ chỉ đổi mã khách, tổng không đổi.</p>
+{% if info.blocks %}{% for b in info.blocks %}<p class="alert bad" role="alert" data-merge-block>{{ b }}</p>{% endfor %}
+{% else %}<form method="post" action="/khach-hang/don-dep/gop">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
+<input type="hidden" name="source" value="{{ source.code }}"><input type="hidden" name="target" value="{{ target.code }}">
+<input type="hidden" name="source_version" value="{{ source.version }}"><input type="hidden" name="target_version" value="{{ target.version }}">
+<button class="btn btn-ok">Gộp · không hoàn tác được</button>
+</form>{% endif %}
+<p><a class="btn btn-ghost" href="/khach-hang/don-dep/gop?giu={{ source.code|urlencode }}&bo={{ target.code|urlencode }}">Đổi chiều: giữ {{ source.code }}</a> <a class="btn btn-ghost" href="/khach-hang/don-dep">Thôi</a></p>
+</section>
+</div>
+{% endblock %}

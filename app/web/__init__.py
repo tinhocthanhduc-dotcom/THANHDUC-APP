@@ -702,6 +702,9 @@ def customer_create(request: Request, form=Depends(checked_form), session: Sessi
 from .customer_ink import router as customer_ink_router  # noqa: E402
 
 router.include_router(customer_ink_router)
+from .customer_cleanup import router as customer_cleanup_router  # noqa: E402
+
+router.include_router(customer_cleanup_router)
 
 
 @router.get("/khach-hang/{code}")

@@ -1,0 +1,57 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}Dọn khách{% endblock %}
+{% block main %}<div class="page-wide list-page" data-list-page="don-khach">
+{# B7 TUẤN duyệt mẫu 09/12/2026: gộp khách trùng (chỉ giám đốc), điền thông tin thiếu (chỉ nhắc, không chặn bán). #}
+{{ ui.page_head('Dọn khách', sub='Mỗi khách thật chỉ một mã; khách đang giao dịch đủ MST, SĐT, địa chỉ.', back='/khach-hang') }}
+{% if error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+{% if saved %}{{ ui.toast(saved) }}{% endif %}
+{% if merged %}{{ ui.toast('Đã gộp ' ~ merged) }}{% endif %}
+{{ ui.tiles(tiles, keep_phone=true) }}
+<section class="card list-frame">
+{{ ui.list_tabs(tabs) }}
+{% if tab == 'trung' %}
+{% for g in rows %}<div class="dk-group" data-dk-group>
+<p class="dk-why"><b>Trùng {{ g.why|join(' + ')|lower }}</b>{% if g.active %} · {{ ui.badge('có giao dịch', 'cho') }}{% endif %}</p>
+<div class="table-scroll"><table class="list-table lt-cards dk-table">
+<thead><tr><th>Khách</th><th>MST</th><th>SĐT</th><th class="num">Đơn bán</th><th class="num">Phiếu DV</th><th>Lần cuối</th><th></th></tr></thead><tbody>
+{% for r in g.rows %}<tr{% if r.code == g.keep %} class="dk-keep"{% endif %}>
+<td class="lt-first"><a href="/khach-hang/{{ r.code|urlencode }}"><b>{{ r.name }}</b></a><span class="lt-sub">{{ r.code }}{% if r.address %} · {{ r.address }}{% endif %}</span></td>
+<td><span class="sx-ph">MST </span>{{ r.tax_code or '–' }}</td>
+<td><span class="sx-ph">SĐT </span>{{ r.phones|join(', ') or '–' }}</td>
+<td class="num"><span class="sx-ph">Đơn </span>{{ r.orders }}</td>
+<td class="num"><span class="sx-ph">Phiếu DV </span>{{ r.tickets }}</td>
+<td>{{ r.last.strftime('%d/%m/%Y') if r.last else '–' }}</td>
+<td>{% if r.code == g.keep %}{{ ui.badge('Mã giữ', 'xong') }}{% elif can_merge %}<a class="btn btn-new" href="/khach-hang/don-dep/gop?giu={{ g.keep|urlencode }}&bo={{ r.code|urlencode }}">Gộp vào {{ g.keep }} ›</a>{% endif %}</td>
+</tr>{% endfor %}
+</tbody></table></div>
+<form method="post" action="/khach-hang/don-dep/khong-trung" class="dk-actions">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
+{% for r in g.rows %}<input type="hidden" name="codes" value="{{ r.code }}">{% endfor %}
+<button class="btn btn-ghost">Không phải trùng</button>
+</form></div>
+{% else %}{{ ui.empty('Không còn nhóm khách nào có thể trùng.') }}{% endfor %}
+{% call ui.list_foot(page, 'nhóm') %}<b>{{ page.total }}</b> nhóm{% endcall %}
+<p class="hint">Gom nhóm khi tên giống hệt (bỏ khoảng trắng, hoa thường), hoặc cùng SĐT, hoặc cùng MST. Mã giữ gợi ý = nhiều đơn/phiếu nhất, có MST. {% if can_merge %}Muốn giữ mã kia thì bấm Gộp rồi chọn Đổi chiều.{% else %}Chỉ giám đốc bấm Gộp.{% endif %}</p>
+{% else %}
+{% if rows %}<div class="table-scroll"><table class="list-table lt-cards dk-table">
+<thead><tr><th>Khách</th><th>Giao dịch</th><th>Bổ sung</th></tr></thead><tbody>
+{% for r in rows %}<tr id="k-{{ r.code }}">
+<td class="lt-first"><a href="/khach-hang/{{ r.code|urlencode }}"><b>{{ r.name }}</b></a><span class="lt-sub">{{ r.code }} · thiếu {{ r.lack|join(', ') }}</span></td>
+<td>{{ r.orders }} đơn · {{ r.tickets }} phiếu<span class="lt-sub">lần cuối {{ r.last.strftime('%d/%m/%Y') }}</span></td>
+<td>{% if can_fill %}<form method="post" action="/khach-hang/don-dep/bo-sung/{{ r.code|urlencode }}" class="dk-fill">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ r.version }}">
+{% if 'MST' in r.lack %}<label><b>MST</b><input name="tax_code" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="10 số hoặc 10-3 số"></label>{% endif %}
+{% if 'SĐT' in r.lack %}<label><b>SĐT</b><input name="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="off" placeholder="09xx xxx xxx"></label>{% endif %}
+{% if 'Địa chỉ' in r.lack %}<label><b>Địa chỉ</b><input name="address" maxlength="500" autocomplete="off" placeholder="Số nhà, đường, phường"></label>{% endif %}
+<button class="btn btn-ok">Lưu</button>
+</form>{% else %}–{% endif %}</td>
+</tr>{% endfor %}
+</tbody></table></div>
+{% else %}{{ ui.empty('Khách đang giao dịch đã đủ thông tin.') }}{% endif %}
+{% call ui.list_foot(page, 'khách') %}<b>{{ page.total }}</b> khách{% endcall %}
+<p class="hint">Khách có đơn bán hoặc phiếu dịch vụ trong {{ days }} ngày. Thiếu thông tin chỉ nhắc, không chặn bán hàng. Lưu xong dòng tự biến mất.</p>
+{% endif %}
+</section>
+</div>
+<script src="{{ asset('pager.js') }}" defer></script>
+{% endblock %}

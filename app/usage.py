@@ -161,5 +161,8 @@ def weekly_text(session, base, today=None, now=None):
     idle = idle_screens(today)
     have = data_days(today)
     lines.append(f'Màn không ai mở 30 ngày: {len(idle)}' + (f' (mới có {have} ngày số liệu)' if have < IDLE_DAYS else ''))
+    # B7 (TUẤN duyệt mẫu 09/12/2026): tiến độ dọn khách trong tin tuần.
+    from . import customer_cleanup
+    lines.append(customer_cleanup.weekly_line(session) + f' · {base}/khach-hang/don-dep')
     lines.append(f'Xem: {base}/toc-do?tab=dung')
     return '\n'.join(lines)

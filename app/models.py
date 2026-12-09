@@ -118,6 +118,22 @@ class CustomerContact(Base):
     customer: Mapped[Customer] = relationship(back_populates="contacts")
 
 
+class CustomerNotDuplicate(Base):
+    """B7 Dọn khách (TUẤN duyệt mẫu 09/12/2026): cặp khách đã xếp "Không phải trùng", nhóm gợi ý không hiện lại. code_a < code_b."""
+
+    __tablename__ = "customer_not_duplicates"
+    __table_args__ = (
+        UniqueConstraint("code_a", "code_b", name="uq_customer_not_duplicates_pair"),
+        CheckConstraint("code_a < code_b", name="ck_customer_not_duplicates_order"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code_a: Mapped[str] = mapped_column(ForeignKey("customers.code", name="fk_customer_not_duplicates_a"))
+    code_b: Mapped[str] = mapped_column(ForeignKey("customers.code", name="fk_customer_not_duplicates_b"))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", name="fk_customer_not_duplicates_user"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Product(Base):
     """Danh mục hàng theo mã TD (TD-0001), dùng chung cho Kho, Sales, CARE."""
 
