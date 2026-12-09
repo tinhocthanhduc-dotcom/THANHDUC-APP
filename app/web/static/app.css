@@ -5994,3 +5994,14 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
   .bg-table.lt-cards td.bg-row-act .btn { flex: 1; }
   .bg-table.lt-cards td.bg-row-act .btn + .btn { margin-top: 0; }
 }
+
+/* B7 Dọn khách (TUẤN duyệt mẫu 09/12/2026) */
+.dk-group { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+.dk-why { margin: 0 0 6px; }
+.dk-table tr.dk-keep td { background: color-mix(in srgb, var(--ok, #1e8a4a) 8%, transparent); }
+.dk-actions { margin-top: 8px; display: flex; justify-content: flex-end; }
+.dk-fill { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.dk-fill label { display: flex; flex-direction: column; gap: 2px; flex: 1 1 180px; }
+.dk-fill input { font-size: 16px; }
+.dk-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.dk-pair > div { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 2px; }
