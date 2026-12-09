@@ -38,7 +38,8 @@ def _aggregate(source):
 METRICS = (
     _metric('tho_san_xuat','technician','Thành phẩm làm ra','cái',True,'Số thành phẩm tốt đã nhập kho trong tháng.'),
     _metric('tho_hoan_thanh','technician','Phiếu hoàn thành','lần',True,'Đếm phiếu khác nhau có bước Hoàn thành do bạn thực hiện trong tháng.'),
-    _metric('tho_dung_hen','technician','Đến đúng hẹn','%',True,'Phiếu hoàn thành có hẹn và lượt đến: lượt đầu không trễ quá 30 phút.',mode='ratio'),
+    # B4 (TUẤN duyệt mẫu 09/12/2026): hẹn Sáng/Chiều tính tới hết khung; giờ cụ thể trễ tối đa 30 phút; bỏ phiếu thợ tự tạo + khách mang tới quầy.
+    _metric('tho_dung_hen','technician','Đến đúng hẹn','%',True,'Lượt đầu đến khách trước khi hết khung hẹn (Sáng/Chiều), hoặc trễ không quá 30 phút nếu hẹn giờ cụ thể. Không tính phiếu thợ tự tạo.',mode='ratio'),
     _metric('tho_nhan_viec','technician','Thời gian nhận việc','phút',False,'Trung vị từ mỗi lần giao trong tháng đến bước nhận kế tiếp của chính thợ, trước lần giao mới.',mode='median'),
     _metric('tho_bao_hanh_lai','technician','Bảo hành lại','lần',False,'Phiếu bảo hành tạo trong tháng; quy về người hoàn thành gần nhất của phiếu gốc trước lúc tạo bảo hành.'),
     _metric('tho_tien_thu','technician','Tiền đã thu','đồng',True,'Báo thu đã xác nhận theo ngày thu, gồm VAT; quy về người hoàn thành gần nhất tính đến cuối kỳ.'),
@@ -103,10 +104,16 @@ def people(session,month,user_ids=None):
     return [r for r in rows if 'director' not in r['roles'] and set(r['roles'])&GROUPS.keys()]
 
 
+def _slot_end(slot):
+    from .service_appointments import bounds
+    return bounds(slot)[1].strftime('%H:%M')
+
+
 def _sources(month, keys=None):
     month,end,lo,hi=period(month)
     params=dict(lo=lo,hi=hi,first=month,last=min(end,hi.astimezone(TZ).date()),
-                overdue=timedelta(days=get_settings().pending_alert_days),workdays=list(get_settings().work_days))
+                overdue=timedelta(days=get_settings().pending_alert_days),workdays=list(get_settings().work_days),
+                sang_end=_slot_end('SANG'),chieu_end=_slot_end('CHIEU'))
     sources={}
     def add(key, owner, number, stamp, value, tail, denominator='0'):
         sources[key]=(f"select '{key}'::text as key, ({owner})::integer as owner, ({number})::text as number, "
@@ -120,8 +127,12 @@ def _sources(month, keys=None):
     completion_from=f'from ({completed}) c join service_tickets t on t.id=c.ticket_id'
     add('tho_hoan_thanh','c.actor_id','t.number','t.created_at','1',completion_from)
     add('tho_dung_hen','c.actor_id','t.number','v.first_at',
-        "case when v.first_at<=t.appointment_at+interval '30 minutes' then 1 else 0 end",
-        completion_from+" join (select ticket_id,min(started_at) first_at from service_visits where started_at<:hi group by ticket_id) v on v.ticket_id=t.id where t.appointment_at is not null",'1')
+        "case when v.first_at<=(case t.appointment_slot "
+        "when 'SANG' then ((t.appointment_at at time zone 'Asia/Ho_Chi_Minh')::date+cast(:sang_end as time)) at time zone 'Asia/Ho_Chi_Minh' "
+        "when 'CHIEU' then ((t.appointment_at at time zone 'Asia/Ho_Chi_Minh')::date+cast(:chieu_end as time)) at time zone 'Asia/Ho_Chi_Minh' "
+        "else t.appointment_at+interval '30 minutes' end) then 1 else 0 end",
+        completion_from+" join (select ticket_id,min(started_at) first_at from service_visits where started_at<:hi group by ticket_id) v on v.ticket_id=t.id"
+        " where t.appointment_at is not null and not t.tech_created and not t.counter_intake",'1')
     add('tho_nhan_viec','s.assignee_id','t.number','s.at','extract(epoch from (a.at-s.at))/60',"""from service_steps s join service_tickets t on t.id=s.ticket_id
         join lateral (select n.at from service_steps n where n.ticket_id=s.ticket_id and n.to_status='DA_NHAN'
           and n.actor_id=s.assignee_id and (n.at,n.id)>(s.at,s.id) and n.at<:hi

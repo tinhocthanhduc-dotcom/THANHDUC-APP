@@ -101,7 +101,13 @@ def test_previous_repairer_and_distance_count(db, people):
 def test_dispatch_page_quick_assign_logs_follow_or_other(db, people, client):
     p = people
     t = new_ticket(db, p)
+    soon = service_tickets._now() + timedelta(days=1)
     service_login(client, p['dispatcher'])
+    # B4: phiếu chưa có hẹn không có nút giao nhanh, chỉ có "Hẹn khách + giao ›".
+    page = client.get('/dieu-phoi?view=new').text
+    assert f'href="/dich-vu/{t.id}#service-assign" data-need-appointment' in page and f'action="/dich-vu/{t.id}/assign"' not in page
+    t.appointment_at, t.appointment_slot = soon, 'GIO'
+    db.commit()
     page = client.get('/dieu-phoi?view=new').text
     assert 'Nên giao' in page and 'Thợ khác ›' in page and 'Sắp trễ hẹn' in page
     block = page[page.index(f'action="/dich-vu/{t.id}/assign"'):]
@@ -115,6 +121,8 @@ def test_dispatch_page_quick_assign_logs_follow_or_other(db, people, client):
     assert 'Đã giao' in client.get(res.headers['location']).text
     # Chọn thợ khác gợi ý, có lý do: thống kê ghi lại.
     t2 = new_ticket(db, p)
+    t2.appointment_at, t2.appointment_slot = soon, 'GIO'
+    db.commit()
     other = p['phong'].id if int(assignee) != p['phong'].id else p['a'].id
     page = client.get(f'/dich-vu/{t2.id}').text
     assert 'Gợi ý:' in page and 'Lý do chọn thợ khác' in page

@@ -120,7 +120,9 @@
   {{ suggest_box() }}
   <div class="field-group" role="group" aria-label="Chọn thợ"><p class="group-label">Chọn thợ · số việc đang mở</p><div class="seg svc-techs">
     {% for tech in technicians %}{% set rk = tech_ranks.get(tech.id) %}<label class="dp-rank"><input type="radio" name="assignee_id" value="{{ tech.id }}" {% if (failed_action == 'assign' and form.get('assignee_id', '')|string == tech.id|string) or (failed_action != 'assign' and (t.assignee_id == tech.id or (not t.assignee_id and rk and rk.best))) %}checked{% endif %} required><span>{{ tech.full_name }}<small>{{ counts.get(tech.id, 0) }} việc đang mở</small>{% if rk %}{% set extra = rk.blocked or ([rk.near] + (rk.free.split(' · ')[1:]))|select|join(' · ') %}{% if extra %}<small class="dp-rank-x">{{ extra }}</small>{% endif %}{% endif %}</span></label>{% endfor %}
-  </div></div>{{ other_reason() }}{{ note('assign', 'Ghi chú cho thợ') }}{% if not next_step or next_step.primary.form!='service-assign' %}<button class="btn-ok">Giao thợ</button>{% endif %}
+  </div></div>{# B4 (TUẤN duyệt mẫu 09/12/2026): phiếu chưa có hẹn phải chọn hẹn khi giao thợ #}
+  {% if needs_appointment %}<div data-assign-appointment>{% with ap_form=form if failed_action=='assign' else {}, returning=false %}{% include 'hen_khach.jinja' %}{% endwith %}</div>{% elif t.appointment_at %}<p class="hint" data-assign-appointment-set>Hẹn: <b>{{ t.appointment_at|appointment_label(t.appointment_slot) }}</b></p>{% endif %}
+  {{ other_reason() }}{{ note('assign', 'Ghi chú cho thợ') }}{% if not next_step or next_step.primary.form!='service-assign' %}<button class="btn-ok">Giao thợ</button>{% endif %}
 </form>
 {% else %}<h2 class="nb-title">{% if owed %}Thu {{ owed|money }} đ và báo thu{% else %}{{ svc_next[1] }}{% endif %}</h2>{% endif %}
 {# TUẤN 07/11/2026: lúc đang làm, hiện 3 bước Lưu tiền → Ảnh sau sửa → Hoàn thành để thợ biết đang ở đâu. #}
