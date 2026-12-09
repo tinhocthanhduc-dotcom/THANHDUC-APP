@@ -12,7 +12,7 @@
 <button class="btn-ok">Lưu chi phí</button></form></details>{% endif %}
 {% if exp.financial and exp.rows %}<p class="hint">Duyệt và chi ở <a href="/chi-phi-tho">Chi phí phát sinh</a>.</p>{% endif %}
 </section>
-{% if exp.profit %}{% set p=exp.profit %}<section class="card doc-card cp-profit" data-order-profit aria-label="Lãi đơn"><div class="doc-card-head"><h2 class="doc-h">{{ 'Lãi phiếu' if exp.action.startswith('/dich-vu') else 'Lãi đơn' }}</h2><span class="hint">chỉ GĐ · KT</span></div>
+{% if exp.profit %}{% set p=exp.profit %}{% set is_dv=exp.action.startswith('/dich-vu') %}{# Rà giao diện 09/12 đợt 3 (TUẤN chọn B): đơn bán ghi "Lãi thực tế" để khỏi lẫn với khung "Lãi dự kiến" (_gia_von.jinja). Chỉ đổi chữ, không đổi cách tính. #}<section class="card doc-card cp-profit" data-order-profit aria-label="{{ 'Lãi phiếu' if is_dv else 'Lãi thực tế' }}"><div class="doc-card-head"><h2 class="doc-h">{{ 'Lãi phiếu' if is_dv else 'Lãi thực tế' }}</h2><span class="hint">chỉ GĐ · KT</span></div>
 <dl class="totals"><dt>Doanh thu chưa VAT</dt><dd>{{ p.revenue|money }}</dd><dt>− Giá vốn hàng (sổ kho)</dt><dd>{{ p.goods|money }}</dd><dt>− Chi phí phát sinh đã duyệt</dt><dd>{{ p.expenses|money }}</dd>
-<dt class="tot-main">Lãi gộp</dt><dd class="tot-main">{{ p.profit|money }}{% if p.pct is not none %} · {{ p.pct|string|replace('.',',') }}%{% endif %}</dd>{% if p.pending %}<dt>Chờ duyệt (chưa tính)</dt><dd>{{ p.pending|money }}</dd>{% endif %}</dl></section>{% endif %}
+<dt class="tot-main">{{ 'Lãi gộp' if is_dv else 'Lãi thực tế' }}</dt><dd class="tot-main">{{ p.profit|money }}{% if p.pct is not none %} · {{ p.pct|string|replace('.',',') }}%{% endif %}</dd>{% if p.pending %}<dt>Chờ duyệt (chưa tính)</dt><dd>{{ p.pending|money }}</dd>{% endif %}</dl>{% if not is_dv %}<p class="hint cp-profit-note">Theo hàng đã giao trong sổ kho, đã trừ chi phí phát sinh. Khác "Lãi dự kiến" vì tính cả dòng không có giá vốn.</p>{% endif %}</section>{% endif %}
 {% endif %}

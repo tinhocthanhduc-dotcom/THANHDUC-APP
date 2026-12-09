@@ -99,10 +99,10 @@ def test_web_confirm_form_asks_reason_and_shows_margin_only_to_director(client, 
     row = make(db, p)
     service_login(client, p['sales'])
     html = client.get(f'/don-ban/{row.id}').text
-    assert 'name="below_cost_reason"' in html and 'Dưới giá vốn' in html and 'Lãi gộp' not in html and '200.000' not in html
+    assert 'name="below_cost_reason"' in html and 'Dưới giá vốn' in html and 'Lãi gộp' not in html and 'Lãi dự kiến' not in html and '200.000' not in html
     service_login(client, p['director'])
     html = client.get(f'/don-ban/{row.id}').text
-    assert 'Lãi gộp' in html and 'lỗ 20.000' in html
+    assert 'Lãi gộp' in html and 'Lãi dự kiến' in html and 'lỗ 20.000' in html
 
 
 def test_quote_view_warns(client, db, stocked):
@@ -111,7 +111,7 @@ def test_quote_view_warns(client, db, stocked):
     assert below_cost.summary(db, q)['below'][0]['margin'] == -20000
     service_login(client, p['sales'])
     html = client.get(f'/bao-gia/{q.id}').text
-    assert 'Dưới giá vốn' in html and 'Lãi gộp' not in html
+    assert 'Dưới giá vốn' in html and 'Lãi gộp' not in html and 'Lãi dự kiến' not in html
 
 
 def test_director_sees_it_in_alerts_and_morning_report(db, stocked, monkeypatch):

@@ -1,4 +1,4 @@
-{% extends 'base.jinja' %}
+{% from '_icon_anh.jinja' import cam, pic %}{% extends 'base.jinja' %}
 {% import '_ui.jinja' as ui %}
 {% block title %}Soạn bài mạng xã hội{% endblock %}
 {# TUẤN duyệt mẫu M2 ngày 07/11/2026: chọn bài/sản phẩm trên web, chọn mẫu ảnh, máy viết 3 bản và ghép ảnh. #}
@@ -24,7 +24,7 @@
 <p class="hint">Sản phẩm: ảnh sản phẩm trên web, nền trắng. Mẹo sửa lỗi: ảnh đại diện của bài. Trước và sau: 2 ảnh thợ chụp. Ưu đãi: chỉ có chữ, không ghi giá.</p>
 </section>
 <section class="card dw-photos" data-dw-photos data-max="2" data-dw-tieu-de="Trước khi sửa,Sau khi sửa">
-<div class="bar"><b>Ảnh</b> <span class="hint" data-dw-anh-goi-y>(Trước và sau: đúng 2 ảnh. Mẫu khác: không bắt buộc)</span><span class="photo-btns"><label class="btn photo-capture">📷 Chụp ảnh<input type="file" accept="image/*" capture="environment" data-dw-add data-tech-camera></label><label class="btn photo-capture">🖼 Chọn ảnh<input type="file" accept="image/jpeg,image/png,image/webp,image/heic" multiple data-dw-add data-tech-camera></label></span></div>
+<div class="bar"><b>Ảnh</b> <span class="hint" data-dw-anh-goi-y>(Trước và sau: đúng 2 ảnh. Mẫu khác: không bắt buộc)</span><span class="photo-btns"><label class="btn photo-capture">{{ cam('Chụp ảnh') }}<input type="file" accept="image/*" capture="environment" data-dw-add data-tech-camera></label><label class="btn photo-capture">{{ pic('Chọn ảnh') }}<input type="file" accept="image/jpeg,image/png,image/webp,image/heic" multiple data-dw-add data-tech-camera></label></span></div>
 <input type="file" name="anh" multiple hidden accept="image/*">
 <div class="dw-ph-list" data-dw-list></div>
 <p class="hint" data-dw-note data-empty="Chưa chọn ảnh. Mẫu Sản phẩm và Mẹo để trống thì lấy ảnh đang có trên web."></p>
