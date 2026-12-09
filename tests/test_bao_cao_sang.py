@@ -169,3 +169,33 @@ def test_overview_shows_five_numbers_for_director_only(db, people, client):
     service_login(client, p['finance'])      # kế toán xem Tổng quan nhưng không có khối 5 số
     page = client.get('/tong-quan')
     assert page.status_code == 200 and '5 số chính' not in page.text
+
+
+def test_money_discipline_stale_receipts_and_unclosed_days(db, people):
+    """B3 kỷ luật tiền (TUẤN duyệt 09/12/2026): báo thu chờ quá 24 giờ + ngày làm việc chưa chốt sổ, trong tin sáng."""
+    from app.models import DayClosing, SalesOrder, SalesReceipt
+    p = people
+    order = db.scalar(select(SalesOrder).limit(1))
+    if order is None:
+        received(db, p, qty=30, vat=0)
+        fee(db, p, 250000)
+        order = db.scalar(select(SalesOrder).limit(1))
+    for i, hours in enumerate((50, 30, 2)):
+        db.add(SalesReceipt(number=f'BT-K{i}', order_id=order.id, amount=100000 * (i + 1), method='TIEN_MAT', status='CHO_XAC_NHAN',
+                            received_at=MONDAY, reported_by=p['sales'].id, reported_at=AT - timedelta(hours=hours)))
+    first = MONDAY - timedelta(days=svc.CLOSE_LOOKBACK)
+    for i in range(svc.CLOSE_LOOKBACK):
+        day = first + timedelta(days=i)
+        if day != date(2026, 10, 16):    # chừa thứ Sáu 16/10 chưa chốt
+            db.add(DayClosing(day=day, status='DA_CHOT', closed_by=p['director'].id, closed_at=AT))
+    db.commit()
+    md = svc.money_discipline(db, MONDAY, AT)
+    assert (md['stale_count'], md['stale_amount']) == (2, 300000)          # phiếu báo 2 giờ trước chưa tính
+    assert md['stale_oldest']['number'] == 'BT-K0' and md['stale_oldest']['hours'] == 50
+    assert md['unclosed'] == [date(2026, 10, 16)]
+    text = svc.render_text(svc.build(db, p['director'], MONDAY, AT))
+    assert '⚠️ Quá 24 giờ: 2 phiếu · 300.000đ (lâu nhất 2 ngày, ' in text
+    assert '⚠️ Chưa chốt sổ: 1 ngày (16/10)' in text
+    db.add(DayClosing(day=date(2026, 10, 16), status='DA_CHOT', closed_by=p['director'].id, closed_at=AT))
+    db.commit()
+    assert '✓ Đã chốt sổ đến hôm qua' in svc.render_text(svc.build(db, p['director'], MONDAY, AT))

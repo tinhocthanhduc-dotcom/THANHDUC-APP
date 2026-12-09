@@ -91,6 +91,35 @@ def _prev_month_window(start: date, end: date) -> tuple[date, date]:
     return prev_start, prev_start.replace(day=min(end.day, prev_end_of_month.day))
 
 
+STALE = timedelta(hours=24)   # báo thu chờ xác nhận quá mốc này (B3 kỷ luật tiền, TUẤN duyệt 09/12/2026)
+CLOSE_LOOKBACK = 14           # xét ngày chưa chốt sổ trong 14 ngày gần nhất
+
+
+def money_discipline(session, today: date, now: datetime) -> dict:
+    """Báo thu chờ quá 24 giờ và ngày làm việc chưa chốt sổ. Chỉ đọc; dùng cho tin sáng và Tổng quan (GĐ + kế toán)."""
+    from .models import DayClosing
+    r = SalesReceipt
+    stale = (r.status == 'CHO_XAC_NHAN', r.reported_at < now - STALE)
+    count, amount = session.execute(select(func.count(), func.coalesce(func.sum(r.amount), 0)).where(*stale)).one()
+    oldest = None
+    if count:
+        row = session.execute(select(r.number, r.reported_at, User.full_name).join(User, User.id == r.reported_by)
+                              .where(*stale).order_by(r.reported_at, r.id).limit(1)).one()
+        oldest = dict(number=row.number, hours=int((now - row.reported_at).total_seconds() // 3600), by=row.full_name)
+    first = today - timedelta(days=CLOSE_LOOKBACK)
+    closed = set(session.scalars(select(DayClosing.day).where(DayClosing.status == 'DA_CHOT', DayClosing.day >= first, DayClosing.day < today)))
+    holidays = set(session.scalars(select(AttendanceHoliday.day).where(AttendanceHoliday.day >= first, AttendanceHoliday.day < today)))
+    work = get_settings().work_days
+    unclosed = [first + timedelta(days=i) for i in range(CLOSE_LOOKBACK)]
+    unclosed = [d for d in unclosed if d.weekday() in work and d not in holidays and d not in closed]
+    label = ', '.join(x.strftime('%d/%m') for x in unclosed[:4]) + (' …' if len(unclosed) > 4 else '')
+    return dict(stale_count=int(count), stale_amount=int(amount), stale_oldest=oldest, unclosed=unclosed, unclosed_label=label)
+
+
+def _age(hours: int) -> str:
+    return f'{hours // 24} ngày' if hours >= 48 else f'{hours} giờ'
+
+
 def build(session, user, today: date, now: datetime | None = None) -> dict:
     """Số liệu báo cáo sáng cho giám đốc. today = ngày gửi (giờ VN)."""
     with session.no_autoflush:
@@ -142,6 +171,7 @@ def build(session, user, today: date, now: datetime | None = None) -> dict:
                                             .where(opened, t.appointment_at.is_not(None), appt_day == today)).one()
 
         approvals = _approvals(session, user, start, end)
+        discipline = money_discipline(session, today, now)
 
     from . import below_cost
     below_rows = below_cost.recent(session, start, end) if has_role(user, 'director') else []
@@ -160,7 +190,7 @@ def build(session, user, today: date, now: datetime | None = None) -> dict:
         late_rows=[dict(number=r.number, customer=r.name, tech=r.full_name, minutes=int((now - r.due_at).total_seconds() // 60))
                    for r in late_rows],
         appointments=int(appts), appointments_free=int(appts_free),
-        below_cost=below_rows)
+        below_cost=below_rows, **discipline)
 
 
 def _approvals(session, user, start: date, end: date) -> dict:
@@ -233,6 +263,7 @@ def five_lines(d: dict) -> list[str]:
     lines += [f"3️⃣ Tiền đã thu: {_money(d['income'])}",
               (f"   Chờ KT xác nhận: {d['pending_count']} phiếu · {_short(d['pending_amount'])}" if d['pending_count']
                else '   Chờ KT xác nhận: không có'),
+              *discipline_lines(d),
               f"4️⃣ Nợ quá hạn: {_money(d['overdue_total'])}" if d['overdue_total'] else '4️⃣ Nợ quá hạn: không có',
               f"   Tổng khách nợ: {_short(d['debt_total'])}"]
     if d['late']:
@@ -242,6 +273,22 @@ def five_lines(d: dict) -> list[str]:
     else:
         lines.append('5️⃣ Việc trễ: không có phiếu quá hẹn')
     return lines
+
+
+def discipline_lines(d: dict) -> list[str]:
+    """Hai dòng kỷ luật tiền dưới mục 3 (B3, TUẤN duyệt 09/12/2026)."""
+    out = []
+    if d.get('stale_count'):
+        o = d['stale_oldest']
+        out.append(f"   ⚠️ Quá 24 giờ: {d['stale_count']} phiếu · {_short(d['stale_amount'])} (lâu nhất {_age(o['hours'])}, {_first_name(o['by'])})")
+    days = d.get('unclosed')
+    if days is None:
+        return out
+    if days:
+        out.append(f"   ⚠️ Chưa chốt sổ: {len(days)} ngày ({d['unclosed_label']})")
+    else:
+        out.append('   ✓ Đã chốt sổ đến hôm qua')
+    return out
 
 
 def _late(minutes: int) -> str:
