@@ -127,3 +127,14 @@ def pytest_collection_modifyitems(config, items):
         (keep if i % total == index - 1 else skip).append(item)
     config.hook.pytest_deselected(items=skip)
     items[:] = keep
+
+
+@pytest.fixture(scope='session')
+def chromium():
+    """Một Chromium (playwright) cho mọi file test_e2e_*.py; khai báo ở đây để hai file không mở hai playwright cùng lúc."""
+    sync_api = pytest.importorskip('playwright.sync_api')
+    with sync_api.sync_playwright() as pw:
+        exe = os.environ.get('TD_E2E_CHROMIUM')
+        browser = pw.chromium.launch(**({'executable_path': exe} if exe else {}))
+        yield browser
+        browser.close()

@@ -65,7 +65,7 @@ jobs:
       - name: Test trên màn điện thoại
         env:
           TD_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/thanhduc_test
-        run: pytest -q tests/test_e2e_dien_thoai.py
+        run: pytest -q tests/test_e2e_*.py
 
   test:
     # Chia ~1.700 test thành 5 phần chạy song song, mỗi phần có PostgreSQL riêng.

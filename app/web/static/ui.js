@@ -71,6 +71,8 @@
     syncLock();
     if (window.MutationObserver) new MutationObserver(syncLock).observe(button, { attributes: true, attributeFilter: ['disabled'] });
     function explainLock() {
+      // Thanh này đã gửi, không còn "Đang gửi…" mà nút vẫn bị khóa chống bấm lại: không bắt thợ tải lại trang.
+      if (box.dataset.swipeSent && button.form && button.form.dataset.submitting) { unstick('Lần gửi trước chưa xong. Vuốt lại lần nữa.'); return; }
       if (button.dataset.photoBusy) { if (lockToast) lockToast.remove(); lockToast = window.tdToast('Đang nén ảnh, chờ 1–2 giây rồi vuốt lại'); return; }
       // Ảnh màn thợ đang tải lên (technician-photos.js): trước đây báo "Còn thiếu: ảnh…" dù thợ vừa chụp xong.
       if (document.querySelector('.tech-photo[data-uploading]')) { if (lockToast) lockToast.remove(); lockToast = window.tdToast('Ảnh đang tải lên, chờ vài giây rồi vuốt lại'); return; }
@@ -119,17 +121,30 @@
         // 60 giây vẫn chưa có trả lời mới mở khóa hẳn cho vuốt lại (máy chủ chặn trùng bằng form_key + số phiên bản).
         busyTimer = setTimeout(function () {
           window.tdToast('Mạng chậm, vẫn đang gửi… đừng tắt màn hình');
-          busyTimer = setTimeout(function () {
-            busy(false);
-            button.disabled = false;
-            if (button.form) delete button.form.dataset.submitting;
-            window.tdToast('Chưa gửi được. Kiểm tra mạng rồi vuốt lại.', 'bad');
-          }, 40000);
+          busyTimer = setTimeout(function () { unstick('Chưa gửi được. Kiểm tra mạng rồi vuốt lại.'); }, 40000);
         }, 20000);
       } else {
         if (label !== null) button.textContent = label;
         label = null; setX(0);
       }
+    }
+    // Mở khóa hẳn để vuốt lại: bỏ cả khóa chống bấm lại của base.jinja (máy chủ chặn trùng bằng form_key).
+    function unstick(message) {
+      busy(false);
+      delete box.dataset.swipeSent;
+      button.disabled = false;
+      if (button.form) delete button.form.dataset.submitting;
+      syncLock();
+      window.tdToast(message, 'bad');
+    }
+    // Lỗi TUẤN 09/12 "nút vuốt đôi khi bị đứng": vuốt xong (Đang gửi…) rồi tắt màn hình/mở Zalo, quay lại trang thì
+    // reset() trả thanh về đầu và hủy luôn hẹn giờ mở khóa 60 giây, nhưng nút vẫn bị khóa "chống bấm lại" (base.jinja):
+    // thanh xám, chạm vào chỉ báo "Còn thiếu…", phải tải lại trang. Nay quay lại lúc đang gửi thì vẫn để "Đang gửi…"
+    // (trang mới có thể sắp mở); 8 giây sau vẫn ở trang này nghĩa là lần gửi bị mất khi tắt màn hình: mở khóa cho vuốt lại.
+    var BACK_WAIT = 8000;
+    function backWhileBusy() {
+      clearTimeout(busyTimer);
+      busyTimer = setTimeout(function () { unstick('Chưa chắc đã gửi xong. Vuốt lại để gửi.'); }, BACK_WAIT);
     }
     function done() {
       buzz(40);
@@ -137,7 +152,9 @@
       setX(maxX());
       busy(true);
       var form = button.form, wasSubmitting = form && form.dataset.submitting;
+      box.dataset.swipeSent = '1';
       if (!submit()) {
+        delete box.dataset.swipeSent;
         busy(false);
         // Vuốt hết mà không gửi, cũng không có ô nào báo thiếu: nói rõ thay vì để nút tròn lặng lẽ bật về.
         if (wasSubmitting) { delete form.dataset.submitting; button.disabled = false; window.tdToast('Lần gửi trước chưa xong. Vuốt lại lần nữa.', 'bad'); }
@@ -157,7 +174,9 @@
     var TOUCH = 'ontouchstart' in window;
     function reset() {
       if (drag && drag.capture != null) { try { box.releasePointerCapture(drag.capture); } catch (e) { /* đã nhả */ } }
-      drag = null; box.classList.remove('swipe-drag'); busy(false); syncLock();
+      drag = null; box.classList.remove('swipe-drag');
+      if (box.classList.contains('swipe-busy')) backWhileBusy(); else busy(false);
+      syncLock();
     }
     function begin(id, clientX, clientY, capture) {
       if (box.classList.contains('swipe-busy')) return false;

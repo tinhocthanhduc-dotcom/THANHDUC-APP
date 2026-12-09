@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from e2e_helpers import chromium, live_server, login, no_side_scroll, phone, swipe  # noqa: F401
+from e2e_helpers import live_server, login, no_side_scroll, phone, swipe  # noqa: F401
 from test_my_work import people, purchase_people, ticket  # noqa: F401
 from conftest import PASSWORD
 from app.models import SalesReceipt, ServiceTicket

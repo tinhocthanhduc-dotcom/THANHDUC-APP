@@ -3,7 +3,6 @@
 Không có gói playwright thì các test dùng file này tự bỏ qua (5 phần test thường không cài trình duyệt);
 CI có job "e2e" riêng cài playwright + Chromium rồi chạy tests/test_e2e_*.py.
 """
-import os
 import socket
 import threading
 import time
@@ -40,15 +39,6 @@ def live_server(engine):
     yield f'http://127.0.0.1:{port}'
     server.should_exit = True
     thread.join(timeout=10)
-
-
-@pytest.fixture(scope='session')
-def chromium():
-    with sync_api.sync_playwright() as pw:
-        exe = os.environ.get('TD_E2E_CHROMIUM')
-        browser = pw.chromium.launch(**({'executable_path': exe} if exe else {}))
-        yield browser
-        browser.close()
 
 
 @pytest.fixture
