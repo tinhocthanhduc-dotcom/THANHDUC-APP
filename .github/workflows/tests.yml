@@ -37,6 +37,36 @@ jobs:
           alembic check
           alembic downgrade base
 
+  e2e:
+    # B6 (rà soát 08/12/2026): luồng thợ và báo thu bấm bằng Chromium cỡ điện thoại, vuốt bằng cảm ứng thật.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: thanhduc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt playwright==1.63.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Test trên màn điện thoại
+        env:
+          TD_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/thanhduc_test
+        run: pytest -q tests/test_e2e_dien_thoai.py
+
   test:
     # Chia ~1.700 test thành 5 phần chạy song song, mỗi phần có PostgreSQL riêng.
     runs-on: ubuntu-latest
