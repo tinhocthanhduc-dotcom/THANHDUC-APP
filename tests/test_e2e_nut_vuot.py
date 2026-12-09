@@ -105,3 +105,17 @@ def test_quay_lai_khi_khong_gui_gi_van_vuot_binh_thuong(page):
     swipe(page, '.swipe')
     page.wait_for_function("document.querySelector('.swipe').classList.contains('swipe-busy')")
     sent(page, 1)
+
+
+def test_thanh_bi_khoa_vuot_thi_bao_ly_do_ngay_tren_thanh(page):
+    """TUẤN 10/12 "vuốt qua mà nút đứng yên không phản ứng gì": lý do khóa chỉ hiện ở thông báo trên đầu màn hình."""
+    page.evaluate('''() => { const b = document.querySelector('.swipe'); b.dataset.why = 'Còn thiếu ảnh sau khi sửa';
+      b.querySelector('button').disabled = true; }''')
+    page.wait_for_function("document.querySelector('.swipe').classList.contains('swipe-locked')")
+    swipe(page, '.swipe')
+    s = state(page)
+    assert s['text'] == 'Còn thiếu ảnh sau khi sửa' and not s['busy'], s
+    assert page.evaluate("document.querySelector('.swipe').classList.contains('swipe-why')")
+    sent(page, 0)
+    # Vài giây sau thanh trở lại chữ cũ.
+    page.wait_for_function("document.querySelector('.swipe button').textContent.trim() === 'Vuốt để Hoàn thành'", timeout=6000)

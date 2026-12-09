@@ -70,12 +70,35 @@
     function syncLock() { box.classList.toggle('swipe-locked', locked()); }
     syncLock();
     if (window.MutationObserver) new MutationObserver(syncLock).observe(button, { attributes: true, attributeFilter: ['disabled'] });
+    // TUẤN 10/12 "vuốt qua mà nút đứng yên không phản ứng gì": thanh bị khóa thì nút tròn không chạy và lý do chỉ hiện
+    // ở thông báo trên đầu màn hình, xa ngón cái nên thợ không thấy. Nay lý do hiện ngay trên thanh vuốt vài giây,
+    // nút tròn lắc nhẹ, kèm thông báo như cũ.
+    var flashTimer = null, flashLabel = null;
+    function flash(text) {
+      if (flashLabel === null) flashLabel = button.textContent;
+      button.textContent = text.length > 60 ? text.slice(0, 58) + '…' : text;
+      box.classList.remove('swipe-why'); void box.offsetWidth; box.classList.add('swipe-why');
+      buzz(60);
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(endFlash, 3000);
+    }
+    function endFlash() {
+      clearTimeout(flashTimer);
+      box.classList.remove('swipe-why');
+      if (flashLabel !== null) button.textContent = flashLabel;
+      flashLabel = null;
+    }
+    function tell(text, kind) {
+      flash(text);
+      if (lockToast) lockToast.remove();  // chạm nhiều lần không chồng nhiều thông báo
+      lockToast = window.tdToast(text, kind);
+    }
     function explainLock() {
       // Thanh này đã gửi, không còn "Đang gửi…" mà nút vẫn bị khóa chống bấm lại: không bắt thợ tải lại trang.
       if (box.dataset.swipeSent && button.form && button.form.dataset.submitting) { unstick('Lần gửi trước chưa xong. Vuốt lại lần nữa.'); return; }
-      if (button.dataset.photoBusy) { if (lockToast) lockToast.remove(); lockToast = window.tdToast('Đang nén ảnh, chờ 1–2 giây rồi vuốt lại'); return; }
+      if (button.dataset.photoBusy) { tell('Đang nén ảnh, chờ 1–2 giây rồi vuốt lại'); return; }
       // Ảnh màn thợ đang tải lên (technician-photos.js): trước đây báo "Còn thiếu: ảnh…" dù thợ vừa chụp xong.
-      if (document.querySelector('.tech-photo[data-uploading]')) { if (lockToast) lockToast.remove(); lockToast = window.tdToast('Ảnh đang tải lên, chờ vài giây rồi vuốt lại'); return; }
+      if (document.querySelector('.tech-photo[data-uploading]')) { tell('Ảnh đang tải lên, chờ vài giây rồi vuốt lại'); return; }
       var why = box.dataset.why || 'Chưa đủ điều kiện';
       var target = document.getElementById(button.getAttribute('aria-describedby') || '');
       if (target) {
@@ -83,9 +106,7 @@
         if (missing.length) why = 'Còn thiếu: ' + missing.join('; ');
         try { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { target.scrollIntoView(); }
       }
-      // Chạm nhiều lần không chồng nhiều thông báo đỏ.
-      if (lockToast) lockToast.remove();
-      lockToast = window.tdToast(why, 'bad');
+      tell(why, 'bad');
     }
     function submit() {
       var form = button.form;
@@ -115,6 +136,7 @@
       clearTimeout(busyTimer);
       box.classList.toggle('swipe-busy', on);
       if (on) {
+        endFlash();
         label = button.textContent; button.textContent = 'Đang gửi…';
         // TUẤN 16/11: gửi kèm ảnh qua 4G có khi quá 20 giây. Trước đây 20 giây là trả thanh về nhưng nút vẫn bị khóa
         // "chống bấm lại" (base.jinja) nên vuốt lại không được mà không báo gì. Nay 20 giây chỉ báo đang chờ;
