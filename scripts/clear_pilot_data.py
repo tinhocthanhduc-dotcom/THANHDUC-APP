@@ -30,6 +30,7 @@ KEEP = {
     "pl_settings",  # 0089: lương giám đốc mục tiêu là cấu hình
     "quote_terms",  # 0110: điều kiện bảo hành trên báo giá là cấu hình
     "awai_user_links",  # 0119: mã gắn nhân viên AWAI là cấu hình (như ai_keys)
+    "customer_not_duplicates",  # 0123: cặp khách đã xếp "không trùng" (B7 Dọn khách) đi theo danh bạ khách
     "dot_permissions",  # 0117: bảng quyền Dot là cấu hình
     "approval_limits",  # 0091: hạn mức duyệt là cấu hình giám đốc đặt
     "repair_groups", "repair_models", "price_services", "repair_prices", "repair_options", "repair_symptoms",  # 0092: bảng giá chung là cấu hình
@@ -51,7 +52,7 @@ WIPE = {
     "quotes", "attachments", "service_steps", "service_tickets", "stock_ledger", "stock_balances",
     "stock_doc_lines", "stock_docs", "doc_counters",
 }
-CUSTOMER_TABLES = ["equipment", "customer_sites", "customer_contacts", "customer_phones", "customers"]
+CUSTOMER_TABLES = ["customer_not_duplicates", "equipment", "customer_sites", "customer_contacts", "customer_phones", "customers"]
 PRODUCT_TABLES = ["equipment", "stock_min_levels", "production_bom_lines", "production_boms", "products"]
 TEST_CUSTOMERS = "(select code from customers where is_test)"
 TEST_PRODUCTS = "(select code from products where is_test)"
@@ -151,6 +152,7 @@ def _run(session, args) -> None:
         session.execute(text('delete from equipment where serial = any(:serials)'), {'serials': sale_equipment})
     if not args.xoa_khach:
         session.execute(text(f"update customers set merged_into = null where merged_into in {TEST_CUSTOMERS}"))
+        session.execute(text(f"delete from customer_not_duplicates where code_a in {TEST_CUSTOMERS} or code_b in {TEST_CUSTOMERS}"))
         session.execute(text(f"delete from equipment where customer_code in {TEST_CUSTOMERS}"))
         for t in ("customer_sites", "customer_contacts", "customer_phones"):
             session.execute(text(f"delete from {t} where customer_code in {TEST_CUSTOMERS}"))
