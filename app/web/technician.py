@@ -440,6 +440,29 @@ def ticket(request:Request,ticket_id:int,user:User=Depends(technician_user),sess
     return _detail(request,session,user,ticket_id,technician_view=True)
 
 
+# B2 làm sạch lãi (TUẤN duyệt mẫu 09/12/2026): Mực định kỳ phải ghi hộp mực đã giao, hoặc chọn lý do (không chặn cứng).
+def _ink_check(session, ticket_id, shown):
+    from decimal import Decimal, InvalidOperation
+    from ..models import ServiceLine
+    t = session.get(ServiceTicket, ticket_id)
+    if t.kind != 'MUC_DINH_KY':
+        return shown['note']
+    def qty(v):
+        try:
+            return Decimal(str(v).replace(',', '.') or 0)
+        except InvalidOperation:
+            return Decimal(0)
+    if any(qty(m['qty']) > 0 for m in shown['materials']):
+        return shown['note']
+    if session.scalar(select(ServiceLine.id).where(ServiceLine.ticket_id == t.id, ServiceLine.kind == 'VAT_TU', ServiceLine.qty > 0).limit(1)):
+        return shown['note']
+    reason = shown.get('khong_hop_muc', '')
+    if len(reason) < 3:
+        raise BusinessError('INK_REQUIRED', 'Chưa ghi hộp mực đã giao khách. Ghi số hộp mực, hoặc chọn lý do không có hộp mực.')
+    tag = 'Không ghi hộp mực: ' + reason
+    return f"{shown['note']}. {tag}" if shown['note'].strip() else tag
+
+
 @router.post('/tho/phieu/{ticket_id}/hoan-thanh')
 def complete(request: Request, ticket_id: int, form=Depends(checked_form),
              user: User = Depends(technician_user), session: Session = Depends(get_session)):
@@ -478,6 +501,8 @@ def complete(request: Request, ticket_id: int, form=Depends(checked_form),
             # Mực định kỳ không có báo cáo sửa (mẫu LoaiDvTho TUẤN duyệt 27/10/2026): phiếu ghi sẵn việc đã làm.
             if session.get(ServiceTicket,ticket_id).kind=='MUC_DINH_KY' and not shown['fix_done']:shown['fix_done']='Đã giao mực định kỳ'
             if len(form.getlist('material_product'))!=len(form.getlist('material_qty')):raise BusinessError('BAD_FORM','Dòng vật tư chưa đủ dữ liệu.')
+            shown['khong_hop_muc']=str(form.get('khong_hop_muc','')).strip()[:200]
+            shown['note']=_ink_check(session,ticket_id,shown)
             months=shown['warranty_months']
             if months and not (months.isascii() and months.isdigit() and len(months)<=2):raise BusinessError('WARRANTY_REQUIRED','Chọn số tháng bảo hành: 0, 1, 2, 3, 6 hoặc 12.')
             technician_work.complete(session,user,ticket_id,_version(form),shown['customer_amount'],shown['collection_mode'],shown['free_reason'],shown['materials'],shown['partial_amount'],shown['method'],shown['note'],shown['fault_found'],shown['fix_done'],warranty_months=int(months) if months else None)

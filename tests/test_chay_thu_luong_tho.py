@@ -35,13 +35,26 @@ def ink_form(client, p, t, **kw):
 @pytest.mark.parametrize('mode', ['FULL', 'PARTIAL', '', 'FREE'])
 def test_muc_dinh_ky_without_any_photo_completes(client, db, ink, mode):
     p, own, t = ink
-    extra = dict(collection_mode=mode, customer_amount='200.000')
+    # B2 (TUẤN duyệt mẫu 09/12/2026): không giao hộp mực nào thì chọn lý do.
+    extra = dict(collection_mode=mode, customer_amount='200.000', khong_hop_muc='Khách tự có mực')
     if mode == 'PARTIAL': extra['partial_amount'] = '100.000'
     if mode == 'FREE': extra.update(customer_amount='0', free_reason='Theo hợp đồng')
     r = post(client, t, ink_form(client, p, t, **extra))
     assert r.status_code == 303, r.text
     db.refresh(t)
     assert t.status in ('HOAN_THANH', 'DA_DONG') and t.fix_done == 'Đã giao mực định kỳ' and t.warranty_months == 0
+
+
+def test_muc_dinh_ky_without_ink_needs_reason(client, db, ink):
+    p, own, t = ink
+    r = post(client, t, ink_form(client, p, t, collection_mode='FULL', customer_amount='200.000'))
+    assert r.status_code == 400 and 'Chưa ghi hộp mực đã giao khách' in r.text and 'data-no-ink' in r.text
+    db.refresh(t); assert t.status == 'DANG_LAM'
+    r = post(client, t, ink_form(client, p, t, collection_mode='FULL', customer_amount='200.000', khong_hop_muc='Chỉ nạp tại chỗ (mực bột)'))
+    assert r.status_code == 303, r.text
+    from app.models import ServiceStep
+    notes = [s.note for s in db.scalars(select(ServiceStep).where(ServiceStep.ticket_id == t.id))]
+    assert any('Không ghi hộp mực: Chỉ nạp tại chỗ (mực bột)' in (n or '') for n in notes)
 
 
 def test_muc_dinh_ky_with_issued_ink_and_no_photo(client, db, ink):
@@ -68,7 +81,7 @@ def test_repair_still_requires_after_photo(client, db, held):  # noqa: F811
 
 def test_muc_dinh_ky_ignores_old_draft_warranty(client, db, ink):
     p, own, t = ink
-    r = post(client, t, ink_form(client, p, t, collection_mode='FULL', customer_amount='200.000', warranty_months='1'))
+    r = post(client, t, ink_form(client, p, t, collection_mode='FULL', customer_amount='200.000', warranty_months='1', khong_hop_muc='Khách tự có mực'))
     assert r.status_code == 303, r.text
     db.refresh(t)
     assert t.warranty_months == 0

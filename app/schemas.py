@@ -74,6 +74,8 @@ class ProductionOutputDone(BaseModel):
 class ProductionMaterials(ProductionVersion):
     """Bổ sung vật tư cho phiếu đã hoàn thành không vật tư (trước khi nhận kho)."""
     lines: list[ProductionUsed] = Field(default_factory=list, max_length=200)
+    # B2 (09/12/2026): vật tư thợ lấy ở cửa hàng chưa chuyển về kho thợ thì xuất thẳng từ kho nội bộ đó.
+    from_warehouse_code: str | None = Field(default=None, max_length=32)
 
 
 class ProductionComplete(ProductionMaterials):
