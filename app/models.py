@@ -2676,11 +2676,17 @@ class ApprovalLimit(Base):
     """0091 Hạn mức duyệt: giám đốc giao kế toán duyệt thay trong hạn mức (TUẤN duyệt 11/11/2026). 0 = không giao."""
     __tablename__ = 'approval_limits'
     __table_args__ = (CheckConstraint("key in ('BO_SUNG','NGHI','TAM_UNG','HUY_HANG','CHI_PHI','TU_XAC_NHAN')", name='ck_approval_limits_key'),
-                      CheckConstraint('value >= 0', name='ck_approval_limits_value'))
+                      CheckConstraint('value >= 0', name='ck_approval_limits_value'),
+                      CheckConstraint('(pending_value is null) = (pending_from is null) and (pending_value is null or pending_value >= 0)',
+                                      name='ck_approval_limits_pending'))
     key: Mapped[str] = mapped_column(String(16), primary_key=True)
     value: Mapped[int] = mapped_column(BigInteger)
     updated_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 0124 Sổ quy tắc (TUẤN duyệt 09/12/2026): mức mới chờ tới ngày áp dụng (mặc định ngày 1 tháng sau).
+    pending_value: Mapped[int | None] = mapped_column(BigInteger)
+    pending_from: Mapped[date | None] = mapped_column(Date)
+    pending_by: Mapped[int | None] = mapped_column(ForeignKey('users.id', name='fk_approval_limits_pending_by'))
 
 
 class RepairGroup(Base):

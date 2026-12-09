@@ -36,6 +36,8 @@ document.querySelectorAll('[data-commission-user-search]').forEach(function(inpu
     });
   }
   function open(){if(!dlg.open)dlg.showModal();}
+  // Sổ quy tắc (TUẤN duyệt 09/12/2026): đổi hoa hồng mặc định áp từ ngày 1 tháng sau, anh chọn được ngày khác.
+  function nextFirst(){var d=new Date(),y=d.getFullYear(),m=d.getMonth()+2;if(m>12){m=1;y++;}return y+'-'+(m<10?'0':'')+m+'-01';}
   function today(){var d=new Date(),z=function(n){return (n<10?'0':'')+n;};return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate());}
   function reset(){
     form.querySelectorAll('.alert').forEach(function(a){a.remove();});
@@ -50,7 +52,9 @@ document.querySelectorAll('[data-commission-user-search]').forEach(function(inpu
       q('[data-hh-title]').textContent='Thêm quy tắc';q('[data-hh-submit]').textContent='Thêm quy tắc';
       q('[data-hh-pick]').hidden=false;q('[data-hh-scope]').hidden=true;
       if(add.dataset.target)setRadio('target',add.dataset.target);
-      setRadio('service_kind',add.dataset.kind||'');q('[data-hh-user]').value='';
+      setRadio('service_kind',add.dataset.kind||'');q('[data-hh-user]').value=add.dataset.user||'';
+      q('[name=effective_from]').value=nextFirst();
+      if(add.dataset.pct!==undefined){q('[name=pct]').value=add.dataset.pct;q('[name=fixed_amount]').value=add.dataset.fixed;q('[name=reason]').value='Đổi từ tháng sau';}
       refresh();open();return;
     }
     if(rep){

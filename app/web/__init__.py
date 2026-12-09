@@ -1130,6 +1130,8 @@ from .nhan_vien_ao import router as nhan_vien_ao_router  # noqa: E402
 router.include_router(nhan_vien_ao_router)
 from .han_muc_duyet import router as han_muc_duyet_router  # noqa: E402
 router.include_router(han_muc_duyet_router)
+from .rulebook import router as rulebook_router  # noqa: E402
+router.include_router(rulebook_router)
 from .price_book import router as price_book_router  # noqa: E402
 router.include_router(price_book_router)
 from .quick_quotes import router as quick_quotes_router  # noqa: E402

@@ -5,7 +5,8 @@ tới Y đồng theo giá vốn. Giá trị 0 = không giao. Không ai duyệt p
 Giám đốc luôn duyệt/từ chối được mọi phiếu. Vẫn chỉ giám đốc: điều chỉnh sổ quỹ, ghi sổ kiểm kê, hủy báo thu/phiếu trả,
 thanh lý dưới giá vốn (không đổi ở đây).
 """
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -28,10 +29,33 @@ MAX = {'BO_SUNG': 1, 'NGHI': 30, 'TAM_UNG': 1_000_000_000, 'HUY_HANG': 1_000_000
 LEAVE_PICKS = (0, 1, 2, 3)
 
 
-def limits(session) -> dict:
+VN = ZoneInfo('Asia/Ho_Chi_Minh')
+
+
+def today() -> date:
+    return datetime.now(VN).date()
+
+
+def next_month_first(day: date | None = None) -> date:
+    day = day or today()
+    return (day.replace(day=28) + timedelta(days=4)).replace(day=1)
+
+
+def limits(session, day: date | None = None) -> dict:
+    """Mức đang áp dụng ngày `day` (mặc định hôm nay): mức chờ áp tới ngày thì thay mức cũ."""
+    day = day or today()
     out = dict(DEFAULTS)
-    out.update({r.key: int(r.value) for r in session.scalars(select(ApprovalLimit))})
+    for r in session.scalars(select(ApprovalLimit)):
+        due = r.pending_from is not None and r.pending_from <= day
+        out[r.key] = int(r.pending_value if due else r.value)
     return out
+
+
+def pending(session) -> list[dict]:
+    """Mức mới đang chờ tới ngày áp dụng (tab Sắp áp dụng của Sổ quy tắc, trang Hạn mức duyệt)."""
+    day = today()
+    return [dict(key=r.key, label=LABELS[r.key], value=int(r.value), new=int(r.pending_value), since=r.pending_from)
+            for r in session.scalars(select(ApprovalLimit).where(ApprovalLimit.pending_from > day).order_by(ApprovalLimit.key))]
 
 
 def director(user):
@@ -39,8 +63,25 @@ def director(user):
         raise BusinessError('FORBIDDEN', 'Chỉ giám đốc được đặt hạn mức duyệt.', status=403)
 
 
-def save(session, user, values: dict):
+def _effective(raw) -> date:
+    if raw in (None, ''):
+        return today()
+    if isinstance(raw, date):
+        day = raw
+    else:
+        try:
+            day = date.fromisoformat(str(raw).strip())
+        except ValueError:
+            raise BusinessError('BAD_LIMIT_DATE', 'Ngày áp dụng không hợp lệ.') from None
+    if day < today():
+        raise BusinessError('BAD_LIMIT_DATE', 'Ngày áp dụng không được trước hôm nay.')
+    return day
+
+
+def save(session, user, values: dict, effective_from=None):
+    """Sổ quy tắc (TUẤN 09/12/2026): mức mới áp từ effective_from; sau hôm nay thì chờ, tới ngày app tự dùng."""
     director(user)
+    effective = _effective(effective_from)
     clean = {}
     for key in KEYS:
         if values.get(key) is None and key in OPTIONAL:
@@ -54,13 +95,27 @@ def save(session, user, values: dict):
         clean[key] = value
     before = limits(session)
     now = datetime.now(UTC)
+    later = effective > today()
     for key, value in clean.items():
         row = session.get(ApprovalLimit, key)
+        current = before[key]
         if row is None:
-            session.add(ApprovalLimit(key=key, value=value, updated_by=user.id, updated_at=now))
-        elif row.value != value:
-            row.value, row.updated_by, row.updated_at = value, user.id, now
-    audit.record(session, user, 'approval_limits.save', 'approval_limits', 'all', before, clean)
+            row = ApprovalLimit(key=key, value=current, updated_by=user.id, updated_at=now)
+            session.add(row)
+        elif row.pending_from is not None and row.pending_from <= today():
+            row.value = int(row.pending_value)  # mức chờ đã tới ngày: chốt thành mức đang chạy
+            row.pending_value = row.pending_from = row.pending_by = None
+        if later:
+            if value == current:
+                row.pending_value = row.pending_from = row.pending_by = None
+            elif (row.pending_value, row.pending_from) != (value, effective):
+                row.pending_value, row.pending_from, row.pending_by = value, effective, user.id
+        else:
+            row.pending_value = row.pending_from = row.pending_by = None
+            if row.value != value:
+                row.value, row.updated_by, row.updated_at = value, user.id, now
+    audit.record(session, user, 'approval_limits.save', 'approval_limits', 'all', before,
+                 {**clean, 'effective_from': effective.isoformat()})
     session.commit()
     return clean
 

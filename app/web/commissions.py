@@ -1,7 +1,7 @@
 """NS4: projected/locked commissions with strict sales cost redaction."""
 import csv
 import io
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse, Response
@@ -127,6 +127,10 @@ def _rules(request,session,user,error=None,form=None):
         if selected is None:raise BusinessError('NOT_FOUND',status=404)
         data={c.key:getattr(selected,c.key) for c in selected.__table__.columns}
         data.update(replaces_id=selected.id,reason='')
+    if not form and selected is None:
+        # Sổ quy tắc (TUẤN duyệt 09/12/2026): đổi giữa tháng mặc định áp từ ngày 1 tháng sau.
+        today=svc._now().astimezone(svc.TZ).date()
+        data['effective_from']=(today.replace(day=28)+timedelta(days=4)).replace(day=1).isoformat()
     rows=svc.rules(session,user)
     return _render(request,'hoa_hong_quy_tac.jinja',rows=rows,groups=_rule_groups(rows,svc._now().astimezone(svc.TZ).date()),
         accounts=_accounts(session),d=data,open_form=bool(form or selected is not None),

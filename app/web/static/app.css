@@ -6005,3 +6005,21 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .dk-fill input { font-size: 16px; }
 .dk-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 12px; }
 .dk-pair > div { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 2px; }
+
+/* C2 Sổ quy tắc (TUẤN duyệt mẫu 09/12/2026) */
+.sqt-table td { vertical-align: top; }
+.sqt-table td .hint { display: block; }
+.sqt-src { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .82rem; white-space: nowrap; }
+.sqt-cau_hinh { background: #e7f6ec; color: #1d7a3e; }
+.sqt-app { background: #e8f0fc; color: #1f4fa3; }
+.sqt-quy_trinh { background: #f1f1f4; color: #555; }
+.sqt-warn { color: #b45309; font-weight: 700; }
+.sqt-print-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sqt-mine-ch h2 { font-size: 1.05rem; margin: 0 0 8px; }
+.sqt-list { list-style: none; margin: 0; padding: 0; }
+.sqt-list li { padding: 10px 0; border-top: 1px solid var(--line, #e5e7eb); display: flex; flex-direction: column; gap: 2px; }
+.sqt-list li:first-child { border-top: 0; }
+.sqt-t { color: #555; font-size: .9rem; }
+.hm-pending ul { margin: 6px 0; padding-left: 18px; }
+.hm-from { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 12px 0; }
+@media print { .sqt-noprint, .ltabs, header.topbar, nav.side { display: none !important; } .sqt-ch { break-inside: avoid; } }
