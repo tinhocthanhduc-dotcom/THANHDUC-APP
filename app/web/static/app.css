@@ -6049,3 +6049,35 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 }
 /* Màn thợ hẹp: nút ← chỉ còn mũi tên để số phiếu hiện đủ (aria-label vẫn đọc tên trang về). */
 @media (max-width: 400px) { .tho-back { font-size: 0; gap: 0; padding: 0 9px; min-width: 44px; justify-content: center; } }
+
+/* Rà giao diện 09/12/2026 · đợt 2 (chỉ giao diện): Báo thu, Tổng quan, thanh tab dưới. */
+.rq-chip { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 14px; }
+.rq-dates > summary { min-height: 44px; padding-block: 10px; box-sizing: border-box; }
+.rq-reject summary { display: block; margin-top: 6px; min-height: 40px; padding: 9px 12px; border: 1.5px solid var(--bad); border-radius: 12px; background: var(--surface); text-align: center; box-sizing: border-box; }
+.rq-reject summary:hover { background: var(--bad-bg); }
+.rq-act .rq-reject:not([open]) { display: block; }
+.rq-act .btn-ok, .rq-act .rq-reject summary { width: 100%; }
+.rq-act .btn-ok { min-height: 44px; }
+@media (max-width: 760px) {
+  .rq-back { display: flex; align-items: center; min-height: 44px; padding-top: 0; }
+  /* Điện thoại: nút của một khoản thành hàng riêng dưới cùng, không đè số báo thu. */
+  .rq-table td.rq-act { grid-column: 2 / -1; grid-row: 4; align-self: auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; text-align: left; margin-top: 6px; }
+  .rq-table td.rq-act:empty { display: none; }
+  .rq-table td.rq-act > * { flex: 1 1 0; min-width: 0; }
+  .rq-table td.rq-act .hint { flex-basis: 100%; max-width: none; text-align: left; margin: 0; }
+  .rq-table td.rq-act .rq-reject summary { margin-top: 0; min-height: 44px; }
+  .rq-table td.rq-act .rq-reject[open] { flex-basis: 100%; min-width: 0; }
+  .rq-table td.rq-act .btn-ok { white-space: normal; line-height: 1.2; }
+  .rq-head-name { flex: 1 1 180px; }
+  .rq-head-amt { flex: 1 1 100%; display: flex; justify-content: space-between; align-items: baseline; text-align: left; }
+}
+.lv-open { display: inline-flex; align-items: center; min-height: 44px; }
+.overview-main.overview-zero { border-color: var(--line); box-shadow: none; }
+.phone-tabs a { font-size: 12px; }
+@media (max-width: 600px) {
+  .rq-tabs { flex: 1 1 100%; min-width: 0; display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .rq-tabs .btn { display: block; align-content: center; white-space: normal; line-height: 1.2; padding: 6px; font-size: .88rem; min-height: 48px; text-align: center; overflow-wrap: anywhere; }
+  .rq-top > .btn-ghost { flex: 1 1 0; text-align: center; }
+  .overview-head > .btn, .overview-head > form { display: flex; flex: 1 1 0; }
+  .overview-head .btn, .overview-head button { min-height: 48px; display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.2; font-size: .85rem; padding-inline: 8px; }
+}
