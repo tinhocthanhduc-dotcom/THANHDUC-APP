@@ -88,6 +88,7 @@
       if (flashLabel !== null) button.textContent = flashLabel;
       flashLabel = null;
     }
+    function hint(text) { flash(text); }
     function tell(text, kind) {
       flash(text);
       if (lockToast) lockToast.remove();  // chạm nhiều lần không chồng nhiều thông báo
@@ -134,9 +135,9 @@
     var busyTimer = null, label = null;
     function busy(on) {
       clearTimeout(busyTimer);
+      endFlash();
       box.classList.toggle('swipe-busy', on);
       if (on) {
-        endFlash();
         label = button.textContent; button.textContent = 'Đang gửi…';
         // TUẤN 16/11: gửi kèm ảnh qua 4G có khi quá 20 giây. Trước đây 20 giây là trả thanh về nhưng nút vẫn bị khóa
         // "chống bấm lại" (base.jinja) nên vuốt lại không được mà không báo gì. Nay 20 giây chỉ báo đang chờ;
@@ -201,7 +202,7 @@
       syncLock();
     }
     function begin(id, clientX, clientY, capture) {
-      if (box.classList.contains('swipe-busy')) return false;
+      if (box.classList.contains('swipe-busy')) { hint('Đang gửi, chờ chút…'); return false; }
       if (drag && drag.id !== id && drag.moved && Date.now() - drag.at < 1000) return false;  // ngón thứ hai trong lúc đang kéo thật
       if (locked()) { quietClickUntil = Date.now() + 800; explainLock(); return false; }
       drag = { id: id, start: clientX - x, x0: clientX, y0: clientY, moved: false, dir: '', at: Date.now(), capture: capture == null ? null : capture };
@@ -214,12 +215,18 @@
       drag.at = Date.now();
       setX(v);
     }
-    function finish(ok) {
+    // TUẤN 10/12 "nút xanh nhưng vẫn không vuốt sang được": mọi lần vuốt không thành đều nói rõ vì sao ngay trên thanh
+    // (trước đây buông giữa chừng, điện thoại ngắt thao tác hay kéo dọc thì nút tròn lặng lẽ bật về).
+    function finish(ok, why) {
       var moved = drag.moved; drag = null;
       box.classList.remove('swipe-drag');
       quietClickUntil = Date.now() + 800;
-      if (ok && moved && x >= maxX() * 0.8) done();
-      else { setX(0); if (!moved && ok) window.tdToast('Vuốt nút tròn hết sang phải'); }
+      if (ok && moved && x >= maxX() * 0.8) { done(); return; }
+      setX(0);
+      if (why) hint(why);
+      else if (!ok) hint('Điện thoại ngắt thao tác vuốt, vuốt lại');
+      else if (!moved) hint('Đặt ngón vào nút tròn, vuốt hết sang phải');
+      else hint('Vuốt hết sang phải mới xác nhận');
     }
     box.addEventListener('pointerdown', function (event) {
       if (event.button > 0 || (TOUCH && event.pointerType === 'touch')) return;
@@ -261,7 +268,7 @@
         // Chỉ nhường cho cuộn trang khi kéo hẳn lên/xuống; ngón cái hơi trượt lên rồi mới sang ngang vẫn tính là vuốt.
         if (dx < 8 && dy < 12) { if (event.cancelable && (event.touches.length > 1 || dx >= dy)) event.preventDefault(); return; }
         drag.dir = dy > dx * 2.5 && event.touches.length === 1 ? 'y' : 'x';
-        if (drag.dir === 'y') { finish(false); return; }
+        if (drag.dir === 'y') { finish(false, 'Vuốt ngang sang phải, đừng kéo lên xuống'); return; }
       }
       if (event.cancelable) event.preventDefault();
       moveTo(t.clientX);

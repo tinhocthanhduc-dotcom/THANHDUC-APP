@@ -119,3 +119,23 @@ def test_thanh_bi_khoa_vuot_thi_bao_ly_do_ngay_tren_thanh(page):
     sent(page, 0)
     # Vài giây sau thanh trở lại chữ cũ.
     page.wait_for_function("document.querySelector('.swipe button').textContent.trim() === 'Vuốt để Hoàn thành'", timeout=6000)
+
+
+def test_vuot_khong_thanh_noi_ro_vi_sao_tren_thanh(page):
+    """TUẤN 10/12 "nút xanh nhưng vẫn không vuốt sang được": trước đây nút tròn lặng lẽ bật về."""
+    swipe(page, '.swipe', until=0.5)
+    assert state(page)['text'] == 'Vuốt hết sang phải mới xác nhận'
+    # Kéo dọc (cuộn trang) thì nhắc vuốt ngang.
+    box = page.locator('.swipe').bounding_box()
+    x, y = box['x'] + 30, box['y'] + box['height'] / 2
+    cdp = page.context.new_cdp_session(page)
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
+    for i in range(1, 6):
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x + i, 'y': y - 8 * i}]})
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    cdp.detach()
+    assert state(page)['text'] == 'Vuốt ngang sang phải, đừng kéo lên xuống'
+    sent(page, 0)
+    page.wait_for_function("document.querySelector('.swipe button').textContent.trim() === 'Vuốt để Hoàn thành'", timeout=6000)
+    swipe(page, '.swipe')
+    sent(page, 1)
