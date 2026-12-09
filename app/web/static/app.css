@@ -6023,3 +6023,29 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .hm-pending ul { margin: 6px 0; padding-left: 18px; }
 .hm-from { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 12px 0; }
 @media print { .sqt-noprint, .ltabs, header.topbar, nav.side { display: none !important; } .sqt-ch { break-inside: avoid; } }
+
+/* Rà giao diện 09/12/2026 · đợt 1 (chỉ giao diện): nút chạm ≥40px, chữ không bị cắt, màu nhất quán. */
+.work-chip { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 14px; }
+.work-idle > summary, .doc-view details:not(.work-new) > summary:not(.btn) { min-height: 44px; padding-block: 10px; box-sizing: border-box; }
+.tho-job .cardtop { align-items: flex-start; }
+.tho-job .cardtop > span:first-child { white-space: normal; overflow: visible; }
+.tho-job .cardtop > .tag { flex: none; }
+.tho-job .cardtop > .tag.tone-warn { background: transparent; border: 1.5px solid var(--warn-solid); color: var(--warn-solid); }
+.tho-title { font-size: clamp(15px, 4.6vw, 18px); letter-spacing: -.01em; }
+.tho-checks li { font-size: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.tho-checks li:last-child { border-bottom: 0; }
+.tho-checks li[data-ok="0"] { color: var(--bad); font-weight: 700; }
+.tho-checks li[data-ok="1"] { color: var(--ok); }
+@media (max-width: 600px) {
+  .workflow-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 4px; }
+  .workflow-steps li { text-align: center; font-size: .78rem; padding: .45rem .15rem; line-height: 1.2; overflow-wrap: anywhere; }
+  .below-cost table, .below-cost tbody, .below-cost tr, .below-cost td { display: block; width: auto; }
+  .below-cost thead { display: none; }
+  .below-cost tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .below-cost tr:last-child { border-bottom: 0; }
+  .below-cost td { display: flex; justify-content: space-between; gap: 12px; border: 0; padding: 3px 0; }
+  .below-cost td::before { content: attr(data-label); color: var(--muted); font-weight: 400; }
+  .below-cost .table-scroll { overflow: visible; }
+}
+/* Màn thợ hẹp: nút ← chỉ còn mũi tên để số phiếu hiện đủ (aria-label vẫn đọc tên trang về). */
+@media (max-width: 400px) { .tho-back { font-size: 0; gap: 0; padding: 0 9px; min-width: 44px; justify-content: center; } }
