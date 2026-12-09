@@ -71,8 +71,8 @@ def test_photo_is_big_camera_button(db, setup, client):
     service_login(client, p['technician'])
     page, _ = deliver_form(client, o)
     # Ô ảnh chuẩn (TUẤN 24/10): nút Chụp ảnh mở thẳng máy ảnh, 1 ảnh to vừa màn hình, vẫn bắt buộc.
-    assert re.search(r'<label class="btn photo-capture">[^<]*<input type="file" name="photos" accept="image/jpeg,image/png,image/webp" capture="environment"\s+required data-photo-pick', page.text)
-    assert 'photo-slot photo-wide' in page.text
+    assert re.search(r'<label class="btn photo-capture"><span class="ph-lbl"><svg[^>]*>(?:(?!</label>).)*Chụp ảnh</span><input type="file" name="photos" accept="image/jpeg,image/png,image/webp" capture="environment"\s+required data-photo-pick', page.text)
+    assert 'photo-slot photo-wide' in page.text and '📷' not in page.text  # đợt 3 09/12: icon nét, không emoji
     assert 'data-photo-picked' in page.text
 
 

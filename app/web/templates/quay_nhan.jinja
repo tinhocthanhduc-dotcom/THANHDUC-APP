@@ -1,4 +1,4 @@
-{% extends "base.jinja" %}
+{% from '_icon_anh.jinja' import cam, pic %}{% extends "base.jinja" %}
 {% block title %}Nhận máy khách mang tới{% endblock %}
 {% import 'da_chon.jinja' as picked %}
 {% block main %}
@@ -18,10 +18,10 @@
 <h2 class="qf-h" data-tem-title>Chụp tem máy để điền sẵn</h2>
 <p class="hint" data-tem-intro>Chụp tem có model và serial (thường ở mặt sau hoặc trong nắp). Không bắt buộc, có thể nhập tay bên dưới.</p>
 <input type="hidden" name="tem_job" value="{{ d.get('tem_job','') }}" data-tem-job>
-<span class="photo-btns" data-tem-pick><label class="btn btn-new photo-capture">📷 Chụp tem<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" data-shrunk="1" data-tem-file></label><label class="btn photo-capture photo-gallery">🖼 Ảnh có sẵn<input type="file" accept="image/jpeg,image/png,image/webp" data-shrunk="1" data-tem-file aria-label="Chọn ảnh tem có sẵn"></label></span>
+<span class="photo-btns" data-tem-pick><label class="btn btn-new photo-capture">{{ cam('Chụp tem') }}<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" data-shrunk="1" data-tem-file></label><label class="btn photo-capture photo-gallery">{{ pic('Ảnh có sẵn') }}<input type="file" accept="image/jpeg,image/png,image/webp" data-shrunk="1" data-tem-file aria-label="Chọn ảnh tem có sẵn"></label></span>
 <div class="tem-body" data-tem-body hidden><img class="tem-img" alt="Ảnh tem máy" data-tem-img><div class="tem-info" data-tem-info aria-live="polite"></div></div>
 <label class="tem-chk" data-tem-chk hidden><input type="checkbox" name="tem_anh" value="1" {% if d.get('tem_anh','1')=='1' %}checked{% endif %}><span>Thêm ảnh tem vào "Ảnh máy lúc nhận" (tính 1 trong 2 ảnh)</span></label>
-<div class="tem-actions" data-tem-actions hidden><button type="button" class="btn btn-ghost" data-tem-again>📷 Chụp lại</button><button type="button" class="btn btn-danger" data-tem-drop>Bỏ, nhập tay</button></div>
+<div class="tem-actions" data-tem-actions hidden><button type="button" class="btn btn-ghost" data-tem-again>{{ cam('Chụp lại') }}</button><button type="button" class="btn btn-danger" data-tem-drop>Bỏ, nhập tay</button></div>
 </section>
 <section class="card qf-card"><h2 class="qf-h">Khách hàng</h2>
 {% call picked.block(text=picked.card(customer_card), invalid=cust_bad) %}<div class="service-picker" data-picker>

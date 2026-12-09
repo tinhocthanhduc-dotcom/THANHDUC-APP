@@ -515,7 +515,7 @@
     try { var dt = new DataTransfer(); keep.forEach(function (f) { dt.items.add(f); }); input.files = dt.files; }
     catch (e) { input.value = ''; keep = []; }
     renderPicked(input, keep, false);
-    if (window.tdToast) window.tdToast(keep.length ? 'Đã xóa ảnh' : 'Đã xóa ảnh. Bấm 📷 Chụp ảnh để chụp lại');
+    if (window.tdToast) window.tdToast(keep.length ? 'Đã xóa ảnh' : 'Đã xóa ảnh. Bấm Chụp ảnh để chụp lại');
   });
   // Nút chính bên ngoài trỏ vào ô ảnh (vd. "Tải ảnh sau sửa") khi chưa chọn ảnh: mở máy ảnh luôn.
   document.addEventListener('click', function (event) {

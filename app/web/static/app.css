@@ -6081,3 +6081,7 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
   .overview-head > .btn, .overview-head > form { display: flex; flex: 1 1 0; }
   .overview-head .btn, .overview-head button { min-height: 48px; display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.2; font-size: .85rem; padding-inline: 8px; }
 }
+
+/* Rà giao diện 09/12 đợt 3: nút ảnh dùng icon nét (_icon_anh.jinja) thay emoji, icon + chữ một hàng giữa nút. */
+.ph-lbl { display: inline-flex; align-items: center; justify-content: center; gap: 8px; line-height: 1.2; }
+.ph-lbl svg { flex: none; }
