@@ -196,6 +196,11 @@ def _detail(request, session, user, number, d=None, error='', code='', status=20
         held = {b.product_code: b.qty for b in session.scalars(select(StockBalance).where(StockBalance.warehouse_code == row.from_warehouse_code, StockBalance.qty > 0))}
     lines = [dict(line_no=l.line_no, code=l.product_code, name=names.get(l.product_code, l.product_code), plan=l.qty_plan, used=l.qty_used,
                   held=held.get(l.product_code, Decimal(0)), cost=line_cost.get(l.product_code)) for l in row.lines]
+    # B2 (TUẤN duyệt mẫu 09/12/2026): phiếu chưa có dòng vật tư mà mã đã có định mức → hiện sẵn dòng theo định mức (Điền theo định mức).
+    bom_fill = []
+    if row.status == 'DANG_LAM' and not row.lines:
+        planned = bom.plan_lines(bom.bom_map(session, [o.product_code for o in row.outputs]), [(o.product_code, o.qty_plan) for o in row.outputs])
+        bom_fill = [dict(code=c, name=names.get(c, c), plan=q, held=held.get(c, Decimal(0))) for c, q in planned]
     docs = {x.id: x.number for x in session.scalars(select(StockDoc).where(StockDoc.id.in_([i for i in (row.px_doc_id, row.pn_doc_id) if i])))} if row.px_doc_id else {}
     history = [dict(at=a.at, label=ACTIONS.get(a.action, a.action), who=people.get(a.user_id, '')) for a in
                session.scalars(select(AuditLog).where(AuditLog.entity == 'production_order', AuditLog.entity_id == str(row.id)).order_by(AuditLog.id))]
@@ -226,7 +231,7 @@ def _detail(request, session, user, number, d=None, error='', code='', status=20
                          used=', '.join(f'{bom.qty_text(l.qty_used)} {names.get(l.product_code, l.product_code)}' for l in row.lines if l.qty_used > 0),
                          per=', '.join(f'{bom.qty_text(q)} {names.get(c, c)}' for c, q in learned),
                          href=f'/san-xuat/dinh-muc/{row.product_code}?tu={row.number}')
-    return render(request, 'san_xuat_xem.jinja', deviations=deviations, learn=learn, r=row, row=svc.public(user, row), product=product, outputs=outputs, label=product_label(row, names),
+    return render(request, 'san_xuat_xem.jinja', bom_fill=bom_fill, kho_list=_warehouses(session), deviations=deviations, learn=learn, r=row, row=svc.public(user, row), product=product, outputs=outputs, label=product_label(row, names),
                   no_material=svc.no_material(row), confirm=confirm, confirm_rows=confirm_rows, confirm_good=sum(int(_qty(g)) for _, g, _ in confirm_rows),
                   confirm_scrap=sum(int(_qty(x)) for _, _, x in confirm_rows), lines=lines, docs=docs, history=history, people=people,
                   kinds=svc.KINDS, statuses=svc.STATUSES, tone=TONES[row.status], steps=steps, next=_next(row, people), can=can, viewer=viewer,
@@ -389,15 +394,17 @@ def action(request: Request, number: str, action: str, form=Depends(checked_form
             if len({len(nos), len(codes), len(qtys)}) != 1:
                 raise BusinessError('BAD_FORM', 'Dòng vật tư thực dùng chưa đủ dữ liệu, hãy tải lại trang.')
             lines = [dict(line_no=n or None, product_code=c or None, qty_used=str(_qty(q))) for n, c, q in zip(nos, codes, qtys) if n or c]
+            source = str(form.get('from_warehouse_code', '')).strip() or None   # B2: xuất từ kho nội bộ khi vật tư lấy ở cửa hàng
             if action == 'bo-sung-vat-tu':
-                svc.add_materials(session, user, number, ProductionMaterials(version=version, lines=lines))
+                svc.add_materials(session, user, number, ProductionMaterials(version=version, lines=lines, from_warehouse_code=source))
             else:
                 outs, goods, scraps = form.getlist('out_line_no'), form.getlist('out_good'), form.getlist('out_scrap')
                 if len({len(outs), len(goods), len(scraps)}) != 1:
                     raise BusinessError('BAD_FORM', 'Dòng thành phẩm chưa đủ dữ liệu, hãy tải lại trang.')
                 outputs = [dict(line_no=n, qty_good=int(_qty(g)), qty_scrap=int(_qty(x))) for n, g, x in zip(outs, goods, scraps) if n]
                 svc.complete(session, user, number, ProductionComplete(version=version, outputs=outputs, void_reason=form.get('void_reason', ''), lines=lines,
-                                                                       confirm_no_material=form.get('confirm_no_material') == '1', no_material_reason=form.get('no_material_reason', '')))
+                                                                       confirm_no_material=form.get('confirm_no_material') == '1', no_material_reason=form.get('no_material_reason', ''),
+                                                                       from_warehouse_code=source))
         elif action == 'nhan-kho':
             outs, recs = form.getlist('out_line_no'), form.getlist('out_received')
             if len(outs) != len(recs): raise BusinessError('BAD_FORM', 'Dòng thành phẩm chưa đủ dữ liệu, hãy tải lại trang.')

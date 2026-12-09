@@ -126,6 +126,16 @@ def _source(session, code, technician_id):
     return wh
 
 
+def _pick_source(session, row, code):
+    """Kho xuất vật tư lúc hoàn thành: giữ kho của phiếu, hoặc đổi sang kho nội bộ (KHO) / kho thợ của phiếu (B2)."""
+    if code and code != row.from_warehouse_code:
+        wh = _warehouse(session, code, ('THO', 'KHO'))
+        if wh.kind == 'THO' and wh.holder_id != row.technician_id:
+            raise BusinessError('BAD_WAREHOUSE', 'Chỉ chọn kho của thợ làm phiếu hoặc kho nội bộ (58, 145).')
+        row.from_warehouse_code = code
+    return _source(session, row.from_warehouse_code, row.technician_id)
+
+
 def _product(session, code):
     row = session.scalar(select(Product).where(Product.code == code, Product.active.is_(True)).with_for_update(read=True))
     if row is None: raise BusinessError('BAD_PRODUCT', 'Mã hàng không tồn tại hoặc đã ngừng dùng.')
@@ -251,12 +261,16 @@ def complete(session, user, ident, body: ProductionComplete):
             counts[out.line_no] = (item.qty_good, item.qty_scrap)
         good = sum(g for g, _ in counts.values()); scrap = sum(x for _, x in counts.values())
         if good == 0 and len(body.void_reason.strip()) < 3: raise BusinessError('REASON_REQUIRED', 'Hỏng hết phải ghi lý do ít nhất 3 ký tự.')
-        before = snapshot(row); _source(session, row.from_warehouse_code, row.technician_id)
+        before = snapshot(row); _pick_source(session, row, body.from_warehouse_code)
         used = _used_lines(session, row, body.lines)
         now = _now()
         if used:
             _issue(session, user, row, used, now)
         else:
+            # B2 (TUẤN duyệt mẫu 09/12/2026): mã đã có định mức thì không hoàn thành không vật tư (giá vốn 0 làm lãi sai).
+            from .production_bom import bom_map
+            if good and bom_map(session, [o.product_code for o in row.outputs if counts.get(o.line_no, (0, 0))[0]]):
+                raise BusinessError('BOM_REQUIRED', 'Mã này đã có định mức vật tư. Ghi vật tư thật dùng (bấm Điền theo định mức) rồi hoàn thành.')
             # SX2: hoàn thành không vật tư, phải qua bước xác nhận kèm lý do; kho thợ không đổi, giá vốn 0.
             if not body.confirm_no_material: raise BusinessError('MATERIAL_REQUIRED', 'Chưa ghi vật tư nào. Ghi vật tư thật dùng, hoặc xác nhận hoàn thành không vật tư kèm lý do.')
             if len(body.no_material_reason.strip()) < 3: raise BusinessError('REASON_REQUIRED', 'Hoàn thành không vật tư phải ghi lý do ít nhất 3 ký tự.')
@@ -279,7 +293,7 @@ def add_materials(session, user, ident, body: ProductionMaterials):
         row = load(session, user, ident, lock=True, version=body.version); _status(row, 'HOAN_THANH')
         if row.px_doc_id: raise BusinessError('BAD_STATUS', 'Phiếu đã có phiếu xuất vật tư.', status=409)
         if _tech_only(user) and row.technician_id != user.id: raise BusinessError('FORBIDDEN', 'Chỉ thợ của phiếu bổ sung được.', status=403)
-        before = snapshot(row); _source(session, row.from_warehouse_code, row.technician_id)
+        before = snapshot(row); _pick_source(session, row, body.from_warehouse_code)
         used = _used_lines(session, row, body.lines)
         if not used: raise BusinessError('MATERIAL_REQUIRED', 'Ghi ít nhất một vật tư thật dùng.')
         _issue(session, user, row, used, _now())

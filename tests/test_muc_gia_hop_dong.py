@@ -42,7 +42,7 @@ def test_technician_sees_price_unpaid_by_default_and_ticket_keeps_debt(client, d
     html = client.get(f'/tho/phieu/{t.id}').text
     assert 'value="350.000"' in html and 'cuối tháng văn phòng xuất 1 hóa đơn chung' in html
     assert 'name="collection_mode" value="" checked' in html
-    r = post(client, t, ink_form(client, p, t, collection_mode='', customer_amount='350.000'))
+    r = post(client, t, ink_form(client, p, t, collection_mode='', customer_amount='350.000', khong_hop_muc='Khách tự có mực'))
     assert r.status_code == 303, r.text
     db.refresh(t)
     assert t.status in ('HOAN_THANH', 'DA_DONG')

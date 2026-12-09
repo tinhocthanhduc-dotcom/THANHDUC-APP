@@ -43,7 +43,9 @@ def _data(session,user,tab,start,end,as_of):
     if tab=='hang':return dict(rows=svc.purchases_by_product(session,user,start,end),totals=svc.product_totals(session,user,start,end))
     if tab=='tuoi-no':return dict(rows=svc.supplier_aging(session,user,as_of),totals=svc.aging_totals(session,user,as_of))
     data=svc.gross_margin(session,user,start,end)
-    return dict(rows=data['documents'],totals=data['totals'],products=data['products'],product_totals=data['product_totals'])
+    # B2 (TUẤN duyệt mẫu 09/12/2026): ô Lãi chưa sạch + thành phẩm tồn giá vốn 0.
+    return dict(rows=data['documents'],totals=data['totals'],products=data['products'],product_totals=data['product_totals'],
+                unclean=svc.unclean(session,user,start,end),zero_stock=svc.zero_cost_stock(session,user))
 
 
 @router.get('/bao-cao-mua-hang')

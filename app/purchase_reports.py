@@ -221,3 +221,64 @@ def gross_margin(session, user, start=None, end=None):
     product_total=_rows(session,select(*_margin_columns(func.coalesce(func.sum(products.c.revenue),0),
         func.coalesce(func.sum(products.c.cost),0))).select_from(products))[0]
     return dict(documents=rows,totals=total,products=product_rows,product_totals=product_total)
+
+
+# B2 làm sạch lãi (TUẤN duyệt mẫu 09/12/2026): chứng từ có hàng xuất giá vốn 0, Mực định kỳ không ghi hộp mực,
+# và hàng thành phẩm đang tồn giá vốn 0. Chỉ đọc, không sửa sổ kho.
+UNCLEAN_KINDS = {'MUC_DINH_KY': 'Mực định kỳ', 'SUA_TAI_CHO': 'Sửa tại chỗ', 'MANG_VE': 'Mang về', 'BAO_HANH': 'Bảo hành', None: 'Dịch vụ khác', 'GH': 'Bán hàng'}
+
+
+def unclean(session, user, start=None, end=None):
+    from sqlalchemy import text
+    check_reader(user, financial=True)
+    start, end = date_range(start, end)
+    params = dict(lo=start, hi=end)
+    services = session.execute(text("""
+        select t.id, t.number, t.kind, t.customer_code,
+               coalesce((select sum(sl.amount) from service_lines sl where sl.ticket_id=t.id),0) revenue,
+               exists (select 1 from service_lines sl join stock_ledger l on l.doc_id=sl.stock_doc_id and not l.is_reversal
+                       and l.product_code=sl.product_code where sl.ticket_id=t.id and sl.kind='VAT_TU' and l.qty_out>0 and l.amount=0) zero_line,
+               not exists (select 1 from service_lines sl where sl.ticket_id=t.id and sl.kind='VAT_TU' and sl.qty>0) no_material
+        from service_tickets t
+        where t.status in ('HOAN_THANH','DA_DONG') and t.priced_at is not null and t.billing='THU_TIEN'
+          and (t.priced_at at time zone 'Asia/Ho_Chi_Minh')::date between :lo and :hi"""), params).mappings().all()
+    sales = session.execute(text("""
+        select g.id, g.number, o.customer_code, g.subtotal revenue
+        from sales_deliveries g join sales_orders o on o.id=g.order_id
+        where g.status='DA_GIAO' and (g.delivered_at at time zone 'Asia/Ho_Chi_Minh')::date between :lo and :hi
+          and exists (select 1 from sales_delivery_lines dl join stock_ledger l on l.doc_id=dl.stock_doc_id and not l.is_reversal
+                      where dl.delivery_id=g.id and l.qty_out>0 and l.amount=0)"""), params).mappings().all()
+    rows = []
+    for r in services:
+        why = 'Hàng giá vốn 0' if r['zero_line'] else 'Không ghi hộp mực' if r['kind'] == 'MUC_DINH_KY' and r['no_material'] else None
+        if why and r['revenue'] > 0:
+            rows.append(dict(kind=r['kind'], label=UNCLEAN_KINDS.get(r['kind'], 'Dịch vụ khác'), number=r['number'], href=f"/dich-vu/{r['id']}",
+                             customer_code=r['customer_code'], revenue=int(r['revenue']), why=why))
+    for r in sales:
+        if r['revenue'] > 0:
+            rows.append(dict(kind='GH', label='Bán hàng', number=r['number'], href=None, customer_code=r['customer_code'], revenue=int(r['revenue']), why='Hàng giá vốn 0'))
+    groups = {}
+    for r in rows:
+        g = groups.setdefault(r['label'], dict(label=r['label'], n=0, revenue=0))
+        g['n'] += 1; g['revenue'] += r['revenue']
+    return dict(rows=rows, groups=sorted(groups.values(), key=lambda g: -g['revenue']), n=len(rows), revenue=sum(r['revenue'] for r in rows))
+
+
+def zero_cost_stock(session, user):
+    """Thành phẩm đang tồn ở kho với giá vốn 0 và giá vốn ước theo định mức (nếu có)."""
+    from decimal import Decimal
+    from . import production_bom as bom
+    from .models import ProductionOutput, StockBalance, Warehouse
+    check_reader(user, financial=True)
+    made = select(ProductionOutput.product_code).distinct()
+    rows = session.execute(select(StockBalance.product_code, func.sum(StockBalance.qty)).join(Warehouse, Warehouse.code == StockBalance.warehouse_code)
+                           .where(StockBalance.qty > 0, StockBalance.avg_cost == 0, StockBalance.product_code.in_(made))
+                           .group_by(StockBalance.product_code).order_by(StockBalance.product_code)).all()
+    if not rows:
+        return []
+    codes = [c for c, _ in rows]
+    names = dict(session.execute(select(Product.code, Product.name).where(Product.code.in_(codes))).all())
+    boms = bom.bom_map(session, codes)
+    costs = bom.unit_costs(session, [m for lines in boms.values() for m, _ in lines])
+    return [dict(code=c, name=names.get(c, c), qty=q, estimate=bom.estimate(bom.plan_lines(boms, [(c, 1)]), costs) if c in boms else None)
+            for c, q in rows]
