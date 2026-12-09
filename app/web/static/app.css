@@ -6085,3 +6085,4 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 /* Rà giao diện 09/12 đợt 3: nút ảnh dùng icon nét (_icon_anh.jinja) thay emoji, icon + chữ một hàng giữa nút. */
 .ph-lbl { display: inline-flex; align-items: center; justify-content: center; gap: 8px; line-height: 1.2; }
 .ph-lbl svg { flex: none; }
+.cp-profit-note { margin: 8px 0 0; font-size: .85rem; }
