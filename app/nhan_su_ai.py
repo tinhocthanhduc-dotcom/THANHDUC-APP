@@ -355,6 +355,8 @@ def payroll_check(session, month, now=None) -> dict:
         rows = payroll._draft(session, month)
     items, ok = out['items'], out['ok']
 
+    comm_draft = None if session.get(CommissionMonth, month) is not None else {}
+
     def add(level, title, detail, who, href):
         items.append(dict(level=level, title=title, detail=detail, who=who, href=href))
 
@@ -364,6 +366,8 @@ def payroll_check(session, month, now=None) -> dict:
             from . import commissions
             draft = commissions.draft(session, month)
             session.commit()
+            for r in draft:
+                comm_draft[r['user_id']] = comm_draft.get(r['user_id'], 0) + int(r['amount'] or 0)
             total = sum(int(r['amount'] or 0) for r in draft)
             nxt = _next_month(month)
             when = f" Khóa được từ {nxt.strftime('%d/%m')}." if now.astimezone(TZ).date() < nxt else ''
@@ -430,12 +434,88 @@ def payroll_check(session, month, now=None) -> dict:
             diff = (r['gross'] - old.gross) * 100 // old.gross
             add('cho', f"Thu nhập {name} {'tăng' if diff > 0 else 'giảm'} {abs(diff)}% so tháng trước",
                 f"Tháng này {money(r['gross'])} đ, tháng trước {money(old.gross)} đ.", 'Giám đốc xem', f'/luong?thang={thang}')
+    _config_checks(session, month, thang, rows, comm_draft, add, ok)
     texts = dict(salary='ai cũng có mức lương', missing='không ai thiếu giờ ra', absent='không ngày nghỉ không phép',
                  net='không ai thực nhận âm', advance='tạm ứng dưới nửa thu nhập', change=f'thu nhập không đổi quá {pct}% so tháng trước')
     if rows:
         ok[:0] = [texts[k] for k, hit in flags.items() if not hit]
     items.sort(key=lambda i: i['level'] != 'hot')
     return out
+
+
+KPI_MONEY_MIN = 100_000   # mục tiêu tiền dưới mức này gần như chắc là nhập thiếu số 0 (T11: mục tiêu 50 đ)
+
+
+def _same_person(name: str) -> str:
+    """Tên gốc của một người: bỏ hậu tố tài khoản phụ như "_KT", " (KT)"."""
+    base = (name or '').split('_')[0].split('(')[0]
+    return ' '.join(base.split()).casefold()
+
+
+def _config_checks(session, month, thang, rows, comm_draft, add, ok):
+    """Soát cấu hình dễ nhập sai trước kỳ lương (đánh giá 08/12/2026): chỉ đọc, chỉ cảnh báo, không chặn duyệt."""
+    hits = 0
+    directors = {u.id: u for u in session.scalars(select(User).where(User.roles.any('director')))}
+    director_names = {_same_person(u.full_name) for u in directors.values() if u.full_name}
+    comm = comm_draft if comm_draft is not None else {r['user_id']: int(r['commission'] or 0) for r in rows}
+    mains = dict(session.execute(select(User.id, User.main_user_id).where(User.main_user_id.is_not(None))).all())
+    merged = {}
+    for uid, amt in comm.items():   # hoa hồng tài khoản phụ tính cho tài khoản chính
+        merged[mains.get(uid, uid)] = merged.get(mains.get(uid, uid), 0) + amt
+    comm = merged
+    # 1. Giám đốc hoặc tài khoản phụ của giám đốc nằm trong bảng lương / có hoa hồng
+    for r in rows:
+        own = r['user_id'] in directors or _same_person(r['full_name']) in director_names
+        if not own:
+            continue
+        hits += 1
+        money_part = []
+        if r['base_salary']:
+            money_part.append(f"lương {money(r['base_salary'])} đ")
+        if comm.get(r['user_id']):
+            money_part.append(f"hoa hồng {money(comm[r['user_id']])} đ")
+        what = ', '.join(money_part) or 'chưa có tiền'
+        add('cho', f"{r['full_name']} là tài khoản của giám đốc nhưng có trong bảng lương",
+            f'Đang có {what}. Lương giám đốc đã tính riêng ở Lãi ròng; kiểm tra để không tính hai lần.',
+            'Giám đốc', '/nhan-su')
+    # 2. Hai dòng lương của cùng một người (tài khoản phụ)
+    seen = {}
+    for r in rows:
+        seen.setdefault(_same_person(r['full_name']), []).append(r['full_name'])
+    for key, names in seen.items():
+        if key and len(names) > 1 and key not in director_names:
+            hits += 1
+            add('cho', f"{len(names)} dòng lương có vẻ cùng một người",
+                ', '.join(names) + '. Nếu là tài khoản phụ, chỉ giữ một dòng có lương.', 'Giám đốc', '/nhan-su')
+    # 3. Người có hoa hồng nhưng không có trong bảng lương (hoa hồng sẽ không được trả)
+    on_payroll = {r['user_id'] for r in rows}
+    extra = {uid: amt for uid, amt in comm.items() if amt > 0 and uid not in on_payroll}
+    if extra:
+        users = {u.id: u for u in session.scalars(select(User).where(User.id.in_(list(extra))))}
+        for uid, amt in sorted(extra.items(), key=lambda kv: -kv[1]):
+            user = users.get(uid)
+            if user is None or not user.active:
+                continue
+            hits += 1
+            add('cho', f'{user.full_name} có hoa hồng nhưng không có trong bảng lương',
+                f'Hoa hồng tạm tính {money(amt)} đ. Thêm hồ sơ nhân viên, hoặc kiểm tra người hưởng đúng chưa.',
+                'Giám đốc', '/nhan-su')
+    # 4. Mục tiêu KPI tiền nhỏ bất thường (thiếu số 0)
+    names = {r['user_id']: r['full_name'] for r in rows}
+    small = []
+    for (uid, key), t in kpi.targets(session, month).items():
+        metric = kpi.BY_KEY.get(key)
+        if metric and metric['unit'] == 'đồng' and 0 < t.target < KPI_MONEY_MIN:
+            other = session.get(User, uid) if uid is not None and uid not in names else None
+            who = names.get(uid) or (other.full_name if other else 'Chung')
+            small.append(f"{who}: {metric['label'].lower()} {money(int(t.target))} đ")
+    if small:
+        hits += 1
+        add('hot', f'{len(small)} mục tiêu KPI tiền nhỏ bất thường',
+            '; '.join(small[:4]) + (' …' if len(small) > 4 else '') + '. Có thể nhập thiếu số 0.',
+            'Giám đốc', f'/kpi/muc-tieu?thang={thang}')
+    if not hits:
+        ok.append('cấu hình lương, hoa hồng, KPI không thấy chỗ bất thường')
 
 
 def payroll_text(check: dict, base: str) -> str:

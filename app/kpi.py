@@ -91,10 +91,16 @@ def director(user):
 def people(session,month,user_ids=None):
     month,end,_,_ = period(month)
     q = select(User.id, User.full_name, User.roles, Employee.code).join(Employee,Employee.user_id==User.id).where(
-        Employee.start_date<=end, (Employee.end_date.is_(None)) | (Employee.end_date>=month))
+        Employee.start_date<=end, (Employee.end_date.is_(None)) | (Employee.end_date>=month), User.main_user_id.is_(None))
     if user_ids is not None: q=q.where(User.id.in_(user_ids))
-    return [dict(r) for r in session.execute(q.order_by(Employee.code)).mappings()
-            if 'director' not in r.roles and set(r.roles)&GROUPS.keys()]
+    rows=[dict(r) for r in session.execute(q.order_by(Employee.code)).mappings()]
+    # Tài khoản phụ: vai trò của tài khoản phụ cộng vào người chính (Thạnh điều phối + Thạnh_KT thợ).
+    extra={}
+    for main,roles in session.execute(select(User.main_user_id,User.roles).where(User.main_user_id.in_([r['id'] for r in rows] or [0]))):
+        extra.setdefault(main,set()).update(roles or [])
+    for r in rows:
+        if r['id'] in extra:r['roles']=list(dict.fromkeys(list(r['roles'])+sorted(extra[r['id']])))
+    return [r for r in rows if 'director' not in r['roles'] and set(r['roles'])&GROUPS.keys()]
 
 
 def _sources(month, keys=None):
@@ -180,7 +186,10 @@ def _sources(month, keys=None):
         left join day_closings c on c.day=d.day::date
         where (extract(isodow from d.day)::integer-1)=any(:workdays) and not exists(select 1 from attendance_holidays h where h.day=d.day::date) and :hi>:lo""",'1')
     keys=keys or BY_KEY.keys()
-    return ' union all '.join('('+sources[k]+')' for k in keys),params
+    # Tài khoản phụ (TUẤN 08/12/2026): chứng từ của Thạnh_KT tính cho Thạnh.
+    union=' union all '.join('('+sources[k]+')' for k in keys)
+    return ('select s.key,coalesce(u.main_user_id,s.owner)::integer as owner,s.number,s.day,s.value,s.denominator from ('+union+
+            ') s left join users u on u.id=s.owner'),params
 
 
 def _compute(session,month,user_ids=None,*,sensitive=True):

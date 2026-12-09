@@ -37,9 +37,16 @@ def _render(request,template,**context):
     return response
 
 
+def _main_choices(session,user):
+    """Tài khoản có thể làm tài khoản chính: đang dùng, không phải tài khoản phụ, khác chính nó."""
+    if user is None:return []
+    rows=session.scalars(select(User).where(User.active.is_(True),User.main_user_id.is_(None),User.id!=user.id).order_by(User.full_name))
+    return [u for u in rows if 'ai_agent' not in (u.roles or [])]
+
+
 def _edit(request,session,user=None,form=None,error=None,code='',status=200):
-    data=dict(form) if form is not None else dict(full_name=user.full_name if user else '',username=user.username if user else '',phone=user.phone if user else '',roles=user.roles if user else [],warehouse_codes=user.warehouse_codes if user else [],version=svc.marker(user) if user else '')
-    return _render(request,'tai_khoan_sua.jinja',employee=user,d=data,warehouses=svc.warehouse_choices(session),error=error,error_code=code,status=status)
+    data=dict(form) if form is not None else dict(full_name=user.full_name if user else '',username=user.username if user else '',phone=user.phone if user else '',roles=user.roles if user else [],warehouse_codes=user.warehouse_codes if user else [],main_user_id=(user.main_user_id or '') if user else '',version=svc.marker(user) if user else '')
+    return _render(request,'tai_khoan_sua.jinja',employee=user,d=data,warehouses=svc.warehouse_choices(session),mains=_main_choices(session,user),error=error,error_code=code,status=status)
 
 
 def _secret(request,user,password):
@@ -76,7 +83,8 @@ def detail(request:Request,user_id:int,user:User=Depends(admin_user),session:Ses
     history=list(session.scalars(select(AuditLog).where(AuditLog.entity=='user',AuditLog.entity_id==str(user_id)).order_by(AuditLog.id.desc())))
     actors=dict(session.execute(select(User.id,User.full_name)).all())
     profile_id=session.scalar(select(Employee.id).where(Employee.user_id==user_id))
-    return _render(request,'tai_khoan_chi_tiet.jinja',employee=employee,history=history,actors=actors,profile_id=profile_id)
+    subs=list(session.scalars(select(User).where(User.main_user_id==user_id).order_by(User.full_name)))
+    return _render(request,'tai_khoan_chi_tiet.jinja',employee=employee,history=history,actors=actors,profile_id=profile_id,subs=subs)
 
 
 @router.get('/tai-khoan/{user_id}/sua')
@@ -87,10 +95,11 @@ def edit(request:Request,user_id:int,user:User=Depends(admin_user),session:Sessi
 @router.post('/tai-khoan/{user_id}/sua')
 def save(request:Request,user_id:int,form=Depends(checked_form),user:User=Depends(admin_user),session:Session=Depends(get_session)):
     employee=_load(session,user_id)
-    data={key:str(form.get(key,'')) for key in ('username','full_name','phone','version')};data['roles']=[str(role) for role in form.getlist('roles')];data['warehouse_codes']=[str(code) for code in form.getlist('warehouse_codes')]
+    data={key:str(form.get(key,'')) for key in ('username','full_name','phone','version','main_user_id')};data['roles']=[str(role) for role in form.getlist('roles')];data['warehouse_codes']=[str(code) for code in form.getlist('warehouse_codes')]
     try:
         if data['username']!=employee.username:raise BusinessError('USERNAME_IMMUTABLE','Không đổi tên đăng nhập sau khi tạo.')
-        svc.update(session,user,user_id,data['roles'],data['version'],data['full_name'],data['phone'],data['warehouse_codes'])
+        svc.update(session,user,user_id,data['roles'],data['version'],data['full_name'],data['phone'],data['warehouse_codes'],
+                   **({'main_user_id':data['main_user_id']} if 'main_user_id' in form else {}))
     except BusinessError as exc:return _edit(request,session,employee,data,exc.message,exc.code,exc.status)
     target=f'/tai-khoan/{user_id}?da_luu=1' if 'admin' in user.roles else nav.home_url(user)
     return RedirectResponse(target,status_code=303)

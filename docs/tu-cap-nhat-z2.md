@@ -1,6 +1,6 @@
 # Bật tự cập nhật app trên máy chủ Z2
 
-Sau khi bật, mỗi lần anh gộp (merge) một PR vào `main`, máy Z2 tự lấy bản mới vào **giờ trưa (11:45–13:15)** hoặc **buổi tối (18:00–22:30)**, rồi nhắn Zalo cho anh qua bot canh máy. Anh không phải gõ lệnh cập nhật nữa.
+Sau khi bật, mỗi lần anh gộp (merge) một PR vào `main`, máy Z2 tự lấy bản mới vào **buổi tối (18:00–22:30)**, ngoài giờ làm việc, rồi nhắn Zalo cho anh qua bot canh máy. Anh không phải gõ lệnh cập nhật nữa.
 
 Mỗi lần cập nhật, máy tự làm theo thứ tự:
 
@@ -76,7 +76,7 @@ Xong. Lần gộp PR tới, trưa hoặc tối anh sẽ nhận tin ✅ trên Zal
 Thêm dòng sau vào `deploy/.env` (sửa giờ theo ý anh, giờ Việt Nam, nhiều khung cách nhau dấu phẩy):
 
 ```
-TU_CAP_NHAT_GIO=11:45-13:15,18:00-22:30
+TU_CAP_NHAT_GIO=18:00-22:30
 ```
 
 Không cần khởi động lại gì, lần chạy sau sẽ dùng giờ mới. Nên tránh 23:00 vì lúc đó máy đang sao lưu.

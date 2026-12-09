@@ -19,7 +19,7 @@
 #   touch ~/.thanhduc-tam-dung-cap-nhat   tạm dừng tự cập nhật; xóa file này để bật lại
 #
 # Biến trong deploy/.env (đều có mặc định):
-#   TU_CAP_NHAT_GIO       khung giờ Việt Nam được phép cập nhật, cách nhau dấu phẩy. Mặc định 11:45-13:15,18:00-22:30
+#   TU_CAP_NHAT_GIO       khung giờ Việt Nam được phép cập nhật, cách nhau dấu phẩy. Mặc định 18:00-22:30 (chỉ buổi tối, TUẤN chốt 08/12/2026)
 #   TU_CAP_NHAT_NHANH     nhánh theo dõi, mặc định main
 #   TU_CAP_NHAT_CHO_GIAY  thời gian chờ app lên sau khi bật bản mới, mặc định 180
 #   TU_CAP_NHAT_DIA_GB    ổ đĩa phải còn trống ít nhất bấy nhiêu GB mới cập nhật, mặc định 5
@@ -48,7 +48,7 @@ for a in "$@"; do
 done
 
 cau_hinh() { local v="${!1:-}"; [ -n "$v" ] || v="$(env_get "$1")"; echo "${v:-$2}"; }
-GIO=$(cau_hinh TU_CAP_NHAT_GIO '11:45-13:15,18:00-22:30')
+GIO=$(cau_hinh TU_CAP_NHAT_GIO '18:00-22:30')
 NHANH=$(cau_hinh TU_CAP_NHAT_NHANH main)
 CHO_GIAY=$(cau_hinh TU_CAP_NHAT_CHO_GIAY 180)
 DIA_GB=$(cau_hinh TU_CAP_NHAT_DIA_GB 5)
