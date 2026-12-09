@@ -333,6 +333,26 @@ def weekly_once(session, now=None, sender=None) -> int:
                 if nva._send(session, chat, uid, mark, body, send):
                     _log(session, 'BAO', f'Gửi giám đốc bảng KPI và hoa hồng cả đội ({len(people)} người)', uid)
                     count += 1
+    if c['weekly_director']:
+        count += _usage_weekly(session, day, now, base, send)
+    return count
+
+
+def _usage_weekly(session, day, now, base, send) -> int:
+    """B1 (TUẤN duyệt mẫu 09/12/2026): tóm tắt dùng app tuần cho giám đốc, đi vào tin gộp 17:45 (kind dung_app)."""
+    from . import usage
+    mark = f'nsa-dung:{day.isoformat()}'
+    bosses = [(uid, chat) for uid, chat in _directors(session) if not _sent(session, mark, uid)]
+    if not bosses:
+        return 0
+    body = usage.weekly_text(session, base, day, now)
+    count = 0
+    for uid, chat in bosses:
+        if body is None:
+            _mark(session, mark, uid)
+        elif nva._send(session, chat, uid, mark, body, send):
+            _log(session, 'BAO', 'Gửi giám đốc tóm tắt dùng app tuần', uid)
+            count += 1
     return count
 
 

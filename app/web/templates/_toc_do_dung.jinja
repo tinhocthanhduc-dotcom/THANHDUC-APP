@@ -1,0 +1,32 @@
+{# B1 đo việc dùng thật (TUẤN duyệt mẫu 09/12/2026): app/usage.py #}
+{% if u.have < idle_days %}<p class="card hint">Mới có {{ u.have }} ngày số liệu. Danh sách "không ai mở {{ idle_days }} ngày" chỉ đáng tin khi đủ {{ idle_days }} ngày; lượt mở trước bản này chưa ghi người.</p>{% endif %}
+<div class="dung-grid">
+<section class="card list-frame">
+<h2>Ai dùng gì · {{ periods[ky][0] }}</h2>
+{% if u.people %}<ul class="dung-people">{% for p in u.people %}<li><details><summary><b>{{ p.name }}</b> <span class="hint">{{ '{:,}'.format(p.n).replace(',', '.') }} lượt · {{ p.kinds }} màn{% if p.subs %} · gồm {{ p.subs|join(', ') }}{% endif %}</span>
+<span class="dung-chips">{% for label, n in p.top %}<span class="dung-chip">{{ label }} <b>{{ n }}</b></span>{% endfor %}</span></summary>
+{% if p.rest %}<span class="dung-chips">{% for label, n in p.rest %}<span class="dung-chip">{{ label }} <b>{{ n }}</b></span>{% endfor %}</span>{% else %}<p class="hint">Chỉ dùng các màn trên.</p>{% endif %}</details></li>{% endfor %}</ul>
+<p class="hint">Bấm tên người để xem đủ danh sách màn. Lượt hỏi nền 15 giây (chuông, tự làm mới) không tính.</p>
+{% else %}{{ ui.empty('Chưa có lượt mở màn nào ghi người trong khoảng này. Số liệu bắt đầu có từ bản cập nhật này.') }}{% endif %}
+</section>
+<div>
+<section class="card list-frame">
+<h2>Việc anh còn làm thay nhân viên · {{ idle_days }} ngày</h2>
+{% if u.tasks %}<div class="table-scroll"><table class="list-table">
+<thead><tr><th>Việc</th><th class="num">Anh</th><th class="num">Nhân viên</th></tr></thead>
+<tbody>{% for t in u.tasks %}<tr{% if t.warn %} class="dung-warn"{% endif %}><td>{{ t.label }}</td><td class="num"><b>{{ t.me }}</b>{% if t.me %} <span class="hint">({{ t.share }}%)</span>{% endif %}</td><td class="num">{{ t.staff }}</td></tr>{% endfor %}</tbody>
+</table></div>
+<p class="hint">Tô vàng khi anh làm trên 20%. Lấy từ nhật ký thao tác (tài khoản giám đốc và tài khoản phụ của giám đốc).</p>
+{% else %}{{ ui.empty('Chưa có thao tác ghi sổ nào trong ' ~ idle_days ~ ' ngày.') }}{% endif %}
+</section>
+<section class="card list-frame">
+<h2>Màn không ai mở trong {{ idle_days }} ngày · {{ u.idle|length }}</h2>
+{% if u.idle %}<div class="table-scroll"><table class="list-table">
+<thead><tr><th>Màn</th><th>Nhóm menu</th></tr></thead>
+<tbody>{% for m in u.idle %}<tr><td>{{ m.label }}</td><td>{{ m.group }}</td></tr>{% endfor %}</tbody>
+</table></div>
+<p class="hint">Chỉ liệt kê. Ẩn khỏi menu làm ở đợt sau, khi đủ {{ idle_days }} ngày số liệu.</p>
+{% else %}{{ ui.empty('Màn nào trên menu cũng có người mở.') }}{% endif %}
+</section>
+</div>
+</div>

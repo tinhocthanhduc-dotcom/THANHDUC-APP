@@ -3,7 +3,8 @@
 Mỗi lượt gọi máy chủ ghi một dòng: màn nào, mất bao lâu, bao nhiêu câu truy vấn, thời gian chờ database,
 dung lượng trả về. Câu truy vấn chậm ghi riêng (chỉ câu lệnh, không ghi giá trị tham số).
 Trình duyệt gửi thêm thời điểm trang thao tác được (/ca-nhan/toc-do) để đo cả đường mạng tới điện thoại.
-Tệp theo ngày (giờ Việt Nam) trong thư mục tệp đính kèm/_toc-do, giữ 14 ngày, hai worker cùng ghi nối đuôi.
+Tệp theo ngày (giờ Việt Nam) trong thư mục tệp đính kèm/_toc-do, giữ 35 ngày, hai worker cùng ghi nối đuôi.
+B1 đo việc dùng thật (TUẤN duyệt mẫu 09/12/2026): lượt mở màn ghi thêm mã người dùng (u), không ghi nội dung; xem app/usage.py.
 """
 import contextvars
 import json
@@ -21,7 +22,7 @@ from .config import get_settings
 
 VN = ZoneInfo('Asia/Ho_Chi_Minh')
 SLOW_SQL_MS = 200
-KEEP_DAYS = 14
+KEEP_DAYS = 35   # B1 09/12/2026: đủ cho "30 ngày không ai mở" (trước 14)
 TARGET_MS = 2000
 # Hỏi nền 15 giây một lần (chuông, Việc của tôi, màn thợ, điều phối): tách riêng khỏi lượt mở màn.
 POLLING = ('/ca-nhan/thong-bao', '/viec-cua-toi/moi', '/tho/moi', '/dieu-phoi/moi')
@@ -105,6 +106,8 @@ class Middleware:
         if scope['type'] != 'http' or not get_settings().perf_log:
             return await self.app(scope, receive, send)
         rec = dict(q=0, db=0.0, slow=[], st=0, b=0)
+        # Tạo sẵn túi state để lớp trong (kể cả bản sao scope) ghi vào cùng một dict: web_user đặt uid ở đây.
+        state = scope.setdefault('state', {})
         token = _current.set(rec)
         start = time.perf_counter()
 
@@ -121,6 +124,8 @@ class Middleware:
             route = _route(scope)
             row = dict(k='s', m=scope.get('method', ''), r=route, st=rec['st'], ms=round((time.perf_counter() - start) * 1000, 1),
                        q=rec['q'], db=round(rec['db'], 1), b=rec['b'])
+            if isinstance(state, dict) and isinstance(state.get('uid'), int):
+                row['u'] = state['uid']
             write([row] + [dict(k='q', r=route, **s) for s in rec['slow']])
 
 

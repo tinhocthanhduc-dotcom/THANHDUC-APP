@@ -1,9 +1,12 @@
 """Nhân sự AI (TUẤN duyệt 15/11/2026): nhắc vào ca, báo giám đốc chấm công, tin tuần KPI + hoa hồng, soát bảng lương."""
 from datetime import date, datetime, time
 
+import shutil
+
 import pytest
 from sqlalchemy import func, select
 
+from app import perf
 from app import attendance, commissions, dispatch_alerts, nhan_su_ai as nsa, nhan_vien_ao as nva
 from app.errors import BusinessError
 from app.models import (AttendancePunch, AttendanceRequest, Employee, PayrollInput, PayrollLine, VirtualAgentLog, ZaloChat)
@@ -101,6 +104,7 @@ def test_nothing_to_report_sends_nothing(db, team):
 
 
 def test_weekly_text_own_numbers_only(db, team):
+    shutil.rmtree(perf.folder(), ignore_errors=True)   # B1: chưa có lượt mở màn → không có tin dùng app tuần
     row = nva.rows(db)['NHAN_SU']
     row.config = dict(weekly_day=DAY.weekday())
     db.commit()
@@ -112,6 +116,22 @@ def test_weekly_text_own_numbers_only(db, team):
     assert 'Lãi gộp' not in thanh and 'lãi gộp' not in thanh and 'Doanh thu chưa VAT' in thanh
     assert 'Phong:' in gd and 'Thanh:' in gd and 'lãi gộp' in gd and 'Tổng hoa hồng tạm tính' in gd
     assert nsa.weekly_once(db, at('17:10'), send) == 0
+
+
+def test_weekly_usage_to_director_held_for_digest(db, team):
+    shutil.rmtree(perf.folder(), ignore_errors=True)
+    row = nva.rows(db)['NHAN_SU']
+    row.config = dict(weekly_day=DAY.weekday())
+    db.commit()
+    perf.write([dict(k='s', m='GET', r='/tho', st=200, ms=5, q=1, db=1, b=1, u=team['phong'].id)])
+    send = Sent()
+    kinds = []
+    send_kind = lambda session, chat, body, user, kind: (kinds.append(kind), send(session, chat, body))[1]
+    assert nsa.weekly_once(db, at('17:05'), send_kind) == 4
+    usage_msg = [b for b in send.to(team['gd'].id) if 'DÙNG APP TUẦN' in b]
+    assert len(usage_msg) == 1 and 'Phong 1 lượt' in usage_msg[0]
+    assert 'dung_app' in kinds
+    assert nsa.weekly_once(db, at('17:10'), send_kind) == 0
 
 
 def test_payroll_check_lists_issues_without_writing(db, team):

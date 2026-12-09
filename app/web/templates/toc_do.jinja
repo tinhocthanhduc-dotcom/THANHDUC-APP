@@ -2,9 +2,11 @@
 {% import '_ui.jinja' as ui %}
 {% block title %}Tốc độ app{% endblock %}
 {% block main %}<div class="page-wide list-page">
-{{ ui.page_head('Tốc độ app', sub='Mỗi lần mở màn được bấm giờ ở máy chủ và trên máy người dùng. Dùng để biết màn nào chậm nhất trước khi sửa.') }}
+{{ ui.page_head('Tốc độ app', sub='Mỗi lần mở màn được bấm giờ ở máy chủ và trên máy người dùng. Dùng để biết màn nào chậm nhất trước khi sửa.' if tab != 'dung' else 'Ai dùng màn nào, màn nào bỏ không, việc nào anh còn làm thay. Chỉ đếm lượt, không xem nội dung phiếu.') }}
 {% if not enabled %}<p class="card hint">Đang tắt ghi số đo (TD_PERF_LOG=false).</p>{% endif %}
-<nav class="ltabs" aria-label="Khoảng thời gian">{% for key, (label, days) in periods.items() %}<a class="ltab{{ ' on' if key == ky }}" href="/toc-do?ky={{ key }}"{% if key == ky %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+<nav class="ltabs perf-main-tabs" aria-label="Xem">{% for key, label in (('', 'Tốc độ'), ('dung', 'Ai dùng gì')) %}<a class="ltab{{ ' on' if key == tab }}" href="/toc-do{{ '?tab=dung' if key }}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+<nav class="ltabs" aria-label="Khoảng thời gian">{% for key, (label, days) in periods.items() %}<a class="ltab{{ ' on' if key == ky }}" href="/toc-do?{{ 'tab=dung&' if tab == 'dung' }}ky={{ key }}"{% if key == ky %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+{% if tab == 'dung' %}{% include '_toc_do_dung.jinja' %}{% else %}
 {{ ui.tiles([
   dict(label='Mở màn trong ' ~ (target // 1000) ~ ' giây', n=(d.browser_ok ~ '%') if d.browser_ok is not none else '—', sub='Đo trên máy người dùng · ' ~ d.browser_n ~ ' lượt', tone='xong' if d.browser_ok is not none and d.browser_ok >= 95 else ('cho' if d.browser_ok is not none else '')),
   dict(label='Máy chủ xử lý 95% lượt', n=(d.open_p95|round|int) ~ ' ms', sub='Lượt mở màn · ' ~ d.open_n ~ ' lượt'),
@@ -37,5 +39,6 @@
 <tbody>{% for s in d.slow %}<tr><td><code class="perf-sql">{{ s.sql }}</code></td><td>{{ s.routes }}</td><td class="num">{{ s.n }}</td><td class="num">{{ s.avg }} ms</td><td class="num">{{ s.max }} ms</td></tr>{% endfor %}</tbody>
 </table></div>{% else %}{{ ui.empty('Không có câu truy vấn nào chậm trong khoảng này.') }}{% endif %}
 </section>
-<p class="hint">Số đo giữ {{ periods['14-ngay'][1] }} ngày, không chứa nội dung chứng từ hay giá trị khách nhập.</p>
+{% endif %}
+<p class="hint">Số đo giữ {{ keep_days }} ngày, không chứa nội dung chứng từ hay giá trị khách nhập.</p>
 </div>{% endblock %}
