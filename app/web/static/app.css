@@ -3097,6 +3097,17 @@ mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0; }
 
 /* TD1: trang Tốc độ app */
 .perf-sql { display: block; max-width: 640px; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+/* B1 Ai dùng gì (tab trên /toc-do, 09/12/2026) */
+.perf-main-tabs { margin-bottom: 4px; }
+.dung-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 900px) { .dung-grid { grid-template-columns: 1fr; } }
+.dung-people { list-style: none; margin: 0; padding: 0; }
+.dung-people > li { border-bottom: 1px solid var(--line, #e5e7eb); padding: 10px 0; }
+.dung-people summary { cursor: pointer; list-style: none; }
+.dung-people summary::-webkit-details-marker { display: none; }
+.dung-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dung-chip { display: inline-flex; gap: 6px; align-items: baseline; font-size: .85rem; padding: 3px 10px; border-radius: 999px; background: #eef2f7; }
+.dung-warn td { background: #fff6d6; }
 /* ===== Công nợ NCC khuôn 3 + trang một NCC khung 2 cột (27/10/2026); dùng lại .cnk-* của Công nợ khách hàng ===== */
 .cnn-open { position: relative; }
 .cnn-open > summary { list-style: none; }

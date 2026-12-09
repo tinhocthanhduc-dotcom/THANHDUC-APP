@@ -384,6 +384,7 @@ def web_user(request: Request, session: Session = Depends(get_session)) -> User:
     from ..models import Employee
     request.state.payroll_account = not ('admin' in user.roles and 'director' not in user.roles) and session.scalar(select(Employee.id).where(Employee.user_id==user.id)) is not None
     request.state.user = user
+    request.state.uid = user.id  # B1: perf ghi ai mở màn (app/perf.py)
     request.state.csrf = csrf_token(token)
     if user.must_change_password and request.url.path not in ("/doi-mat-khau","/dang-xuat"):
         raise PasswordChangeRequired()
