@@ -800,6 +800,10 @@ form[data-submitting] button:disabled::before, form[data-submitting] .btn:disabl
 .swipe.swipe-busy > button { padding-left: 16px; padding-right: 68px; }
 .swipe.swipe-busy .swipe-knob { animation: swipe-busy 0.9s ease-in-out infinite; }
 @keyframes swipe-busy { 50% { opacity: .45; } }
+/* Thanh bị khóa mà vẫn vuốt: lý do hiện ngay trên thanh, nút tròn lắc (TUẤN 10/12). */
+.swipe.swipe-why > button { color: var(--bad); font-size: .92rem; line-height: 1.25; }
+.swipe.swipe-why .swipe-knob { animation: swipe-why 0.45s ease-in-out 2; }
+@keyframes swipe-why { 25% { transform: translate(8px, -50%); } 75% { transform: translate(-4px, -50%); } }
 /* Chip: input thật, chọn một (radio) hoặc nhiều (checkbox). */
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { position: relative; }
