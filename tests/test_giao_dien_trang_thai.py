@@ -1,4 +1,5 @@
 """Làm xong một việc thì màn đổi theo: ẩn form vừa bấm, hiện trạng thái mới và nút làm lại (vd Giao thợ khác)."""
+import re
 from app import sales_orders, service_tickets
 from app.schemas import SalesOrderOptions
 from test_my_work import ticket
@@ -53,7 +54,15 @@ def test_service_ticket_assign_turns_into_assigned_state(db, setup, client):
     assert 'data-assigned' not in page.text and f'/dich-vu/{t.id}/assign' in forms(page)
     form = next(f for f in Forms(page.text, page.url).forms if f['path'].endswith('/assign'))['fields']
     form.update(assignee_id=str(p['technician'].id))
+    # B4 (TUẤN duyệt mẫu 09/12/2026): phiếu chưa có hẹn phải chọn hẹn khi giao thợ.
+    assert 'data-assign-appointment' in page.text
+    blocked = client.post(f'/dich-vu/{t.id}/assign', data=form, follow_redirects=False)
+    assert blocked.status_code == 409 and 'chưa có giờ hẹn khách' in blocked.text
+    db.expire_all(); assert service_tickets.load(db, p['dispatcher'], t.id).assignee_id is None
+    choice = re.search(r'name="appointment_choice" value="([A-Z]+:[0-9-]+)"', page.text).group(1)
+    form.update(appointment_choice=choice)
     assert client.post(f'/dich-vu/{t.id}/assign', data=form, follow_redirects=False).status_code == 303
+    db.expire_all(); assert service_tickets.load(db, p['dispatcher'], t.id).appointment_slot in ('SANG', 'CHIEU')
     page = client.get(f'/dich-vu/{t.id}')
     assert 'data-assigned' in page.text and 'Giao thợ khác</summary>' in page.text and 'đang giữ phiếu' in page.text
     assert page.text.count('id="service-assign"') == 1

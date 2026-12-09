@@ -2,7 +2,8 @@
 {% import '_ui.jinja' as ui %}
 {% block title %}Điều phối{% endblock %}
 {# Đợt 5: ô đếm và bảng dùng chung khuôn danh sách; mỗi dòng có khách, máy và Bước tiếp · ai làm. Chỉ đọc. #}
-{% macro assign_form(t, r, label, tone) %}<form method="post" action="/dich-vu/{{ t.id }}/assign" class="dp-quick"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ t.version }}"><input type="hidden" name="assignee_id" value="{{ r.id }}"><input type="hidden" name="goi_y" value="{{ r.id }}"><input type="hidden" name="quay_ve" value="{{ back }}"><button class="{{ tone }}">{{ label }}</button></form>{% endmacro %}
+{# B4 09/12/2026: phiếu chưa có hẹn không giao nhanh được, mở phiếu để chọn hẹn #}
+{% macro assign_form(t, r, label, tone) %}{% if t.appointment_at is none and not t.counter_intake and not t.tech_created and t.status in ('MOI','DA_GIAO','DA_NHAN') %}<a class="btn btn-ghost" href="/dich-vu/{{ t.id }}#service-assign" data-need-appointment>Hẹn khách + giao ›</a>{% else %}<form method="post" action="/dich-vu/{{ t.id }}/assign" class="dp-quick"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ t.version }}"><input type="hidden" name="assignee_id" value="{{ r.id }}"><input type="hidden" name="goi_y" value="{{ r.id }}"><input type="hidden" name="quay_ve" value="{{ back }}"><button class="{{ tone }}">{{ label }}</button></form>{% endif %}{% endmacro %}
 {% block main %}<div class="page-wide dp-page">
 {% call ui.page_head('Điều phối', sub='Dịch vụ · phiếu cần theo dõi, sắp theo hạn') %}<a class="btn btn-ghost" href="/dieu-phoi/bao-cao">Báo cáo dịch vụ</a>{% if can_create %}<a class="btn btn-new" href="/dich-vu/moi">+ Nhận đơn dịch vụ</a>{% endif %}{% endcall %}
 {{ ui.tiles(tiles, keep_phone=true) }}

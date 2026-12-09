@@ -475,14 +475,25 @@ def require_kind(t: ServiceTicket):
         raise BusinessError('KIND_REQUIRED', 'Chọn loại dịch vụ trước khi hoàn thành.')
 
 
-def assign(session: Session, user: User, ticket_id: int, assignee_id: int, version: int | None, note: str = "") -> ServiceTicket:
-    """Giao thợ, hoặc chuyển sang thợ khác (cũng là cách duyệt yêu cầu chuyển việc). Phiếu về DA_GIAO."""
+def needs_appointment(t) -> bool:
+    """B4 (TUẤN duyệt mẫu 09/12/2026): phiếu thợ phải đến chỗ khách mà chưa có hẹn thì chưa giao được.
+    Không áp cho khách mang máy tới quầy, phiếu thợ tự tạo (làm ngay) và phiếu đã đi lượt đầu."""
+    return (t.appointment_at is None and not t.counter_intake and not t.tech_created
+            and t.status in ('MOI', 'DA_GIAO', 'DA_NHAN'))
+
+
+def assign(session: Session, user: User, ticket_id: int, assignee_id: int, version: int | None, note: str = "",
+           appointment_at: datetime | None = None, appointment_slot: str | None = None, require_appointment: bool = False) -> ServiceTicket:
+    """Giao thợ, hoặc chuyển sang thợ khác (cũng là cách duyệt yêu cầu chuyển việc). Phiếu về DA_GIAO.
+    require_appointment: hộp Giao thợ trên web bắt chọn hẹn khách nếu phiếu chưa có (B4)."""
     _require(user, DISPATCHERS, "Chỉ điều phối hoặc giám đốc được giao thợ.")
     with _transaction(session):
-        return assign_in_tx(session,user,ticket_id,assignee_id,version,note)
+        return assign_in_tx(session,user,ticket_id,assignee_id,version,note,
+                            _appointment=(appointment_at,appointment_slot),_require_appointment=require_appointment)
 
 
-def assign_in_tx(session: Session, user: User, ticket_id: int, assignee_id: int, version: int | None, note: str = "", *, _technician_transfer=False, _split_from=None, _stock_moved=False) -> ServiceTicket:
+def assign_in_tx(session: Session, user: User, ticket_id: int, assignee_id: int, version: int | None, note: str = "", *, _technician_transfer=False, _split_from=None, _stock_moved=False,
+                 _appointment=(None, None), _require_appointment=False) -> ServiceTicket:
     """Giao thợ, hoặc chuyển sang thợ khác (cũng là cách duyệt yêu cầu chuyển việc). Phiếu về DA_GIAO."""
     if not _technician_transfer and _split_from is None:
         _require(user, DISPATCHERS, "Chỉ điều phối hoặc giám đốc được giao thợ.")
@@ -505,6 +516,12 @@ def assign_in_tx(session: Session, user: User, ticket_id: int, assignee_id: int,
     if t.assignee_id == tech.id and t.status == "DA_GIAO":
         raise BusinessError("SAME_ASSIGNEE", "Phiếu đang giao cho thợ này rồi.", status=409)
     before, from_status = snapshot(t), t.status
+    if _appointment[0] is not None:
+        from .service_appointments import validate
+        validate(_appointment[0], _appointment[1], _now())
+        t.appointment_at, t.appointment_slot = _appointment
+    elif _require_appointment and needs_appointment(t):
+        raise BusinessError("APPOINTMENT_REQUIRED", "Phiếu chưa có giờ hẹn khách. Chọn hẹn rồi mới giao thợ được.", status=409)
     if from_status == "DANG_LAM" and not _technician_transfer:
         service_visits.close_visit(session, t, "CHUYEN_THO", _now(), note.strip())
     action = "assign" if t.assignee_id is None else "reassign"

@@ -135,6 +135,18 @@ def test_arrival_29_31_missing_appointment_and_visit_denominator(db,p):
     assert svc.compute(db,MONTH)[p['technician'].id]['tho_dung_hen']==50
 
 
+def test_arrival_slot_counts_until_slot_end_and_skips_tech_created(db,p):
+    # B4 (TUẤN duyệt mẫu 09/12/2026): hẹn Sáng (07:30–11:30) đến 11:20 là đúng hẹn, 11:40 là trễ; phiếu thợ tự tạo không tính.
+    cases=(('S1','SANG','07:30','11:20',False),('S2','SANG','07:30','11:40',False),('C1','CHIEU','13:30','17:10',False),
+           ('G1','GIO','14:00','14:45',False),('T1','GIO','09:00','09:00',True))
+    for number,slot,hen,den,tech in cases:
+        t=ticket(db,p,number,status='HOAN_THANH',appointment_at=stamp('2026-11-02T'+hen),appointment_slot=slot,tech_created=tech)
+        step(db,p,t,'HOAN_THANH','2026-11-02T18:00')
+        db.add(ServiceVisit(ticket_id=t.id,technician_id=p['technician'].id,started_at=stamp('2026-11-02T'+den)))
+    db.commit()
+    assert svc.compute(db,MONTH)[p['technician'].id]['tho_dung_hen']==50   # S1, C1 đúng; S2, G1 trễ; T1 bỏ
+
+
 def change(key,value,user=None,version=None):return dict(metric_key=key,target=value,user_id=user,version=version)
 
 

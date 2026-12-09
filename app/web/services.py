@@ -340,7 +340,7 @@ def _detail(request, session, user, ticket_id, form=None, failed_action="", erro
     from . import technician as technician_web
     from .. import service_tech_create
     tech_pending = t.tech_created and t.confirmed_at is None and t.status != 'DA_HUY'
-    ctx = dict(tech_pending=tech_pending,tech_flags=service_tech_create.flags(session,t) if tech_pending else [],lead_sources=service_tech_create.SOURCES,dispatcher=dispatcher,at_workshop=at_workshop,xg_panel=dispatcher and t.status=='TAM_DUNG' and t.hold_reason in ('CHO_SUA_XUONG','SUA_XONG_CHO_TRA'),workshop_free=warranty_free(t),xg_chips=technician_web.REPORT_CHIPS['MANG_VE'],xg_results=technician_web.REPAIR_RESULTS,workshop_return_days=_return_days(svc._now()),workshop_today=svc._now().astimezone(svc.service_sla.TZ).date().isoformat(),xg_form=xg_form or {},warranty_terms=service_warranty.terms(session,t),can_set_kind=t.status in svc.OPEN and (dispatcher or own) and not (at_workshop and not dispatcher),workshop_form=workshop_form or {},can_schedule_return=dispatcher and t.status=='TAM_DUNG' and t.hold_reason=='SUA_XONG_CHO_TRA',technician_cancel_allowed=own and not dispatcher and t.status in ('DANG_LAM','CHO_LINH_KIEN','TAM_DUNG'),appointment_choices=service_appointments.choices(svc._now()), appointment_return_choices=service_appointments.choices(svc._now(),True),
+    ctx = dict(tech_pending=tech_pending,tech_flags=service_tech_create.flags(session,t) if tech_pending else [],lead_sources=service_tech_create.SOURCES,dispatcher=dispatcher,at_workshop=at_workshop,xg_panel=dispatcher and t.status=='TAM_DUNG' and t.hold_reason in ('CHO_SUA_XUONG','SUA_XONG_CHO_TRA'),workshop_free=warranty_free(t),xg_chips=technician_web.REPORT_CHIPS['MANG_VE'],xg_results=technician_web.REPAIR_RESULTS,workshop_return_days=_return_days(svc._now()),workshop_today=svc._now().astimezone(svc.service_sla.TZ).date().isoformat(),xg_form=xg_form or {},warranty_terms=service_warranty.terms(session,t),can_set_kind=t.status in svc.OPEN and (dispatcher or own) and not (at_workshop and not dispatcher),workshop_form=workshop_form or {},can_schedule_return=dispatcher and t.status=='TAM_DUNG' and t.hold_reason=='SUA_XONG_CHO_TRA',technician_cancel_allowed=own and not dispatcher and t.status in ('DANG_LAM','CHO_LINH_KIEN','TAM_DUNG'),needs_appointment=svc.needs_appointment(t),appointment_choices=service_appointments.choices(svc._now()), appointment_return_choices=service_appointments.choices(svc._now(),True),
                   can_reschedule=dispatcher and t.status in ('MOI','DA_GIAO','DA_NHAN','DA_HEN'),
                   can_edit_info=dispatcher and t.status in svc.OPEN,
                   can_fix_dates=service_dates.can_fix(user,t),ticket_dates=service_dates.current(session,t),today_iso=svc._now().astimezone(svc.service_sla.TZ).date().isoformat(),
@@ -862,7 +862,9 @@ def action(request: Request, ticket_id: int, action: str, background: Background
                 tag = service_suggest.assign_note(session, int(tip), int(body.assignee_id), str(form.get('ly_do_khac', '')))
                 if tag:
                     note = f"{tag}. {note.strip()}" if note.strip() else tag
-            svc.assign(session, user, ticket_id, body.assignee_id, body.version, note)
+            # B4 (TUẤN duyệt mẫu 09/12/2026): phiếu chưa có hẹn thì hộp Giao thợ gửi kèm hẹn khách.
+            appointment, slot = (service_appointments.parse(form, svc._now()) if form.get('appointment_choice') or form.get('appointment_at') else (None, None))
+            svc.assign(session, user, ticket_id, body.assignee_id, body.version, note, appointment, slot, require_appointment=True)
             back = str(form.get('quay_ve', ''))
             if back.startswith('/dieu-phoi') and '//' not in back and '\\' not in back and len(back) < 200:
                 t_number = session.scalar(select(ServiceTicket.number).where(ServiceTicket.id == ticket_id))

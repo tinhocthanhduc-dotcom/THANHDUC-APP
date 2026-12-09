@@ -275,6 +275,7 @@ def _candidates(session, c: dict, now):
     return list(session.scalars(select(t).where(
         t.status == 'MOI', t.assignee_id.is_(None), t.counter_intake.is_(False), t.warranty_of_id.is_(None),
         t.priority.in_(list(c['priorities'])), t.priority != 'KHAN', kind_ok, ~done,
+        t.appointment_at.is_not(None),   # B4 09/12/2026: phiếu chưa có hẹn để điều phối giao tay (phải chọn hẹn)
         or_(and_(t.self_claim_until.is_not(None), t.self_claim_until <= now),
             and_(t.self_claim_until.is_(None), t.created_at <= now - wait))).order_by(t.id).limit(20)))
 

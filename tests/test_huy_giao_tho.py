@@ -52,6 +52,8 @@ def test_virtual_dispatcher_skips_unassigned_ticket(db, people):
     p = people
     t = ticket(db, p, 'DA_GIAO')
     other = ticket(db, p, 'MOI')
+    other.appointment_at, other.appointment_slot = datetime.now(UTC) + timedelta(days=1), 'GIO'
+    db.commit()
     su.unassign(db, p['dispatcher'], t.id, None, 'THO_BAN')
     c = nva.cfg(nva.rows(db)['DIEU_PHOI'])
     ids = {x.id for x in nva._candidates(db, c, datetime.now(UTC) + timedelta(days=2))}

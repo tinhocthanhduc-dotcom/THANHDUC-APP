@@ -37,7 +37,8 @@ def clock_in(db, user):
 
 def old_ticket(db, p, kind='MUC_DINH_KY', priority='THUONG', minutes=45):
     t = service_tickets.create(db, p['dispatcher'], ServiceTicketIn(customer_code='KTD-000001', kind=kind, symptom='Hết mực',
-                                                                    priority=priority))
+                                                                    priority=priority, appointment_at=service_tickets._now() + timedelta(days=1),
+                                                                    appointment_slot='GIO'))
     db.execute(text("UPDATE service_tickets SET created_at = now() - make_interval(mins => :m) WHERE id = :id"), dict(m=minutes, id=t.id))
     db.commit(); db.expire_all()
     return db.get(ServiceTicket, t.id)
@@ -95,6 +96,17 @@ def test_system_user_cannot_log_in(db, people, client):
     nva.system_user(db)
     res = client.post('/dang-nhap', data={'username': nva.SYSTEM_USERNAME, 'password': 'x', 'next': '/'})
     assert 'Đăng xuất' not in res.text
+
+
+def test_virtual_dispatcher_skips_ticket_without_appointment(db, people, monkeypatch):
+    # B4 (TUẤN duyệt mẫu 09/12/2026): phiếu chưa có hẹn để điều phối giao tay, AI không tự giao.
+    monkeypatch.setattr(nva, '_working', lambda session, now: True)
+    clock_in(db, people['a'])
+    t = old_ticket(db, people)
+    db.execute(text('UPDATE service_tickets SET appointment_at=NULL, appointment_slot=NULL WHERE id=:id'), dict(id=t.id))
+    db.commit()
+    assert nva.dispatch_once(db) == 0
+    assert db.get(ServiceTicket, t.id).assignee_id is None
 
 
 def test_trial_mode_only_logs(db, people, monkeypatch):

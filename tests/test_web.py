@@ -1065,7 +1065,7 @@ def test_service_intake_allows_unclassified_no_default(client, db, service_peopl
 
 
 def test_d3_dispatcher_assignment_open_counts(client, db, service_people):
-    from app import service_tickets as svc
+    from app import service_appointments, service_tickets as svc
     existing = new_service(db, service_people)
     svc.assign(db, service_people['dispatcher'], existing.id, service_people['technician'].id, existing.version)
     ticket = new_service(db, service_people)
@@ -1073,7 +1073,13 @@ def test_d3_dispatcher_assignment_open_counts(client, db, service_people):
     page = client.get(f'/dich-vu/{ticket.id}').text
     assert 'Dv.Technician<small>1 việc đang mở</small>' in page
     assert 'Dv.Tho.B<small>0 việc đang mở</small>' in page
-    response = service_action(client, ticket, csrf, 'assign', assignee_id=service_people['other'].id, note='Giao anh B')
+    ticket.appointment_at = ticket.appointment_slot = None   # B4: phiếu chưa có hẹn thì phải chọn hẹn khi giao
+    db.commit()
+    blocked = service_action(client, ticket, csrf, 'assign', assignee_id=service_people['other'].id, note='Giao anh B')
+    assert blocked.status_code == 409 and 'chưa có giờ hẹn khách' in blocked.text
+    db.refresh(ticket)
+    choice = service_appointments.choices(svc._now())[-1]['value']
+    response = service_action(client, ticket, csrf, 'assign', assignee_id=service_people['other'].id, note='Giao anh B', appointment_choice=choice)
     assert response.status_code == 200, response.text
     db.refresh(ticket)
     assert ticket.status == 'DA_GIAO' and ticket.assignee_id == service_people['other'].id
