@@ -1,7 +1,7 @@
 """NS3: self cards, director matrix/targets, and authorized drill-down."""
 import csv
 import io
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Request
@@ -86,7 +86,10 @@ def detail(request:Request,user_id:int,metric_key:str,user:User=Depends(web_user
 
 
 def _targets(request,session,month,error=None,form=None):
-    return _render(request,'kpi_muc_tieu.jinja',month=month,people=svc.people(session,month),
+    # Sổ quy tắc (TUẤN duyệt 09/12/2026): đổi KPI giữa tháng nên áp từ tháng sau; tháng đang chạy chỉ nhắc, không chặn.
+    today=svc._now().astimezone(svc.TZ).date();running=month==today.replace(day=1) and today.day>1
+    return _render(request,'kpi_muc_tieu.jinja',month=month,people=svc.people(session,month),running=running,
+                   next_month=(month.replace(day=28)+timedelta(days=4)).replace(day=1),
                    targets=svc.targets(session,month),d=form or {},error=error.message if error else None,
                    error_code=error.code if error else '',status=error.status if error else 200)
 

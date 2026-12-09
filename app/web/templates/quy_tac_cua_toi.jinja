@@ -1,0 +1,7 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}Quy tắc của tôi{% endblock %}
+{% block main %}<div class="me-page sqt sqt-mine">
+{% call ui.page_head('Quy tắc của tôi', sub='Luật đang áp dụng cho công việc của bạn. Luật mới đổi có chữ MỚI.', back='/ca-nhan') %}{% if director %}<a class="btn btn-ghost" href="/so-quy-tac">Sổ đầy đủ</a>{% endif %}{% endcall %}
+{% for c in chapters %}<section class="card sqt-mine-ch" data-chapter="{{ c.key }}"><h2>{{ c.label }}</h2><ul class="sqt-list">{% for r in c.rows %}<li data-rule="{{ r.key }}"><span class="sqt-t">{{ r.title }}</span><b>{{ r.value }}</b>{% if r.new %} {{ ui.badge('MỚI', 'cho') }}{% endif %}{% if r.since %}<span class="hint">từ {{ r.since.strftime('%d/%m/%Y') }}</span>{% endif %}</li>{% endfor %}</ul></section>{% else %}{{ ui.empty('Chưa có luật nào cho vai trò của bạn.') }}{% endfor %}
+{% if upcoming %}<section class="card sqt-mine-ch" data-upcoming-box><h2>Sắp áp dụng</h2><ul class="sqt-list">{% for u in upcoming %}<li><span class="sqt-t">{{ u.title }}</span><b>{{ u.value }}</b><span class="hint">từ {{ u.since.strftime('%d/%m/%Y') }}</span></li>{% endfor %}</ul></section>{% endif %}
+</div>{% endblock %}

@@ -153,6 +153,8 @@ ACCOUNT_GROUPS = (
         {'label': 'Ngày lễ', 'href': '/cham-cong/ngay-le', 'prefixes': ('/cham-cong/ngay-le',), 'roles': ('director',)},
         {'label': 'Tài khoản nhân viên', 'href': '/tai-khoan', 'prefixes': ('/tai-khoan',), 'roles': ('admin',)},
         {'label': 'Hạn mức duyệt', 'href': '/han-muc-duyet', 'prefixes': ('/han-muc-duyet',), 'roles': ('director',)},
+        # C2 Sổ quy tắc (TUẤN duyệt mẫu 09/12/2026): giám đốc xem mọi luật đang chạy; nhân viên xem Quy tắc của tôi.
+        {'label': 'Sổ quy tắc', 'href': '/so-quy-tac', 'prefixes': ('/so-quy-tac',), 'roles': ('director',)},
         {'label': 'Đội AI', 'href': '/doi-ai', 'prefixes': ('/doi-ai',), 'roles': ('director',)},
         # Đợt 2 rà soát (TUẤN duyệt 16/11/2026): 4 trang AI/Zalo thành tab của Đội AI (app/web/hubs.py), đường dẫn cũ giữ nguyên.
         {'label': 'Nhân viên AI', 'href': '/nhan-vien-ao', 'prefixes': ('/nhan-vien-ao',), 'roles': ('director',), 'hidden': True, 'highlight': '/doi-ai'},
@@ -164,6 +166,7 @@ ACCOUNT_GROUPS = (
         {'label': 'Phiếu lương', 'href': '/phieu-luong', 'prefixes': ('/phieu-luong',), 'roles': ('sales','reception','dispatcher','warehouse','technician','finance','director'), 'account_page': True, 'payroll_page': True},
         {'label': 'Tạm ứng', 'href': '/tam-ung', 'prefixes': ('/tam-ung',), 'roles': ('sales','reception','dispatcher','warehouse','technician','finance','director'), 'account_page': True, 'payroll_page': True},
         {'label': 'Cá nhân', 'href': '/ca-nhan', 'prefixes': ('/ca-nhan',), 'roles': ('sales','reception','dispatcher','warehouse','technician','finance','director','admin'), 'account_page': True},
+        {'label': 'Quy tắc của tôi', 'href': '/quy-tac-cua-toi', 'prefixes': ('/quy-tac-cua-toi',), 'roles': ('sales','reception','dispatcher','warehouse','technician','finance','director'), 'account_page': True},
         {'label': 'Hồ sơ của tôi', 'href': '/ho-so-cua-toi', 'prefixes': ('/ho-so-cua-toi',), 'roles': ('sales','reception','dispatcher','warehouse','technician','finance','director','admin'), 'account_page': True},
         {'label': 'Đổi mật khẩu', 'href': '/doi-mat-khau', 'prefixes': ('/doi-mat-khau',), 'roles': ('sales','reception','dispatcher','warehouse','technician','finance','director','admin'), 'account_page': True},
     )},
@@ -220,7 +223,8 @@ PERSONAL = (('/cham-cong','Chấm công','Vào ca, ra ca, xin nghỉ hoặc bổ
             ('/phieu-luong','Phiếu lương','Lương từng tháng đã duyệt.'),
             ('/tam-ung','Tạm ứng','Xin tạm ứng và xem khoản đã chi.'),
             ('/kpi','KPI của tôi','Chỉ số tháng này, tạm tính.'),
-            ('/hoa-hong','Hoa hồng của tôi','Hoa hồng theo quy tắc của vị trí.'))
+            ('/hoa-hong','Hoa hồng của tôi','Hoa hồng theo quy tắc của vị trí.'),
+            ('/quy-tac-cua-toi','Quy tắc của tôi','Luật đang áp dụng cho công việc của bạn.'))
 
 
 def allowed(user, path, query=None):
@@ -364,7 +368,7 @@ MAIN_HIDDEN = frozenset(('/hop-zalo', '/thiet-bi', '/dang-web', '/bao-cao/ban-ha
                          '/bao-cao/tai-chinh', '/bao-cao/lai-rong', '/dieu-chinh', '/nhom-hang', '/kho', '/ghep-tai-chinh',
                          '/cham-cong/duyet', '/cham-cong/bang', '/kpi/tong', '/hoa-hong/thang', '/luong', '/luong/chi',
                          '/nhan-su', '/kpi/muc-tieu', '/hoa-hong/quy-tac', '/cham-cong/ngay-le', '/tai-khoan',
-                         '/han-muc-duyet', '/doi-ai', '/toc-do', '/ui/quy-chuan'))
+                         '/han-muc-duyet', '/so-quy-tac', '/doi-ai', '/toc-do', '/ui/quy-chuan'))
 
 
 # Việc riêng của thợ và con số của chính mình: giám đốc xem ở trang tổng, không cần trên menu.

@@ -4,6 +4,7 @@
 {% call ui.page_head('Hạn mức duyệt', sub='Việc kế toán được duyệt thay giám đốc · chỉ giám đốc sửa', back='/viec-cua-toi') %}{% endcall %}
 {% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}">{{ error }}</p>{% endif %}
 {% if saved %}{{ ui.toast('Đã lưu hạn mức duyệt.', 'ok') }}{% endif %}
+{% if pending %}<div class="card frame hm-pending" data-limit-pending><b>Mức mới chờ áp dụng</b><ul>{% for p in pending %}<li>{{ p.label }}: {{ p.value|money if p.key not in ('BO_SUNG','NGHI') else p.value }} → <b>{{ p.new|money if p.key not in ('BO_SUNG','NGHI') else p.new }}</b> từ {{ p.since.strftime('%d/%m/%Y') }}</li>{% endfor %}</ul><span class="hint">Ô bên dưới là mức đang chạy hôm nay. Lưu lại với ngày áp dụng hôm nay để đổi ngay, hoặc lưu đúng mức đang chạy để bỏ mức chờ.</span></div>{% endif %}
 <form method="post" action="/han-muc-duyet" class="card frame limit-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
 <div class="table-scroll"><table class="list-table limit-table"><thead><tr><th>Việc</th><th>Kế toán duyệt khi</th><th>Trên mức</th></tr></thead><tbody>
 <tr data-limit="BO_SUNG"><td><b>Bổ sung giờ vào / ra</b><span class="hint">quên chấm công</span></td><td><div class="seg stock-seg" role="group" aria-label="Bổ sung giờ"><label><input type="radio" name="BO_SUNG" value="1" {% if limits.BO_SUNG|string != '0' %}checked{% endif %}><span>Mọi phiếu</span></label><label><input type="radio" name="BO_SUNG" value="0" {% if limits.BO_SUNG|string == '0' %}checked{% endif %}><span>Không giao</span></label></div></td><td class="hint">—</td></tr>
@@ -14,6 +15,10 @@
 <tr data-limit="TU_XAC_NHAN"><td><b>Kế toán tự xác nhận báo thu do mình lập</b><span class="hint">mỗi phiếu; giám đốc nhận danh sách trong tin 17:45 để soát; thợ không áp dụng</span></td><td><label class="limit-money">Tới (đồng)<input name="TU_XAC_NHAN" value="{{ limits.TU_XAC_NHAN|money if limits.TU_XAC_NHAN is number else limits.TU_XAC_NHAN }}" inputmode="numeric" data-money required></label></td><td>Giám đốc xác nhận</td></tr>
 <tr><td class="hint" colspan="3">Nhập 0 = không giao. Vẫn chỉ giám đốc: điều chỉnh sổ quỹ, ghi sổ kiểm kê, hủy báo thu / phiếu trả, thanh lý dưới giá vốn. Không ai duyệt phiếu của chính mình (riêng báo thu: kế toán tự xác nhận trong mức ở dòng trên); giám đốc vẫn duyệt hoặc từ chối được mọi phiếu.</td></tr>
 </tbody></table></div>
+<div class="hm-from"><label><b>Áp dụng từ ngày</b><input type="date" name="effective_from" value="{{ effective }}" min="{{ today.isoformat() }}" required data-hm-from></label>
+<div class="chips"><button type="button" class="chip" data-hm-day="{{ next_first.isoformat() }}">Ngày 1 tháng sau</button><button type="button" class="chip" data-hm-day="{{ today.isoformat() }}">Hôm nay</button></div>
+<span class="hint">Sổ quy tắc: đổi hạn mức giữa tháng mặc định áp từ ngày 1 tháng sau. Chọn Hôm nay nếu cần đổi ngay.</span></div>
 <div class="action-bar"><button class="btn-ok">Lưu hạn mức</button></div>
+<script>document.querySelectorAll('[data-hm-day]').forEach(b=>b.addEventListener('click',()=>{document.querySelector('[data-hm-from]').value=b.dataset.hmDay}))</script>
 </form>
 </div>{% endblock %}

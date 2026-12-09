@@ -1,0 +1,22 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}Sổ quy tắc{% endblock %}
+{% block main %}<div class="page-wide sqt">
+{% call ui.page_head('Sổ quy tắc kinh doanh', sub='Luật đang chạy trong app: giá trị, áp dụng từ ngày nào, sửa ở đâu. Chỉ xem, không đổi luật ở đây.', back='/viec-cua-toi') %}<a class="btn btn-ghost sqt-noprint" href="/so-quy-tac?tab=in">In / PDF</a>{% endcall %}
+{% if tab != 'in' %}{{ ui.list_tabs(tabs) }}{% endif %}
+{% if tab == 'dang' or tab == 'in' %}
+{% if tab == 'in' %}<p class="sqt-print-head"><b>Sổ quy tắc kinh doanh · Thành Đức</b> · in ngày {{ today.strftime('%d/%m/%Y') }} <button type="button" class="btn btn-ghost sqt-noprint" onclick="window.print()">In</button> <a class="btn btn-ghost sqt-noprint" href="/so-quy-tac">Quay lại</a></p>{% endif %}
+{% for c in chapters %}<section class="card frame sqt-ch" data-chapter="{{ c.key }}"><div class="frame-group"><h2>{{ loop.index }} · {{ c.label }}</h2><span class="fg-note">{{ c.rows|length }} luật</span></div>
+<div class="table-scroll" role="region" aria-label="{{ c.label }}" tabindex="0"><table class="list-table sqt-table"><thead><tr><th>Quy tắc</th><th>Giá trị</th><th>Từ ngày</th><th>Nguồn</th></tr></thead><tbody>
+{% for r in c.rows %}<tr data-rule="{{ r.key }}"><td><b>{{ r.title }}</b>{% if r.warn %} <span class="sqt-warn" title="Đổi từ 2 lần trong 30 ngày">⚠</span>{% endif %}</td><td>{{ r.value }}{% if r.new %} {{ ui.badge('MỚI', 'cho') }}{% endif %}</td><td>{{ r.since.strftime('%d/%m/%Y') if r.since else '—' }}</td><td>{% if r.edit and tab != 'in' %}<a class="sqt-src sqt-{{ r.source }}" href="{{ r.edit }}">{{ r.source_label }}</a>{% else %}<span class="sqt-src sqt-{{ r.source }}">{{ r.source_label }}</span>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endfor %}
+{% if tab == 'dang' %}<p class="hint">Nguồn <b>cấu hình</b> = app đọc thẳng từ trang cài đặt (bấm để sửa), sổ tự đổi theo. Nguồn <b>trong app</b> = luật viết trong code; mỗi lần đổi luật phải sửa sổ cùng lúc. ⚠ = luật đổi từ 2 lần trong 30 ngày.</p>{% endif %}
+{% elif tab == 'lich-su' %}
+<section class="card frame"><div class="table-scroll" role="region" aria-label="Lịch sử thay đổi" tabindex="0"><table class="list-table sqt-table"><thead><tr><th>Ngày</th><th>Quy tắc</th><th>Cũ → mới</th><th>Ai quyết</th></tr></thead><tbody>
+{% for h in history %}<tr data-history="{{ h.key }}"><td>{{ h.day.strftime('%d/%m/%Y') }}</td><td><b>{{ h.title }}</b>{% if h.warn %} <span class="sqt-warn" title="Đổi từ 2 lần trong 30 ngày">⚠</span>{% endif %}{% if h.reason %}<span class="hint">{{ h.reason }}</span>{% endif %}</td><td>{{ h.old }} → <b>{{ h.new }}</b></td><td>{{ h.who }}</td></tr>{% else %}<tr><td colspan="4">{{ ui.empty('Chưa có thay đổi nào.') }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% else %}
+<section class="card frame"><div class="table-scroll" role="region" aria-label="Sắp áp dụng" tabindex="0"><table class="list-table sqt-table"><thead><tr><th>Từ ngày</th><th>Quy tắc</th><th>Giá trị mới</th><th></th></tr></thead><tbody>
+{% for u in upcoming %}<tr data-upcoming><td>{{ u.since.strftime('%d/%m/%Y') }}</td><td><b>{{ u.title }}</b></td><td>{{ u.value }}</td><td><a class="btn btn-ghost" href="{{ u.edit }}">Sửa</a></td></tr>{% else %}<tr><td colspan="4">{{ ui.empty('Không có luật nào chờ tới ngày áp dụng.') }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endif %}
+</div>{% endblock %}
