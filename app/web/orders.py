@@ -558,11 +558,15 @@ def action(request: Request,order_id: int,action: str,form=Depends(checked_form)
             order=svc.load(session,user,order_id)
             svc._version(order,version)
             fulfillment=str(form.get('fulfillment','') or order.fulfillment)
+            promised=SalesOrderPromise(version=order.version,promised_date=form.get('promised_date') or None).promised_date
+            # Khách lấy sau bắt buộc ngày hẹn: đổi sang thì lưu ngày trước, đổi khỏi thì đổi cách nhận trước.
+            date_first=fulfillment=='KHACH_LAY_SAU'
+            if date_first and promised!=order.promised_date:
+                order=svc.set_promised_date(session,user,order_id,promised,order.version)
             if fulfillment!=order.fulfillment:
                 order=svc.change_options(session,user,order_id,SalesOrderOptions(version=order.version,fulfillment=fulfillment))
-            promise=SalesOrderPromise(version=order.version,promised_date=form.get('promised_date') or None)
-            if promise.promised_date!=order.promised_date:
-                order=svc.set_promised_date(session,user,order_id,promise.promised_date,order.version)
+            if not date_first and promised!=order.promised_date:
+                order=svc.set_promised_date(session,user,order_id,promised,order.version)
             svc.change_delivery_info(session,user,order_id,order.version,str(form.get('contact_name','')),str(form.get('delivery_address','')),str(form.get('note','')))
         elif action=='lead':
             svc.change_lead(session,user,order_id,version,OrderLeadIn(**lead.raw(form,order=True)))

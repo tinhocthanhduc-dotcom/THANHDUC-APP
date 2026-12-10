@@ -2,7 +2,7 @@
 from datetime import datetime, time, timedelta
 from urllib.parse import quote, urlencode
 
-from sqlalchemy import Select, String, case, func, literal, or_, select, union_all
+from sqlalchemy import Select, String, case, func, literal, and_, or_, select, union_all
 
 from . import equipment_custody, sales_receipts, sales_orders, service_sla, service_tickets, stock_min_levels, supplier_debts, service_workshop
 from .config import get_settings
@@ -16,6 +16,7 @@ from .security import has_role
 LIMIT = 20
 # Báo giá đã đồng ý quá số ngày này mà chưa có đơn thì tô đỏ.
 ACCEPTED_ALERT_DAYS = 2
+PICKUP_NO_DATE_DAYS = 3  # Khách lấy sau chưa có ngày hẹn: nhắc sau 3 ngày từ lúc chốt.
 
 
 def _now():
@@ -266,10 +267,12 @@ def _specs(user, today, now, session=None):
         waiting = waiting.order_by(SalesOrder.promised_date.asc().nulls_last(), SalesOrder.confirmed_at, SalesOrder.id) if has_role(user, 'warehouse') else waiting.order_by(SalesOrder.confirmed_at, SalesOrder.id)
         add('orders_waiting', 'Đơn đã chốt · chờ giao hàng', waiting, 'warehouse_order' if has_role(user,'warehouse') else 'order', '/don-ban')
         pickups=docs(SalesOrder,Customer.name,overdue=literal(True)).join(Customer,Customer.code==SalesOrder.customer_code).where(
-            SalesOrder.fulfillment=='KHACH_LAY_SAU',SalesOrder.status.in_(('DA_CHOT','GIAO_MOT_PHAN')),SalesOrder.promised_date<today)
+            SalesOrder.fulfillment=='KHACH_LAY_SAU',SalesOrder.status.in_(('DA_CHOT','GIAO_MOT_PHAN')),
+            # Đơn cũ trống ngày hẹn: nhắc khi đã chốt quá PICKUP_NO_DATE_DAYS ngày (TUẤN 10/12/2026).
+            or_(SalesOrder.promised_date<today,and_(SalesOrder.promised_date.is_(None),SalesOrder.confirmed_at<now-timedelta(days=PICKUP_NO_DATE_DAYS))))
         if not director and not has_role(user,'warehouse'):pickups=pickups.where(SalesOrder.created_by==user.id)
         if kho:pickups=pickups.where(or_(SalesOrder.created_by==user.id,in_kho))
-        add('orders_pickup_late','Khách hẹn lấy quá ngày',pickups.order_by(SalesOrder.promised_date,SalesOrder.id),'order','/don-ban')
+        add('orders_pickup_late','Khách hẹn lấy quá ngày',pickups.order_by(SalesOrder.promised_date.asc().nulls_first(),SalesOrder.id),'order','/don-ban')
     if has_role(user, 'warehouse'):
         requests = select(PartRequest.id, PartRequest.number, PartRequest.status, func.coalesce(Customer.name, 'Thợ xin mang theo').label('customer'),
             literal(0).label('amount'), literal(False).label('overdue')).outerjoin(t, t.id == PartRequest.ticket_id).outerjoin(

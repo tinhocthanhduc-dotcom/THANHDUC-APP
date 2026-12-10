@@ -23,7 +23,7 @@
 </section>
 <section class="card qf-card qf-ship"><h2 class="qf-h">Giao nhận{% if pt %} <small class="oq-prev" data-oq-prev>như đơn trước</small>{% endif %}</h2>
 <div class="seg stock-seg qf-seg4" role="group" aria-label="Nhận hàng">{% for value,label in fulfillments.items() %}<label><input type="radio" name="fulfillment" value="{{ value }}" {% if ful==value %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</div>
-<div class="qf-date-row"><label>Ngày hẹn giao/lấy<input type="date" name="promised_date" value="{{ d.promised_date or '' }}"></label>{% if live %}<div class="qf-quick" role="group" aria-label="Chọn nhanh ngày hẹn">{% for n,label in [(0,'Hôm nay'),(1,'Ngày mai'),(2,'Ngày kia')] %}<button type="button" class="chip" data-promise-days="{{ n }}">{{ label }}</button>{% endfor %}</div>{% endif %}</div>
+<div class="qf-date-row"><label>Ngày hẹn giao/lấy <small class="hint">(bắt buộc khi Khách lấy sau)</small><input type="date" name="promised_date" value="{{ d.promised_date or '' }}"></label>{% if live %}<div class="qf-quick" role="group" aria-label="Chọn nhanh ngày hẹn">{% for n,label in [(0,'Hôm nay'),(1,'Ngày mai'),(2,'Ngày kia')] %}<button type="button" class="chip" data-promise-days="{{ n }}">{{ label }}</button>{% endfor %}</div>{% endif %}</div>
 <label class="qf-addr" data-ship-address>Địa chỉ giao<textarea name="delivery_address" maxlength="2000" rows="1" placeholder="Số nhà, đường, phường, quận">{{ d.delivery_address }}</textarea></label>
 <p class="hint qf-ship-hint" data-oq-ship-hint></p>
 </section>
