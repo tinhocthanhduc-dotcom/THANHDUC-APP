@@ -297,7 +297,7 @@ def test_web_terms_create_update_filters_and_overdue_labels(db,client,people,mon
     page=client.get('/don-ban/moi')
     assert 'Nhận hàng' in page.text and 'Thanh toán' in page.text and 'name="fulfillment" value="TAI_QUAY" checked' in page.text
     created=client.post('/don-ban/moi',data=b3_form(csrf,customer_code='KTD-000001',payment_term='DAT_COC',deposit_amount='500.000',
-        fulfillment='KHACH_LAY_SAU',qty=['2','1'],unit_price=['500.000','0'],vat_0='0',vat_1='0'),follow_redirects=False)
+        fulfillment='KHACH_LAY_SAU',promised_date='2026-10-20',qty=['2','1'],unit_price=['500.000','0'],vat_0='0',vat_1='0'),follow_redirects=False)
     assert created.status_code==303
     o=db.query(SalesOrder).one()
     assert o.deposit_amount==500000 and o.fulfillment=='KHACH_LAY_SAU'

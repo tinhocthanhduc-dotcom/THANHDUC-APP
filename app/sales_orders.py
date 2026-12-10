@@ -291,6 +291,8 @@ def confirm_in_tx(session, user, order_id, version, credit_override_reason='', b
     if not order.lines:
         raise BusinessError('EMPTY_LINES', 'Đơn bán phải có ít nhất một dòng trước khi chốt.')
     quotes._customer(session, order.customer_code, for_update=order.payment_term=='CONG_NO')
+    if order.fulfillment=='KHACH_LAY_SAU' and order.promised_date is None:
+        raise BusinessError('PROMISED_DATE_REQUIRED','Đơn Khách lấy sau phải có ngày hẹn lấy hàng trước khi chốt.')
     from .pending_liquidation import check_fulfillment
     check_fulfillment(session,order)
     _lines(session, [SalesOrderLineIn.model_validate(line, from_attributes=True) for line in order.lines], require_warehouse=True,
@@ -764,9 +766,26 @@ def set_promised_date(session, user, order_id, promised_date, version):
         _status(order, ('NHAP','DA_CHOT','GIAO_MOT_PHAN'))
         before = snapshot(order)
         order.promised_date = promised_date
+        check_pickup_date(order)
         order.version += 1
         _record(session, user, order, 'promise', before)
     return order
+
+
+def check_pickup_date(order):
+    """Khách lấy sau phải có ngày hẹn từ lúc chốt, để mục "Khách hẹn lấy quá ngày" nhắc được (TUẤN 10/12/2026)."""
+    if order.status!='NHAP' and order.fulfillment=='KHACH_LAY_SAU' and order.promised_date is None:
+        raise BusinessError('PROMISED_DATE_REQUIRED','Đơn Khách lấy sau phải có ngày hẹn lấy hàng.')
+
+
+def _drop_technician(session,order):
+    """Bỏ Thợ giao sau chốt: thợ còn giữ hàng của đơn thì chặn; chưa giữ thì tự thu hồi thợ (TUẤN 10/12/2026)."""
+    if order.delivery_assignee_id is None:
+        return
+    from .technician_deliveries import held_by_tech
+    if held_by_tech(session,order):
+        raise BusinessError('TECH_HOLDS_STOCK','Thợ đang giữ hàng của đơn. Cho thợ trả hàng về kho trước rồi mới đổi cách nhận hàng.',status=409)
+    order.delivery_assignee_id,order.delivery_assigned_at=None,None
 
 
 TERM_FIELDS = ('fulfillment','payment_term','due_days','deposit_amount')
@@ -835,9 +854,13 @@ def change_options(session,user,order_id,body):
         if order.status!='NHAP' and changed-{'fulfillment'}:
             raise BusinessError('PRICE_LOCKED','Sau chốt chỉ được đổi cách nhận hàng khi chưa giao đủ.',status=409)
         before=snapshot(order)
+        was_tech=order.fulfillment=='THO_GIAO'
         _apply_terms(order,body,partial=True)
         from .pending_liquidation import check_fulfillment
         check_fulfillment(session,order)
+        if was_tech and order.fulfillment!='THO_GIAO':
+            _drop_technician(session,order)
+        check_pickup_date(order)
         order.version+=1
         _record(session,user,order,'change_options',before)
     return order
