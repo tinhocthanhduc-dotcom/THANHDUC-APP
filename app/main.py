@@ -132,6 +132,18 @@ def service_worker():
                         headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/zalo_verifier{code}.html", include_in_schema=False)
+def zalo_verifier(code: str, session: Session = Depends(get_session)):
+    # Zalo OA (11/12/2026): file xác thực domain cho app Zalo for Developers; mã do giám đốc dán ở trang Zalo OA.
+    from fastapi.responses import HTMLResponse, PlainTextResponse
+    from .models import ZaloOaConfig
+    cfg = session.get(ZaloOaConfig, 1)
+    if cfg is None or not cfg.verify_code or code != cfg.verify_code:
+        return PlainTextResponse("Không tìm thấy", status_code=404)
+    return HTMLResponse(f'<!doctype html><html><head><meta name="zalo-platform-site-verification" content="{cfg.verify_code}" /></head>'
+                        f'<body>There Is No Limit To What You Can Accomplish Using Zalo!</body></html>')
+
+
 @app.get("/health", tags=["Hệ thống"])
 def health(session: Session = Depends(get_session)):
     session.execute(text("select 1"))

@@ -46,6 +46,8 @@ EXPECTED['director'].update({'/zalo/tro-ly', '/don-nhap-zalo'})  # Trợ lý Zal
 EXPECTED['sales'].add('/don-nhap-zalo')
 for _role in ('sales', 'finance', 'director'):
     EXPECTED[_role].add('/khach-hang/nhac-muc')  # Khách lâu chưa gọi mực (TUẤN duyệt 06/11/2026)
+for _role in ('sales', 'director'):
+    EXPECTED[_role].add('/zalo-oa/dot')  # Tin ZNS khách (TUẤN 11/12/2026)
 EXPECTED['director'].add('/dang-web')  # TUẤN 01/11/2026: màn Đăng web (nhóm Bán hàng)
 EXPECTED['director'].add('/bao-cao/lai-rong')  # Lãi ròng tháng (đợt 4, TUẤN duyệt 08/11/2026)
 EXPECTED['finance'].add('/cham-cong/duyet')  # Kế toán duyệt chấm công trong hạn mức (TUẤN duyệt 11/11/2026)

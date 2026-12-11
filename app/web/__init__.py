@@ -482,6 +482,14 @@ def home(request: Request, session: Session = Depends(get_session)):
     try:
         user = web_user(request, session)
     except LoginRequired:
+        # Zalo OA (11/12/2026): Zalo xác thực domain bằng thẻ meta ở trang chủ; có mã thì trả trang nhỏ rồi chuyển đăng nhập.
+        from ..models import ZaloOaConfig
+        cfg = session.get(ZaloOaConfig, 1)
+        if cfg is not None and cfg.verify_code:
+            return HTMLResponse(f'<!doctype html><html><head><meta charset="utf-8">'
+                                f'<meta name="zalo-platform-site-verification" content="{cfg.verify_code}" />'
+                                f'<meta http-equiv="refresh" content="0;url=/dang-nhap"><title>Thành Đức</title></head>'
+                                f'<body><a href="/dang-nhap">Đăng nhập</a></body></html>')
         return RedirectResponse("/dang-nhap", status_code=303)
     return RedirectResponse(_home_for(request, user), status_code=303)
 
@@ -702,6 +710,8 @@ def customer_create(request: Request, form=Depends(checked_form), session: Sessi
 from .customer_ink import router as customer_ink_router  # noqa: E402
 
 router.include_router(customer_ink_router)
+from .zalo_oa import router as zalo_oa_router  # noqa: E402  Zalo OA + ZNS (TUẤN 11/12/2026)
+router.include_router(zalo_oa_router)
 from .customer_cleanup import router as customer_cleanup_router  # noqa: E402
 
 router.include_router(customer_cleanup_router)

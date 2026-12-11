@@ -57,6 +57,9 @@ GROUPS = (
         # Trợ lý Zalo (TUẤN duyệt 05/11/2026): đơn nháp trợ lý lập từ tin Zalo, kinh doanh kiểm và chốt.
         # TUẤN duyệt 06/11/2026: khách quá nhịp lấy mực để kinh doanh gọi hỏi thăm.
         {'label': 'Khách lâu chưa gọi mực', 'href': '/khach-hang/nhac-muc', 'prefixes': ('/khach-hang/nhac-muc',), 'roles': ('sales', 'finance')},
+        # Zalo OA + ZNS (TUẤN 11/12/2026): kinh doanh lập đợt tin, giám đốc duyệt; cài đặt OA chỉ giám đốc.
+        {'label': 'Tin ZNS khách', 'href': '/zalo-oa/dot', 'prefixes': ('/zalo-oa/dot',), 'roles': ('sales', 'director')},
+        {'label': 'Zalo OA', 'href': '/zalo-oa', 'prefixes': ('/zalo-oa',), 'roles': ('director',), 'hidden': True, 'highlight': '/zalo-oa/dot'},
         {'label': 'Đơn nháp từ Zalo', 'href': '/don-nhap-zalo', 'prefixes': ('/don-nhap-zalo',), 'roles': ('sales',), 'hidden': True, 'highlight': '/hop-zalo'},
         # Trợ lý Zalo đợt 4 (TUẤN duyệt mẫu 06/11/2026): tin soạn sẵn gửi khách (nhắc nợ, báo giá, hỏi thăm sau sửa).
         {'label': 'Tin gửi khách', 'href': '/tin-gui-khach', 'prefixes': ('/tin-gui-khach',), 'roles': ('sales', 'finance', 'dispatcher'), 'hidden': True, 'highlight': '/hop-zalo'},
