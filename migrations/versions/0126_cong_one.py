@@ -49,8 +49,7 @@ PARENTS = (
     ('purchase_returns', 'order_id', 'purchase_orders', 'id'),
     ('purchase_return_lines', 'return_id', 'purchase_returns', 'id'),
 )
-# Đơn mới / đổi trạng thái / đổi khách kéo khách (first_order_at, last_order_at); sửa khác của đơn thì không.
-CUSTOMER_ORDER_TRG = 'one_up_sales_orders_customer'
+# Không kéo khách khi chốt đơn: khóa thêm dòng khách lúc chốt đơn gây deadlock với khóa tồn kho (CI PR #514).
 INDEXES = (
     ('ix_customers_updated_at', 'customers', ['updated_at', 'code']),
     ('ix_products_updated_at', 'products', ['updated_at', 'code']),
@@ -99,10 +98,14 @@ def upgrade():
         sa.Column('hits', sa.Integer(), nullable=False),
     )
 
-    # Giờ sửa: mọi UPDATE (ORM hay SQL tay) đều đặt now().
+    # Giờ sửa: mọi UPDATE (ORM hay SQL tay) có đổi dữ liệu đều đặt now(); UPDATE không đổi gì thì giữ nguyên.
     op.execute("""
         create function one_touch() returns trigger language plpgsql as $$
-        begin new.updated_at := now(); return new; end $$""")
+        begin
+            if to_jsonb(new) = to_jsonb(old) then return new; end if;
+            new.updated_at := now();
+            return new;
+        end $$""")
     for table in TOUCHED:
         op.execute(f'create trigger one_touch before update on {table} for each row execute function one_touch()')
 
@@ -113,6 +116,7 @@ def upgrade():
             parent text := tg_argv[0]; pkey text := tg_argv[1]; fkey text := tg_argv[2];
             v_new text; v_old text;
         begin
+            if tg_op = 'UPDATE' and to_jsonb(new) = to_jsonb(old) then return null; end if;
             if tg_op <> 'DELETE' then v_new := to_jsonb(new) ->> fkey; end if;
             if tg_op <> 'INSERT' then v_old := to_jsonb(old) ->> fkey; end if;
             if v_new is not null then
@@ -127,8 +131,6 @@ def upgrade():
         child, col, parent, pkey = p
         op.execute(f"create trigger {_trg(p)} after insert or update or delete on {child} for each row "
                    f"execute function one_touch_parent('{parent}', '{pkey}', '{col}')")
-    op.execute(f"create trigger {CUSTOMER_ORDER_TRG} after insert or delete or update of status, confirmed_at, customer_code "
-               "on sales_orders for each row execute function one_touch_parent('customers', 'code', 'customer_code')")
 
     # Bản ghi bị xóa hoặc ẩn khỏi cổng ONE. Khách/hàng chạy thử chưa từng ra ngoài thì không ghi.
     op.execute("""
@@ -181,7 +183,6 @@ def upgrade():
 def downgrade():
     for table in ('customers', 'products', 'customer_opening_debts', 'quotes', 'sales_orders', 'service_tickets', 'sales_receipts'):
         op.execute(f'drop trigger if exists one_tomb on {table}')
-    op.execute(f'drop trigger if exists {CUSTOMER_ORDER_TRG} on sales_orders')
     for p in PARENTS:
         op.execute(f'drop trigger if exists {_trg(p)} on {p[0]}')
     for table in TOUCHED:

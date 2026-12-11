@@ -332,23 +332,23 @@ def test_sua_con_keo_cha_xuat_hien_lai(client, db, make_user):
     assert _ids(client, h, '/customers', since) == {'KTD-0002'}
 
     since = _clock(db)
-    db.execute(text('update quote_lines set unit_price = unit_price where quote_id = :q'), dict(q=ids['quote']))
+    db.execute(text("update quote_lines set description = description || ' ' where quote_id = :q"), dict(q=ids['quote']))
     db.commit()
     assert _ids(client, h, '/quotes', since) == {str(ids['quote'])}
 
     # Sửa bằng SQL tay vẫn đổi updated_at (trigger) ở mọi bảng đọc tăng dần.
     since = _clock(db)
     db.execute(text("update products set name = name || ' ' where code = 'TD-0001'"))
-    db.execute(text("update customers set name = name where code = 'KTD-0001'"))
-    db.execute(text('update customer_opening_debts set note = note where id = :i'), dict(i=opening))
-    db.execute(text("update stock_balances set qty = qty where product_code = 'TD-0001' and warehouse_code = '58'"))
+    db.execute(text("update customers set name = name || ' ' where code = 'KTD-0001'"))
+    db.execute(text("update customer_opening_debts set note = note || ' ' where id = :i"), dict(i=opening))
+    db.execute(text("update stock_balances set value = value + 1 where product_code = 'TD-0001' and warehouse_code = '58'"))
     db.commit()
     assert 'TD-0001' in _ids(client, h, '/products', since)
     assert 'KTD-0001' in _ids(client, h, '/customers', since)
     assert 'TD-0001' in _ids(client, h, '/product-costs', since)
     for table in ('sales_receipts', 'customer_opening_debts', 'service_tickets', 'customer_phones', 'stock_balances'):
         before = db.execute(text(f'select max(updated_at) from {table}')).scalar_one()
-        db.execute(text(f'update {table} set updated_at = updated_at'))
+        db.execute(text(f"update {table} set updated_at = updated_at - interval '1 day'"))  # đổi thật: trigger đặt now()
         db.commit()
         assert db.execute(text(f'select max(updated_at) from {table}')).scalar_one() > before, table
 

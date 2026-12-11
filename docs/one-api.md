@@ -48,8 +48,10 @@ Tham số: `updated_since` (ISO có múi giờ, tùy chọn), `limit` (1–1000,
   Cursor có chữ ký; sửa tay thì `422 BAD_CURSOR`.
 - Lần sau gửi `updated_since` = `updated_at` lớn nhất đã thấy, **lùi lại 5 phút** cho chắc; bản ghi trùng thì ghi đè theo `external_id`.
 - Sửa bảng con kéo bản ghi cha đọc lại: dòng báo giá → báo giá; dòng đơn, giao, trả hàng, hoàn tiền, Báo thu → đơn;
-  dòng dịch vụ, Báo thu → phiếu dịch vụ; SĐT, địa chỉ, đơn chốt → khách; dòng/phiếu nhập/phiếu trả NCC → đơn mua.
-  Trigger trong database nên sửa bằng SQL tay cũng được bắt.
+  dòng dịch vụ, Báo thu → phiếu dịch vụ; SĐT, địa chỉ → khách; dòng/phiếu nhập/phiếu trả NCC → đơn mua.
+  Trigger trong database nên sửa bằng SQL tay cũng được bắt. UPDATE không đổi dữ liệu thì không đổi `updated_at`.
+- Chốt đơn **không** kéo khách đọc lại (tránh khóa dòng khách lúc chốt đơn). `first_order_at`, `last_order_at` của
+  `/customers` đúng tại lúc đọc khách; ONE cần số mới nhất thì tính từ `/orders` theo `customer_external_id`.
 - Bản ghi bị xóa, gộp hoặc chuyển sang chạy thử: đọc ở `/deleted`.
 
 ### Ảnh chụp
