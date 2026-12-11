@@ -229,6 +229,9 @@ def new(request: Request,user: User=Depends(quote_user),session: Session=Depends
     chosen=session.get(Customer,request.query_params.get('customer_code','')[:50]) if request.query_params.get('customer_code') else None
     if chosen and chosen.status=='DANG_DUNG':
         data={**_blank(),'customer_code':chosen.code}
+    one=lead.from_one(request.query_params)  # mở từ Office AI ONE: điền sẵn nguồn khách + mã khách hỏi
+    if one:
+        data={**(data or _blank()),**one}
     return _form(request,session,data)
 
 
