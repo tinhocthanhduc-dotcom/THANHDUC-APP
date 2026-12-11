@@ -72,6 +72,8 @@ AGENTS = {
                            hint='Chỉ gửi ảnh + mã hàng anh chụp ở cổng tải thành việc Đăng web tự đăng (không giá, không số tháng bảo hành), đọc trạng thái việc mình gửi. Tự đăng chỉ sau khi app đã nhắn Zalo cho anh 4 giờ. Không đọc khách, tiền, kho.'),
     'growth-os-lai': dict(name='Growth OS · Lãi đóng góp (có giá vốn)', scopes=('marketing_cost',), ready=True,
                           hint='Chỉ tính: với danh sách đơn bán Growth OS gửi, trả doanh thu thuần, giá vốn lúc bán, chi phí phát sinh, lãi đóng góp từng đơn. Không trả giá vốn từng mã, không đọc khách. Chỉ tạo khi anh muốn Growth OS biết lãi.'),
+    'growth-os-email': dict(name='Growth OS · Danh sách email khách (Email Brevo)', scopes=('marketing_email',), ready=True,
+                            hint='Chỉ đọc: mã khách, tên, email của khách có ghi email (không SĐT, địa chỉ, MST, đơn, công nợ). App Dịch vụ SEO lấy về để gửi thư cho khách ĐÃ ĐỒNG Ý nhận tin; khách mới luôn ở trạng thái Chưa hỏi. Mỗi lần đọc ghi nhật ký.'),
     'awai': dict(name='AWAI · Siêu Tốc Việt (chỉ đọc, chạy thử)', scopes=('awai_read',), ready=True,
                  hint='Cổng R1 cho trợ lý AWAI: chỉ tra cứu theo đúng quyền từng nhân viên đã gắn, bỏ SĐT/địa chỉ/giá vốn/lương. '
                       'Không ghi, không xóa. Khóa hết hạn sau 90 ngày. Còn phải bật TD_AWAI_ENABLED trên máy chủ.'),

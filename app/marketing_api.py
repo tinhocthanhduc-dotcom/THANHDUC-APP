@@ -23,7 +23,7 @@ from .below_cost import quote_cost
 from .config import DEFAULT_VAT_RATE
 from .db import get_session
 from .errors import BusinessError
-from .models import AiKey, Product, StockBalance, StockMinLevel, Warehouse
+from .models import AiKey, Customer, Product, StockBalance, StockMinLevel, Warehouse
 from .price_book import with_vat
 from .stock_reservations import quantities
 
@@ -415,4 +415,49 @@ def contribution_rows(session: Session, order_ids: list[int], marketing_cost: in
 def contribution(body: ContributionIn, key: AiKey = Depends(marketing_cost_key), session: Session = Depends(get_session)):
     out = dict(as_of=_iso(_now()), **contribution_rows(session, body.order_ids, body.marketing_cost))
     _log(session, key, '/contribution', dict(orders=len(body.order_ids), marketing_cost=body.marketing_cost), len(out['items']))
+    return out
+
+
+# ---------- Danh sách email khách cho kênh Email Brevo (TUẤN 11/12/2026) ----------
+# Khóa riêng "growth-os-email" (phạm vi marketing_email): khóa đọc thường không gọi được đường này và ngược lại.
+# Chỉ trả mã khách, loại, tên, email, còn dùng hay không. Không SĐT, địa chỉ, MST, người liên hệ, đơn, công nợ.
+# Email ở đây là email để xuất hóa đơn/liên hệ, KHÔNG phải đồng ý nhận quảng cáo: app Dịch vụ SEO tự giữ trạng thái
+# đồng ý / từ chối (NĐ 91/2020) và chỉ gửi cho khách đã đồng ý.
+
+EMAIL_SCOPE = 'marketing_email'
+
+
+def marketing_email_key(request: Request, session: Session = Depends(get_session)) -> AiKey:
+    raw = request.headers.get('authorization', '')
+    raw = raw[7:].strip() if raw.lower().startswith('bearer ') else ''
+    return ai_agent.authenticate(session, raw, request.headers, EMAIL_SCOPE)
+
+
+def email_contact_rows(session: Session, since: datetime | None = None, cursor=None, limit=500):
+    """Lấy lần đầu (không since): chỉ khách đang dùng có email. Lấy theo since: mọi khách đổi từ lúc đó, kể cả khách vừa
+    xóa email / ngừng / gộp (active=False hoặc email rỗng) để bên kia gỡ khỏi danh sách gửi."""
+    stmt = select(Customer).where(Customer.is_test.is_(False))
+    if since is None:
+        stmt = stmt.where(Customer.email != '', Customer.status == 'DANG_DUNG')
+    else:
+        stmt = stmt.where(Customer.updated_at >= since)
+    if cursor is not None:
+        at, code = cursor
+        stmt = stmt.where(or_(Customer.updated_at > at, and_(Customer.updated_at == at, Customer.code > code)))
+    rows = list(session.scalars(stmt.order_by(Customer.updated_at, Customer.code).limit(limit + 1)))
+    more = len(rows) > limit
+    rows = rows[:limit]
+    items = [dict(code=c.code, kind=c.kind, name=c.name, email=(c.email or '').strip(),
+                  active=c.status == 'DANG_DUNG', merged_into=c.merged_into, updated_at=_iso(c.updated_at)) for c in rows]
+    nxt = f'{rows[-1].updated_at.isoformat()}|{rows[-1].code}' if more and rows else None
+    return items, nxt
+
+
+@router.get('/email-contacts')
+def email_contacts(changed_since: str | None = None, cursor: str | None = None,
+                   limit: int = Query(500, ge=1, le=PAGE_MAX),
+                   key: AiKey = Depends(marketing_email_key), session: Session = Depends(get_session)):
+    items, nxt = email_contact_rows(session, _parse_since(changed_since), _cursor(cursor), limit)
+    out = dict(as_of=_iso(_now()), items=items, next_cursor=nxt)
+    _log(session, key, '/email-contacts', dict(changed_since=changed_since, cursor=cursor, limit=limit), len(items))
     return out
