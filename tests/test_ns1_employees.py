@@ -278,6 +278,8 @@ def test_migration_down_up_retains_accounts_and_restores_guards(db,engine,p,empl
     cpm=importlib.util.module_from_spec(cpm_spec);cpm_spec.loader.exec_module(cpm)  # 0105 mở rộng bảng 0068
     txn_spec=importlib.util.spec_from_file_location('txn_dependency',path.parent/'0107_tu_xac_nhan_bao_thu.py')
     txn=importlib.util.module_from_spec(txn_spec);txn_spec.loader.exec_module(txn)  # 0107 nới ràng buộc khóa hạn mức mà 0105 dựng lại
+    one_spec=importlib.util.spec_from_file_location('one_dependency',path.parent/'0126_cong_one.py')
+    one=importlib.util.module_from_spec(one_spec);one_spec.loader.exec_module(one)  # 0126 thêm updated_at cho bảng 0068
     account_id=p['technician'].id;db.rollback();db.expunge(employee)
     with engine.begin() as conn:
         monkeypatch.setattr(txn,'op',Operations(MigrationContext.configure(conn)))
@@ -285,6 +287,7 @@ def test_migration_down_up_retains_accounts_and_restores_guards(db,engine,p,empl
         monkeypatch.setattr(payroll_migration,'op',Operations(MigrationContext.configure(conn)))
         monkeypatch.setattr(cp,'op',Operations(MigrationContext.configure(conn)))
         monkeypatch.setattr(cpm,'op',Operations(MigrationContext.configure(conn)))
+        monkeypatch.setattr(one,'op',Operations(MigrationContext.configure(conn)))
         txn.downgrade()
         cpm.downgrade()
         cp.downgrade()
@@ -299,6 +302,7 @@ def test_migration_down_up_retains_accounts_and_restores_guards(db,engine,p,empl
         cp.upgrade()
         cpm.upgrade()
         txn.upgrade()
+        one.restore('service_expenses')
     db.expire_all();fresh=svc.create(db,p['admin'],account_id,body())
     assert fresh.code=='NV-0001'
 

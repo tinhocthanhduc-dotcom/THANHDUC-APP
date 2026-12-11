@@ -71,6 +71,25 @@ def _trg(parent_child):
     return f'one_up_{child}_{col}'[:63]
 
 
+def restore(*tables):
+    """Dựng lại phần 0126 của các bảng bị migration cũ xóa rồi tạo lại (chỉ dùng trong test hạ/nâng riêng một migration):
+    cột updated_at, index, trigger giờ sửa, trigger kéo bảng cha. Chạy lại nhiều lần không sao."""
+    for table in tables:
+        if table in NEW_COLS:
+            op.execute(f'alter table {table} add column if not exists updated_at timestamptz not null default now()')
+        for name, tbl, cols in INDEXES:
+            if tbl == table:
+                op.execute(f'create index if not exists {name} on {tbl} ({", ".join(cols)})')
+        if table in TOUCHED:
+            op.execute(f'drop trigger if exists one_touch on {table}')
+            op.execute(f'create trigger one_touch before update on {table} for each row execute function one_touch()')
+        for p in PARENTS:
+            if p[0] == table:
+                op.execute(f'drop trigger if exists {_trg(p)} on {table}')
+                op.execute(f"create trigger {_trg(p)} after insert or update or delete on {table} for each row "
+                           f"execute function one_touch_parent('{p[2]}', '{p[3]}', '{p[1]}')")
+
+
 def upgrade():
     for table in NEW_COLS:
         op.add_column(table, sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()))
