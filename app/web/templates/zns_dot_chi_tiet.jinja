@@ -1,0 +1,29 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}Đợt tin ZNS {{ batch.id }}{% endblock %}
+{% block main %}<div class="page-wide list-page zns-page">
+{% set open = batch.status == 'CHO_DUYET' %}
+{% call ui.page_head('Đợt ' ~ batch.id ~ ' · ' ~ kinds[batch.kind], sub='Lập bởi ' ~ users.get(batch.created_by, '') ~ '. Mẫu Zalo ' ~ batch.template_id ~ '.', back='/zalo-oa/dot', badge_label=statuses[batch.status], badge_tone=tones[batch.status]) %}{% endcall %}
+{% if err %}<p class="alert bad" role="alert">{{ err }}</p>{% endif %}
+{% if msg %}<p class="alert ok" role="status">{{ msg }}</p>{% endif %}
+{% if batch.note %}<p class="alert bad">{{ batch.note }}</p>{% endif %}
+{{ ui.tiles([dict(label='Sẽ gửi', n=n['CHO'] + n['DANG']), dict(label='Đã gửi', n=n['DA_GUI']), dict(label='Lỗi', n=n['LOI'], tone='huy' if n['LOI'] else ''), dict(label='Không gửi', n=n['BO'])], keep_phone=true) }}
+{% if batch.status in ('CHO_DUYET', 'TAM_DUNG') %}<section class="card next-box">
+{% if director %}<form method="post" action="/zalo-oa/dot/{{ batch.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ batch.version }}">
+<button class="btn btn-ok"{% if not n['CHO'] %} disabled{% endif %}>{{ 'Duyệt và gửi ' ~ n['CHO'] ~ ' tin' if open else 'Gửi tiếp ' ~ n['CHO'] ~ ' tin' }}</button>
+<span class="hint"> Khoảng {{ '{:,}'.format(n['CHO'] * 300).replace(',', '.') }}đ. Gửi từ {{ hours[0] }}:00 tới trước {{ hours[1] }}:00.</span></form>
+{% else %}<p><b>Chờ giám đốc duyệt.</b> Bỏ bớt khách không nên gửi trước khi anh duyệt.</p>{% endif %}
+{% if open %}<form method="post" action="/zalo-oa/dot/{{ batch.id }}/bo"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ batch.version }}"><button class="btn btn-ghost">Bỏ cả đợt</button></form>{% endif %}
+</section>{% endif %}
+<section class="card list-frame">
+<div class="table-scroll"><table class="list-table lt-cards">
+<thead><tr><th>Khách</th><th>Nội dung (gần đúng)</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+{% for m in batch.messages %}<tr id="tin-{{ m.id }}">
+<td class="lt-first"><b>{{ names.get(m.customer_code, m.customer_code) }}</b><span class="lt-sub">{{ m.customer_code }} · {{ m.phone }}</span></td>
+<td><small>{{ preview(batch.kind, m.params) }}</small></td>
+<td>{{ ui.badge(mstatuses[m.status], tones[m.status]) }}{% if m.error %}<span class="lt-sub">{{ m.error }}</span>{% endif %}</td>
+<td>{% if open and m.status in ('CHO', 'BO') %}<form method="post" action="/zalo-oa/dot/{{ batch.id }}/tin/{{ m.id }}" class="zns-act"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
+{% if m.status == 'CHO' %}<button class="btn btn-ghost" name="action" value="bo">Không gửi</button><button class="btn btn-ghost" name="action" value="chan" title="Số này không bao giờ nhận tin ZNS nữa">Khách không muốn nhận</button>
+{% else %}<button class="btn btn-ghost" name="action" value="gui">Gửi lại vào đợt</button>{% endif %}</form>{% endif %}</td>
+</tr>{% endfor %}</tbody></table></div>
+</section>
+</div>{% endblock %}

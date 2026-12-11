@@ -2558,6 +2558,90 @@ class CustomerInkCall(Base):
     called_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+ZNS_KINDS = ('HOI_THAM', 'NHAC_MUC')
+ZNS_BATCH_STATUSES = ('CHO_DUYET', 'DANG_GUI', 'TAM_DUNG', 'XONG', 'DA_BO')
+ZNS_MESSAGE_STATUSES = ('CHO', 'BO', 'DANG', 'DA_GUI', 'LOI')
+
+
+class ZaloOaConfig(Base):
+    """0125 Zalo OA + ZNS (TUẤN 11/12/2026): một dòng (id=1) giữ kết nối OA. Khóa bí mật và token mã hóa (app/zalo_oa.py),
+    không bao giờ hiện lại trên trang. Chỉ giám đốc sửa."""
+    __tablename__ = 'zalo_oa_config'
+    __table_args__ = (CheckConstraint('id = 1', name='ck_zalo_oa_config_single'),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    app_id: Mapped[str] = mapped_column(String(40), default='', server_default='')
+    secret_enc: Mapped[str] = mapped_column(Text, default='', server_default='')
+    access_enc: Mapped[str] = mapped_column(Text, default='', server_default='')
+    refresh_enc: Mapped[str] = mapped_column(Text, default='', server_default='')
+    access_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    refresh_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    oa_id: Mapped[str] = mapped_column(String(40), default='', server_default='')
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    connected_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
+    last_error: Mapped[str] = mapped_column(Text, default='', server_default='')
+    # Đang xin quyền: state + code_verifier (PKCE) của lượt bấm Kết nối gần nhất.
+    oauth_state: Mapped[str] = mapped_column(String(64), default='', server_default='')
+    oauth_verifier_enc: Mapped[str] = mapped_column(Text, default='', server_default='')
+    verify_code: Mapped[str] = mapped_column(String(120), default='', server_default='')  # xác thực domain với Zalo
+    template_hoi_tham: Mapped[str] = mapped_column(String(20), default='', server_default='')
+    template_nhac_muc: Mapped[str] = mapped_column(String(20), default='', server_default='')
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+
+
+class ZnsBatch(Base):
+    """0125: một đợt tin ZNS. Kinh doanh lập danh sách, giám đốc duyệt rồi app mới gửi (tin gửi khách luôn duyệt tay)."""
+    __tablename__ = 'zns_batches'
+    __table_args__ = (CheckConstraint(_in('kind', ZNS_KINDS), name='ck_zns_batches_kind'),
+                      CheckConstraint(_in('status', ZNS_BATCH_STATUSES), name='ck_zns_batches_status'),
+                      CheckConstraint("(status in ('CHO_DUYET','DA_BO')) = (approved_at is null)", name='ck_zns_batches_approved'),
+                      Index('ix_zns_batches_open', 'kind', unique=True, postgresql_where=text("status in ('CHO_DUYET','DANG_GUI','TAM_DUNG')")))
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(10), default='CHO_DUYET', server_default='CHO_DUYET')
+    template_id: Mapped[str] = mapped_column(String(20))
+    note: Mapped[str] = mapped_column(Text, default='', server_default='')  # lý do tạm dừng / bỏ
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+    messages: Mapped[list['ZnsMessage']] = relationship(order_by='ZnsMessage.id', back_populates='batch')
+
+
+class ZnsMessage(Base):
+    """0125: một tin ZNS trong đợt. ref = phiếu dịch vụ (hỏi thăm) hoặc khách (nhắc mực); tracking_id duy nhất chống gửi trùng."""
+    __tablename__ = 'zns_messages'
+    __table_args__ = (CheckConstraint(_in('status', ZNS_MESSAGE_STATUSES), name='ck_zns_messages_status'),
+                      UniqueConstraint('tracking_id', name='uq_zns_messages_tracking'),
+                      Index('ix_zns_messages_customer', 'customer_code', 'created_at'),
+                      Index('ix_zns_messages_ticket', 'ticket_id'))
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    batch_id: Mapped[int] = mapped_column(ForeignKey('zns_batches.id'), index=True)
+    customer_code: Mapped[str] = mapped_column(ForeignKey('customers.code'))
+    ticket_id: Mapped[int | None] = mapped_column(ForeignKey('service_tickets.id'))
+    phone: Mapped[str] = mapped_column(String(11))
+    params: Mapped[dict] = mapped_column(JSONB, default=dict, server_default='{}')
+    status: Mapped[str] = mapped_column(String(8), default='CHO', server_default='CHO')
+    tracking_id: Mapped[str] = mapped_column(String(48))
+    msg_id: Mapped[str] = mapped_column(String(64), default='', server_default='')
+    error: Mapped[str] = mapped_column(Text, default='', server_default='')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    batch: Mapped[ZnsBatch] = relationship(back_populates='messages')
+
+
+class ZnsBlock(Base):
+    """0125: số điện thoại khách không muốn nhận tin ZNS. Có ở đây thì không bao giờ lên danh sách gửi."""
+    __tablename__ = 'zns_blocks'
+    phone: Mapped[str] = mapped_column(String(11), primary_key=True)
+    customer_code: Mapped[str | None] = mapped_column(ForeignKey('customers.code'))
+    note: Mapped[str] = mapped_column(Text, default='', server_default='')
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class ProductionBom(Base):
     """0081: định mức vật tư cho 1 thành phẩm tốt (TUẤN duyệt 06/11/2026). Chỉ để điền sẵn phiếu SX, không ghi kho."""
     __tablename__ = 'production_boms'

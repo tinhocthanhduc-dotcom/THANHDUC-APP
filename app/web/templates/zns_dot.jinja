@@ -1,0 +1,24 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}Đợt tin ZNS{% endblock %}
+{% block main %}<div class="page-wide list-page zns-page">
+{# Zalo OA + ZNS (TUẤN 11/12/2026): kinh doanh lập đợt, giám đốc duyệt rồi app mới gửi. #}
+{% call ui.page_head('Đợt tin ZNS', sub='Tin Zalo gửi theo số điện thoại khách: hỏi thăm sau sửa và nhắc kiểm tra mực. Lập đợt, bỏ bớt khách nếu cần, giám đốc duyệt rồi app mới gửi.', badge_label=states[state][0], badge_tone=states[state][1]) %}{% if director %}<a class="btn btn-ghost" href="/zalo-oa">Cài đặt Zalo OA</a>{% endif %}{% endcall %}
+{% if err %}<p class="alert bad" role="alert">{{ err }}</p>{% endif %}
+<section class="card zns-new">
+{% for k, label in kinds.items() %}<form method="post" action="/zalo-oa/dot/moi"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="kind" value="{{ k }}">
+<button class="btn btn-new"{% if not ready[k] %} disabled{% endif %}>Lập đợt {{ label|lower }}</button>{% if not ready[k] %}<small class="hint"> Chưa có mẫu Zalo duyệt.</small>{% endif %}</form>{% endfor %}
+<p class="hint">Hỏi thăm: phiếu sửa xong 2–7 ngày trước. Nhắc mực: khách ở tab Cần gọi của Khách lâu chưa gọi mực. Mỗi khách tối đa 1 tin mỗi 7 ngày; khách đã báo không nhận thì không bao giờ lên danh sách.</p>
+</section>
+<section class="card list-frame">
+{% if rows %}<div class="table-scroll"><table class="list-table lt-cards">
+<thead><tr><th>Đợt</th><th>Loại</th><th>Trạng thái</th><th class="num">Tin</th><th>Người lập / duyệt</th></tr></thead><tbody>
+{% for b in rows %}{% set n = counts(b) %}<tr>
+<td class="lt-first"><a href="/zalo-oa/dot/{{ b.id }}"><b>Đợt {{ b.id }}</b></a><span class="lt-sub">{{ b.created_at|vn_date }}</span></td>
+<td>{{ kinds[b.kind] }}</td>
+<td>{{ ui.badge(statuses[b.status], tones[b.status]) }}{% if b.note %}<span class="lt-sub">{{ b.note }}</span>{% endif %}</td>
+<td class="num">{{ n['DA_GUI'] }} đã gửi{% if n['CHO'] %} · {{ n['CHO'] }} chờ{% endif %}{% if n['LOI'] %} · {{ n['LOI'] }} lỗi{% endif %}</td>
+<td>{{ users.get(b.created_by, '') }}{% if b.approved_by %}<span class="lt-sub">Duyệt: {{ users.get(b.approved_by, '') }}</span>{% endif %}</td>
+</tr>{% endfor %}</tbody></table></div>
+{% else %}{{ ui.empty('Chưa có đợt tin ZNS nào.') }}{% endif %}
+</section>
+</div>{% endblock %}

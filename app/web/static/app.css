@@ -6090,3 +6090,14 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .ph-lbl { display: inline-flex; align-items: center; justify-content: center; gap: 8px; line-height: 1.2; }
 .ph-lbl svg { flex: none; }
 .cp-profit-note { margin: 8px 0 0; font-size: .85rem; }
+
+/* Zalo OA + ZNS (TUẤN 11/12/2026) */
+.zoa-step { margin-bottom: 16px; }
+.zoa-step h2 { font-size: 1.05rem; margin: 0 0 8px; }
+.zoa-form { display: grid; gap: 12px; max-width: 560px; }
+.zoa-form label { display: grid; gap: 4px; }
+.zoa-copy { display: inline-block; padding: 6px 8px; background: var(--bg, #f4f5f7); border-radius: 6px; word-break: break-all; user-select: all; }
+.zns-new { display: grid; gap: 10px; }
+.zns-new form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.zns-act { display: flex; flex-wrap: wrap; gap: 6px; }
+.zns-page .next-box form { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 4px 8px 4px 0; }
