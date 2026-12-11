@@ -246,6 +246,11 @@ def _lines(session, month):
 
 def summary(session, user, month=None):
     check_reader(user)
+    return summary_data(session, month)
+
+
+def summary_data(session, month=None):
+    """Số liệu màn Lãi lỗ, không kiểm quyền người xem. Màn hình (summary) và cổng ONE (/one/v1/pl-monthly) cùng gọi hàm này."""
     month = month_of(month)
     current = _lines(session, month)
     previous = _lines(session, prev_month(month))

@@ -96,9 +96,15 @@ def make_case(db, p, kind):
     return db.get(StockDoc, ident)
 
 
+# Cột updated_at do migration 0126 (cổng ONE) thêm: hạ xuống 0046 rồi nâng lại thì cột được tạo lại với giờ mới.
+ONE_UPDATED_AT = {'service_tickets', 'stock_balances', 'purchase_receipts', 'purchase_returns', 'sales_returns'}
+
+
 def state(db):
     db.expire_all()
-    return {model.__tablename__: list(db.execute(select(*model.__table__.columns).order_by(*model.__table__.primary_key.columns)))
+    def cols(model):
+        return [c for c in model.__table__.columns if not (c.name == 'updated_at' and model.__tablename__ in ONE_UPDATED_AT)]
+    return {model.__tablename__: list(db.execute(select(*cols(model)).order_by(*model.__table__.primary_key.columns)))
         for model in (StockBalance, StockDoc, StockLedger, StockReservation, SalesOrder, ServiceTicket,
             PartRequest, TechnicianReturn, TechnicianReturnLine, ServiceRecoveredPart,
             PendingItem, PendingItemMove, PendingDisposition, PurchaseReceipt, PurchaseReturn,

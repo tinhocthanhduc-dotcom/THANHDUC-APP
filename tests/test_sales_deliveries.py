@@ -221,7 +221,10 @@ def test_migration_backfills_legacy_delivery_preserving_px_and_receipts(db,engin
     cpm=importlib.util.module_from_spec(cpm_spec);cpm_spec.loader.exec_module(cpm)  # 0105 mở rộng bảng 0068 (đơn bán, lần giao)
     txn_spec=importlib.util.spec_from_file_location('txn_migration',file.parent/'0107_tu_xac_nhan_bao_thu.py')
     txn=importlib.util.module_from_spec(txn_spec);txn_spec.loader.exec_module(txn)  # 0107 nới ràng buộc khóa hạn mức mà 0105 dựng lại
+    one_spec=importlib.util.spec_from_file_location('one_migration',file.parent/'0126_cong_one.py')
+    one=importlib.util.module_from_spec(one_spec);one_spec.loader.exec_module(one)  # 0126 thêm updated_at/trigger cho các bảng trên
     with engine.begin() as conn:
+        monkeypatch.setattr(one,'op',Operations(MigrationContext.configure(conn)))
         monkeypatch.setattr(txn,'op',Operations(MigrationContext.configure(conn)))
         monkeypatch.setattr(cpm,'op',Operations(MigrationContext.configure(conn)))
         monkeypatch.setattr(bh1,'op',Operations(MigrationContext.configure(conn)))
@@ -263,6 +266,7 @@ def test_migration_backfills_legacy_delivery_preserving_px_and_receipts(db,engin
         cp.upgrade()
         cpm.upgrade()
         txn.upgrade()
+        one.restore('sales_deliveries', 'sales_delivery_lines', 'sales_returns', 'sales_return_lines', 'sales_refunds', 'service_expenses')
 
 
 def test_direct_stock_void_cannot_bypass_delivery_ownership(db,people):

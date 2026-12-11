@@ -37,6 +37,7 @@ KEEP = {
     "repair_groups", "repair_models", "price_services", "repair_prices", "repair_options", "repair_symptoms",  # 0092: bảng giá chung là cấu hình
 }
 WIPE = {
+    "one_tombstones", "one_rate_hits",  # 0126: cổng ONE (bản ghi đã xóa, bộ đếm tần suất)
     "awai_requests",  # 0119: lịch sử yêu cầu AWAI
     "zns_messages", "zns_batches",  # 0125: đợt tin ZNS
     "pl_adjustments", "virtual_agent_log", "team_tasks", "zalo_reply_drafts", "zalo_triage", "customer_messages", "quick_quotes", "contract_quotes", "repair_quote_versions", "repair_quote_groups", "repair_inspection_items", "repair_inspections", "zalo_ticket_drafts", "customer_ink_calls", "dispatch_zalo_sent", "zalo_ai_jobs", "zalo_agent_logs", "zalo_auto_actions", "ai_actions", "dot_requests", "production_orders", "production_order_lines", "production_outputs", "equipment_reports",
