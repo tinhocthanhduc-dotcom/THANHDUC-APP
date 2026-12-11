@@ -7,8 +7,10 @@ class BusinessError(Exception):
 
     status = 400
 
-    def __init__(self, code: str, message: str = "", details: dict | None = None, status: int | None = None):
+    def __init__(self, code: str, message: str = "", details: dict | None = None, status: int | None = None,
+                 headers: dict | None = None):
         super().__init__(code)
+        self.headers = headers
         self.code = code
         self.message = message or code
         self.details = details or {}
@@ -20,4 +22,5 @@ async def business_error_handler(_: Request, exc: BusinessError) -> JSONResponse
     return JSONResponse(
         status_code=exc.status,
         content={"error": exc.code, "message": exc.message, "details": exc.details},
+        headers=getattr(exc, "headers", None),
     )

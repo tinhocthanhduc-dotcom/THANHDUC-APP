@@ -64,6 +64,7 @@ class Customer(Base):
         # MST là duy nhất trong số khách đang dùng.
         Index("uq_customers_tax", "tax_code", unique=True, postgresql_where="tax_code <> '' and status <> 'DA_GOP'"),
         Index("ix_customers_search", "search_text", postgresql_using="gin", postgresql_ops={"search_text": "gin_trgm_ops"}),
+        Index("ix_customers_updated_at", "updated_at", "code"),  # 0126 cổng ONE đọc tăng dần
     )
 
     code: Mapped[str] = mapped_column(String(16), primary_key=True)
@@ -104,6 +105,8 @@ class CustomerPhone(Base):
     phone: Mapped[str] = mapped_column(String(11), primary_key=True, index=True)
     # True khi số này chỉ là của người liên hệ, không phải số chính của khách.
     is_contact: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 0126: trigger đặt giờ sửa và kéo updated_at của khách (cổng ONE).
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     customer: Mapped[Customer] = relationship(back_populates="phones")
 
 
@@ -143,6 +146,7 @@ class Product(Base):
         CheckConstraint("code ~ '^TD-[0-9]{4,}$' or code = 'MAY-CU-CARE'", name="ck_products_code"),
         CheckConstraint("sale_price >= 0", name="ck_products_price"),
         Index("ix_products_search", "search_text", postgresql_using="gin", postgresql_ops={"search_text": "gin_trgm_ops"}),
+        Index("ix_products_updated_at", "updated_at", "code"),  # 0126 cổng ONE đọc tăng dần
     )
 
     code: Mapped[str] = mapped_column(String(16), primary_key=True)
@@ -304,6 +308,7 @@ class StockBalance(Base):
         CheckConstraint("qty >= 0", name="ck_stock_balances_qty"),
         CheckConstraint("value >= 0", name="ck_stock_balances_value"),
         CheckConstraint("qty > 0 or value = 0", name="ck_stock_balances_empty"),
+        Index("ix_stock_balances_updated_at", "updated_at"),
     )
 
     warehouse_code: Mapped[str] = mapped_column(ForeignKey("warehouses.code"), primary_key=True)
@@ -312,6 +317,8 @@ class StockBalance(Base):
     value: Mapped[int] = mapped_column(BigInteger, default=0)
     # Giá vốn bình quân; khi tồn về 0 vẫn giữ giá lần cuối để kiểm kê tăng tồn có giá tham chiếu.
     avg_cost: Mapped[int] = mapped_column(BigInteger, default=0)
+    # 0126: giờ tồn/giá vốn đổi lần cuối (trigger), cổng ONE đọc product-costs tăng dần.
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
 class StockLedger(Base):
@@ -386,6 +393,7 @@ class ServiceTicket(Base):
         CheckConstraint("(priced_at is null) = (total is null)", name="ck_service_tickets_priced"),
         CheckConstraint("lead_source in ('','GOI_THO','TAI_CHO','GIOI_THIEU')", name="ck_service_tickets_lead_source"),
         CheckConstraint("(confirmed_at is null) = (confirmed_by is null)", name="ck_service_tickets_confirmed"),
+        Index("ix_service_tickets_updated_at", "updated_at", "id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -439,6 +447,8 @@ class ServiceTicket(Base):
     warranty_scope: Mapped[str | None] = mapped_column(String(200), default='', server_default='')
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # 0126: giờ sửa cuối (trigger, kể cả Báo thu của phiếu) cho cổng ONE.
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     version: Mapped[int] = mapped_column(Integer, default=1)
 
     steps: Mapped[list["ServiceStep"]] = relationship(order_by="ServiceStep.id", viewonly=True)
@@ -713,6 +723,7 @@ class Quote(Base):
         CheckConstraint("lead_source is null or lead_source in ('WEB','GOOGLE_MAPS','FACEBOOK','ZALO','SHOPEE','TIKTOK_SHOP','KHACH_CU','GIOI_THIEU','KHAC')", name='ck_quotes_lead_source'),
         Index('ix_quotes_campaign_code', 'campaign_code', postgresql_where=text('campaign_code is not null')),
         Index('ix_quotes_updated_at', 'updated_at', 'id'),
+        Index('ix_quotes_lead_ref', 'lead_ref', postgresql_where=text('lead_ref is not null')),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -789,6 +800,7 @@ class SalesOrder(Base):
         Index('ix_sales_orders_campaign_code', 'campaign_code', postgresql_where=text('campaign_code is not null')),
         Index('ix_sales_orders_updated_at', 'updated_at', 'id'),
         Index('ix_sales_orders_web_order_ref', 'web_order_ref', postgresql_where=text('web_order_ref is not null')),
+        Index('ix_sales_orders_lead_ref', 'lead_ref', postgresql_where=text('lead_ref is not null')),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -874,7 +886,8 @@ SALES_RECEIPT_METHODS = ('TIEN_MAT', 'CHUYEN_KHOAN')
 class CustomerOpeningDebt(Base):
     """Nợ cũ của khách trước khi dùng app (gồm VAT). Một khách một dòng; Báo thu trừ dần như đơn bán."""
     __tablename__ = 'customer_opening_debts'
-    __table_args__ = (CheckConstraint('amount > 0', name='ck_customer_opening_debts_amount'),)
+    __table_args__ = (CheckConstraint('amount > 0', name='ck_customer_opening_debts_amount'),
+                      Index('ix_customer_opening_debts_updated_at', 'updated_at', 'id'))
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     number: Mapped[str] = mapped_column(String(32), unique=True)
     customer_code: Mapped[str] = mapped_column(ForeignKey('customers.code'), unique=True)
@@ -883,6 +896,7 @@ class CustomerOpeningDebt(Base):
     note: Mapped[str] = mapped_column(Text, default='')
     created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     version: Mapped[int] = mapped_column(Integer, default=1)
     __mapper_args__ = {'version_id_col': version}
 
@@ -903,6 +917,7 @@ class SalesReceipt(Base):
         Index('ix_sales_receipts_ticket_status', 'ticket_id', 'status'),
         Index('ix_sales_receipts_status_reported', 'status', 'reported_at'),
         Index('ix_sales_receipts_replaced_by', 'replaced_by_id', unique=True, postgresql_where='replaced_by_id is not null'),
+        Index('ix_sales_receipts_updated_at', 'updated_at', 'id'),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -923,6 +938,8 @@ class SalesReceipt(Base):
     reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     decided_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 0126: giờ sửa cuối (trigger) cho cổng ONE.
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     version: Mapped[int] = mapped_column(Integer, default=1)
 
     __mapper_args__ = {'version_id_col': version}
@@ -3082,3 +3099,25 @@ class ContractQuote(Base):
     version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
 
     __mapper_args__ = {'version_id_col': version}
+
+
+class OneTombstone(Base):
+    """Cổng ONE (0126): bản ghi đã xóa cứng, khách gộp, khách/hàng chuyển chạy thử. Chỉ trigger database ghi vào."""
+    __tablename__ = 'one_tombstones'
+    __table_args__ = (CheckConstraint("reason in ('deleted','merged','hidden')", name='ck_one_tombstones_reason'),
+                      Index('ix_one_tombstones_deleted_at', 'deleted_at', 'id'))
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    entity: Mapped[str] = mapped_column(String(24))
+    external_id: Mapped[str] = mapped_column(String(80))
+    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reason: Mapped[str] = mapped_column(String(16))
+    merged_into: Mapped[str | None] = mapped_column(String(16))
+
+
+class OneRateHit(Base):
+    """Cổng ONE (0126): đếm yêu cầu theo khóa trong từng phút (M) / ngày (D), dùng chung cho mọi worker."""
+    __tablename__ = 'one_rate_hits'
+    key_id: Mapped[int] = mapped_column(ForeignKey('ai_keys.id', ondelete='CASCADE'), primary_key=True)
+    win: Mapped[str] = mapped_column(String(1), primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    hits: Mapped[int] = mapped_column(Integer, default=0)

@@ -79,6 +79,13 @@ class Settings(BaseSettings):
     awai_task_key: str = ''
     awai_result_key: str = ''
 
+    # Cổng chỉ đọc /one/v1 cho Office AI ONE (TUẤN 11/12/2026, docs/one-api.md): công tắc tổng, mặc định TẮT.
+    # Bật bằng TD_ONE_API_ENABLED=true trong deploy/.env sau khi nối mạng thanhduc_one_feed và tạo khóa loại one.
+    one_api_enabled: bool = False
+    one_rate_per_min: int = Field(default=120, ge=1, le=10000)
+    one_rate_per_day: int = Field(default=20000, ge=1, le=1000000)
+    one_statement_timeout_seconds: int = Field(default=20, ge=1, le=120)
+
     # Tin nhắn Zalo Bot (TUẤN 05/11/2026). Trống thì webhook từ chối mọi yêu cầu.
     zalo_bot_token: str = ''
     zalo_webhook_secret: str = ''

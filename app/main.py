@@ -59,9 +59,10 @@ app.include_router(production.router)
 from .routers import ai as ai_router
 app.include_router(ai_router.router)
 from .routers import zalo as zalo_router
-from . import awai_api, dot_api, marketing_api, marketing_publish, n8n_api
+from . import awai_api, dot_api, marketing_api, marketing_publish, n8n_api, one_api
 app.include_router(n8n_api.router)
 app.include_router(marketing_api.router)
+app.include_router(one_api.router)
 app.include_router(awai_api.router)
 app.include_router(dot_api.router)
 app.include_router(marketing_publish.router)
