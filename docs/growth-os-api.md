@@ -9,7 +9,7 @@ TUẤN 16/11/2026, Phần A của phiếu "ERP cho Growth OS". Code: `app/market
 - Gửi kèm `Authorization: Bearer tdai_…`.
 - Chỉ dùng **từ trong máy chủ Z2**: Growth OS nối vào mạng `deploy_default` và gọi `http://api:8000`
   (như n8n). Yêu cầu đi qua Cloudflare (có `cf-ray` / `cf-connecting-ip`) bị từ chối 403.
-- Chỉ có các đường GET dưới đây (products, stock, margin-band, orders, ink-rhythm/summary). Khóa này không mở được đường nào khác của app (khách hàng, đơn, sổ quỹ, `/ai/*`, `/n8n/*`…).
+- Chỉ có các đường GET dưới đây (products, stock, margin-band, orders, ink-rhythm/summary; `email-contacts` dùng khóa riêng). Khóa này không mở được đường nào khác của app (khách hàng, đơn, sổ quỹ, `/ai/*`, `/n8n/*`…).
 - Không trả: giá vốn, giá trị tồn, khách hàng, số điện thoại, đơn hàng.
 - Mỗi lần đọc ghi một dòng nhật ký `ai.marketing_read` (đường, tham số, số dòng), xem ở Trợ lý AI › Nhật ký.
 
@@ -159,3 +159,23 @@ trong máy chủ Z2. App Dịch vụ SEO dùng khóa này khi anh chụp sản p
 
 Máy chỉ tự đăng khi đủ: soạn xong không giá, không số tháng bảo hành, AI không còn điểm chưa chắc, có ảnh, không trùng,
 đã báo Zalo đủ 4 giờ, anh không bấm Hoãn, chưa quá 3 sản phẩm hôm đó, tự đăng không bị dừng (lỗi 2 lần liên tiếp tự dừng).
+
+## GET /marketing/v1/email-contacts (danh sách email khách, khóa `growth-os-email`)
+
+TUẤN 11/12/2026, kênh Email Brevo (T2 lộ trình kênh, làm sớm). Khóa riêng **Growth OS · Danh sách email khách (Email Brevo)**
+(phạm vi `marketing_email`), tạo ở Quản trị › Trợ lý AI; khóa `growth-os` không gọi được đường này và ngược lại. Chỉ dùng từ trong Z2,
+mỗi lần đọc ghi nhật ký `ai.marketing_read`.
+
+Tham số: `changed_since` (ISO), `cursor` (lấy nguyên `next_cursor`), `limit` (1–1000, mặc định 500).
+
+```json
+{"as_of": "...", "next_cursor": null,
+ "items": [{"code": "KTD-000123", "kind": "CONG_TY", "name": "Công ty A", "email": "ketoan@a.vn", "active": true,
+            "merged_into": null, "updated_at": "..."}]}
+```
+
+- Không `changed_since`: chỉ khách đang dùng có email. Có `changed_since`: mọi khách đổi từ mốc đó, kể cả khách vừa xóa email
+  (`email` rỗng), ngừng (`active=false`) hay gộp (`merged_into`), để app Dịch vụ SEO gỡ khỏi danh sách gửi. Không có khách chạy thử.
+- Không trả SĐT, địa chỉ, MST, người liên hệ, đơn, công nợ.
+- Email ở đây là email liên hệ / xuất hóa đơn, **không phải đồng ý nhận quảng cáo**. App Dịch vụ SEO giữ trạng thái đồng ý /
+  từ chối riêng (NĐ 91/2020) và chỉ gửi thư quảng cáo cho khách đã đồng ý.
