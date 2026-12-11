@@ -38,6 +38,13 @@ services:
       # Dot · Tích hợp (docs/dot-api.md): cửa /dot/v1 cho Dot gọi từ bên ngoài. Mặc định tắt; bật bằng TD_DOT_ENABLED=true trong deploy/.env.
       TD_DOT_ENABLED: ${TD_DOT_ENABLED:-false}
       TD_DOT_CLOCK_SKEW_SECONDS: ${TD_DOT_CLOCK_SKEW_SECONDS:-300}
+      # Office AI ONE (docs/one-api.md): cổng chỉ đọc /one/v1. Mặc định tắt; bật bằng TD_ONE_API_ENABLED=true trong deploy/.env.
+      TD_ONE_API_ENABLED: ${TD_ONE_API_ENABLED:-false}
+    networks:
+      default:
+      # Mạng riêng cho ONE: chỉ có api (tên thanhduc-api), không có db; ONE gọi http://thanhduc-api:8000/one/v1.
+      one_feed:
+        aliases: [thanhduc-api]
     volumes:
       - files:/app/data/files
       # Thư mục làm việc của màn Đăng web, dùng chung với máy đăng web (dang-web-may bên dưới).
@@ -97,6 +104,12 @@ services:
       - caddydata:/data
     depends_on:
       - api
+
+networks:
+  # internal: không ra Internet, không mở cổng. Container ONE nối vào bằng `networks: thanhduc_one_feed: external: true`.
+  one_feed:
+    name: thanhduc_one_feed
+    internal: true
 
 volumes:
   pgdata:

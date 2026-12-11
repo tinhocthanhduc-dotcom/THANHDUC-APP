@@ -232,6 +232,7 @@ class Supplier(Base):
         Index("uq_suppliers_tax", "tax_code", unique=True, postgresql_where="tax_code <> ''"),
         Index("ix_suppliers_search", "search_text", postgresql_using="gin", postgresql_ops={"search_text": "gin_trgm_ops"}),
     )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())  # 0126 cổng ONE
 
     code: Mapped[str] = mapped_column(String(16), primary_key=True)
     name: Mapped[str] = mapped_column(String(300))
@@ -685,6 +686,7 @@ class ServiceExpense(Base):
         CheckConstraint("status <> 'TU_CHOI' or btrim(decision_note) <> ''", name='ck_service_expenses_reject_note'),
         Index('ix_service_expenses_status_tech', 'status', 'technician_id'),
     )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())  # 0126 cổng ONE
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     ticket_id: Mapped[int | None] = mapped_column(ForeignKey('service_tickets.id'), index=True)
     order_id: Mapped[int | None] = mapped_column(ForeignKey('sales_orders.id'), index=True)
@@ -952,6 +954,7 @@ class Fund(Base):
         CheckConstraint("kind <> 'NGAN_HANG' or length(trim(account_no)) > 0", name='ck_funds_account'),
         CheckConstraint("bank_bin = '' or bank_bin ~ '^[0-9]{6}$'", name='ck_funds_bank_bin'),
     )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())  # 0126 cổng ONE
     code: Mapped[str] = mapped_column(String(32), primary_key=True)
     name: Mapped[str] = mapped_column(String(300))
     kind: Mapped[str] = mapped_column(String(16))
@@ -971,6 +974,7 @@ class CashCategory(Base):
     __tablename__ = 'cash_categories'
     __table_args__ = (CheckConstraint("direction in ('THU','CHI')", name='ck_cash_categories_direction'),
                       CheckConstraint("pl_kind in ('CHI_PHI','KHONG_TINH','CHU_SO_HUU')", name='ck_cash_categories_pl_kind'))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())  # 0126 cổng ONE
     code: Mapped[str] = mapped_column(String(32), primary_key=True)
     name: Mapped[str] = mapped_column(String(300))
     direction: Mapped[str] = mapped_column(String(3))
@@ -1057,6 +1061,7 @@ class CashDoc(Base):
               postgresql_where=text("source_type is not null and source_id is not null and status <> 'DA_HUY'")),
         Index('ix_cash_docs_date','doc_date','id'),
     )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())  # 0126 cổng ONE
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     number: Mapped[str] = mapped_column(String(32), unique=True)
     kind: Mapped[str] = mapped_column(String(2))
@@ -1111,6 +1116,7 @@ class FundLedger(Base):
 class DayClosing(Base):
     __tablename__ = 'day_closings'
     __table_args__ = (CheckConstraint("status in ('DA_CHOT','DA_MO')",name='ck_day_closings_status'),)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())  # 0126 cổng ONE
     day: Mapped[date] = mapped_column(Date,primary_key=True)
     status: Mapped[str] = mapped_column(String(8))
     closed_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
@@ -1185,6 +1191,7 @@ class PurchaseOrder(Base):
         CheckConstraint(_in('status', PURCHASE_ORDER_STATUSES), name='ck_purchase_orders_status'),
         CheckConstraint('subtotal >= 0 and vat_total >= 0 and total >= 0', name='ck_purchase_orders_money'),
     )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())  # 0126 cổng ONE
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     number: Mapped[str] = mapped_column(String(32), unique=True)
     supplier_code: Mapped[str] = mapped_column(ForeignKey('suppliers.code'))
@@ -1239,6 +1246,7 @@ class PurchaseReceipt(Base):
         CheckConstraint("status in ('DA_GHI','DA_HUY')", name='ck_purchase_receipts_status'),
         CheckConstraint('amount >= 0 and vat_amount >= 0 and total >= 0', name='ck_purchase_receipts_money'),
     )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())  # 0126 cổng ONE
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey('purchase_orders.id'), index=True)
     stock_doc_id: Mapped[int] = mapped_column(ForeignKey('stock_docs.id'), unique=True)
@@ -1283,6 +1291,7 @@ class SupplierPayment(Base):
         CheckConstraint("status in ('DA_GHI','DA_HUY')", name='ck_supplier_payments_status'),
         CheckConstraint('amount > 0', name='ck_supplier_payments_amount'),
     )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())  # 0126 cổng ONE
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     number: Mapped[str] = mapped_column(String(32), unique=True)
     supplier_code: Mapped[str] = mapped_column(ForeignKey('suppliers.code'), index=True)
@@ -1321,6 +1330,7 @@ class PurchaseReturn(Base):
         CheckConstraint('amount >= 0 and vat_amount >= 0 and total >= 0', name='ck_purchase_returns_money'),
         CheckConstraint("length(trim(reason)) > 0", name='ck_purchase_returns_reason'),
     )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())  # 0126 cổng ONE
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     number: Mapped[str] = mapped_column(String(32), unique=True)
     receipt_id: Mapped[int] = mapped_column(ForeignKey('purchase_receipts.id'), index=True)
@@ -1566,6 +1576,7 @@ class SalesReturn(Base):
         CheckConstraint('subtotal >= 0 and vat_total >= 0 and total = subtotal + vat_total', name='ck_sales_returns_money'),
         CheckConstraint('length(trim(reason)) > 0', name='ck_sales_returns_reason'),
     )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())  # 0126 cổng ONE
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     number: Mapped[str] = mapped_column(String(32), unique=True)
     order_id: Mapped[int] = mapped_column(ForeignKey('sales_orders.id'), index=True)
@@ -1617,6 +1628,7 @@ class SalesRefund(Base):
         CheckConstraint('amount > 0', name='ck_sales_refunds_amount'),
         CheckConstraint('length(trim(reason)) > 0', name='ck_sales_refunds_reason'),
     )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())  # 0126 cổng ONE
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     number: Mapped[str] = mapped_column(String(32), unique=True)
     order_id: Mapped[int | None] = mapped_column(ForeignKey('sales_orders.id'), index=True)
@@ -3121,3 +3133,12 @@ class OneRateHit(Base):
     win: Mapped[str] = mapped_column(String(1), primary_key=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
     hits: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# 0126 cổng ONE: đọc tăng dần theo (updated_at, khóa).
+Index('ix_suppliers_updated_at', Supplier.updated_at, Supplier.code)
+Index('ix_purchase_orders_updated_at', PurchaseOrder.updated_at, PurchaseOrder.id)
+Index('ix_supplier_payments_updated_at', SupplierPayment.updated_at, SupplierPayment.id)
+Index('ix_cash_docs_updated_at', CashDoc.updated_at, CashDoc.id)
+Index('ix_service_expenses_updated_at', ServiceExpense.updated_at, ServiceExpense.id)
+Index('ix_day_closings_updated_at', DayClosing.updated_at, DayClosing.day)

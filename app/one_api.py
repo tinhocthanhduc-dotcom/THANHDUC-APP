@@ -28,7 +28,7 @@ from . import ai_agent, audit
 from .config import get_settings
 from .db import get_session
 from .errors import BusinessError
-from .models import (AiKey, Customer, CustomerOpeningDebt, CustomerPhone, OneTombstone, Product, Quote, QuoteLine,
+from .models import (AiKey, Customer, CustomerOpeningDebt, CustomerPhone, CustomerSite, SalesRefund, ServiceLine, OneTombstone, Product, Quote, QuoteLine,
                      SalesDelivery, SalesDeliveryLine, SalesOrder, SalesOrderLine, SalesReceipt, SalesReturn, ServiceStep,
                      ServiceTicket, StockBalance, StockLedger, StockMinLevel, Warehouse)
 
@@ -46,6 +46,7 @@ TICKET_STATUS = {'HOAN_THANH': 'completed', 'DA_DONG': 'completed', 'KHONG_LAM_D
 RECEIPT_STATUS = {'CHO_XAC_NHAN': 'pending', 'DA_XAC_NHAN': 'confirmed', 'TU_CHOI': 'rejected', 'DA_HUY': 'cancelled'}
 RECEIPT_METHOD = {'TIEN_MAT': 'cash', 'CHUYEN_KHOAN': 'bank_transfer'}
 DEBT_SOURCE = {'DB': 'order', 'DV': 'service_ticket', 'DK': 'opening_debt'}
+CONFIRMED = ('DA_CHOT', 'GIAO_MOT_PHAN', 'DA_GIAO')
 
 
 # ---------- Khóa, công tắc, giới hạn ----------
@@ -145,6 +146,10 @@ def _int(value) -> int | None:
     return None if value is None else int(value)
 
 
+def _sid(user_id) -> str | None:
+    return None if user_id is None else str(user_id)
+
+
 # ---------- Tham số, cursor ----------
 
 def _since(raw: str | None) -> datetime | None:
@@ -175,7 +180,7 @@ def _sig(body: str) -> str:
 
 
 def encode_cursor(*parts) -> str:
-    body = base64.urlsafe_b64encode(json.dumps(parts, separators=(',', ':')).encode()).decode().rstrip('=')
+    body = base64.urlsafe_b64encode(json.dumps(parts, separators=(',', ':'), default=str).encode()).decode().rstrip('=')
     return f'{body}.{_sig(body)}'
 
 
@@ -206,12 +211,17 @@ def _inc_cursor(raw):
         raise BusinessError('BAD_CURSOR', 'cursor không đúng; dùng nguyên giá trị next_cursor đã nhận.', status=422)
 
 
-def _incremental(session, stmt, ts, key_col, since, cursor, limit):
+def _incremental(session, stmt, ts, key_col, since, cursor, limit, key_parse=None):
     """Đọc tăng dần theo (updated_at, khóa). Trả (các dòng, next_cursor)."""
     if since is not None:
         stmt = stmt.where(ts >= since)
     if cursor is not None:
         at, last = cursor
+        if key_parse is not None:
+            try:
+                last = key_parse(last)
+            except (TypeError, ValueError):
+                raise BusinessError('BAD_CURSOR', 'cursor không đúng; dùng nguyên giá trị next_cursor đã nhận.', status=422)
         stmt = stmt.where(or_(ts > at, and_(ts == at, key_col > last)))
     rows = list(session.execute(stmt.order_by(ts, key_col).limit(limit + 1)))
     more = len(rows) > limit
@@ -269,8 +279,14 @@ def customers(updated_since: str | None = None, cursor: str | None = None, limit
             Customer.is_test.is_(False), Customer.status != 'DA_GOP')
         rows, nxt = _incremental(session, stmt, Customer.updated_at, Customer.code, since, cur, lim)
         codes = [r.Customer.code for r in rows]
-        phones = {}
+        phones, orders, sites = {}, {}, {}
         if codes:
+            for code, first, last in session.execute(select(SalesOrder.customer_code, func.min(SalesOrder.confirmed_at),
+                                                            func.max(SalesOrder.confirmed_at)).where(
+                    SalesOrder.customer_code.in_(codes), SalesOrder.status.in_(CONFIRMED)).group_by(SalesOrder.customer_code)):
+                orders[code] = (first, last)
+            sites = dict(session.execute(select(CustomerSite.customer_code, func.count()).where(
+                CustomerSite.customer_code.in_(codes), CustomerSite.active.is_(True)).group_by(CustomerSite.customer_code)).all())
             for code, phone in session.execute(select(CustomerPhone.customer_code, CustomerPhone.phone).where(
                     CustomerPhone.customer_code.in_(codes)).order_by(CustomerPhone.customer_code, CustomerPhone.is_contact,
                                                                     CustomerPhone.phone)):
@@ -283,7 +299,9 @@ def customers(updated_since: str | None = None, cursor: str | None = None, limit
                               status='active' if c.status == 'DANG_DUNG' else 'stopped', status_raw=c.status,
                               allow_debt=bool(c.allow_debt), credit_limit=int(c.credit_limit or 0), due_days=c.due_days,
                               match_keys=dict(phones=phones.get(c.code, []), tax_code=(c.tax_code or '').strip() or None),
-                              old_codes=list(c.old_codes or []), created_at=_iso(c.created_at), updated_at=_iso(c.updated_at)))
+                              old_codes=list(c.old_codes or []), first_order_at=_iso(orders.get(c.code, (None, None))[0]),
+                              last_order_at=_iso(orders.get(c.code, (None, None))[1]), site_count=int(sites.get(c.code, 0)),
+                              created_at=_iso(c.created_at), updated_at=_iso(c.updated_at)))
         return _out(items, nxt)
     return _serve(session, key, '/customers', dict(updated_since=updated_since, cursor=bool(cursor), limit=lim), build)
 
@@ -369,7 +387,7 @@ def quotes(updated_since: str | None = None, cursor: str | None = None, limit: s
                 price_includes_vat=bool(q.price_includes_vat), subtotal=int(q.subtotal or 0), discount=int(q.discount_amount or 0),
                 vat_total=int(q.vat_total or 0), total=int(q.total or 0),
                 lead_source=q.lead_source, campaign_code=q.campaign_code, lead_ref=q.lead_ref,
-                replaced_by_external_id=str(q.replaced_by_id) if q.replaced_by_id else None,
+                replaced_by_external_id=str(q.replaced_by_id) if q.replaced_by_id else None, staff_external_id=_sid(q.created_by),
                 order_external_id=str(orders[q.id]) if q.id in orders else None,
                 created_at=_iso(q.created_at), updated_at=_iso(q.updated_at),
                 lines=[dict(line_no=ln.line_no, product_external_id=ln.product_code, description=ln.description,
@@ -435,8 +453,14 @@ def orders(updated_since: str | None = None, cursor: str | None = None, limit: s
             stmt = stmt.where(SalesOrder.web_order_ref == web_order_ref)
         rows, nxt = _incremental(session, stmt, SalesOrder.updated_at, SalesOrder.id, since, cur, lim)
         ids = [r.SalesOrder.id for r in rows]
-        lines, delivered, returned = {}, {}, {}
+        lines, delivered, returned, rets, refs = {}, {}, {}, {}, {}
         if ids:
+            for r_ in session.scalars(select(SalesReturn).where(SalesReturn.order_id.in_(ids)).order_by(SalesReturn.id)):
+                rets.setdefault(r_.order_id, []).append(dict(number=r_.number, date=_day(r_.returned_at), net_amount=int(r_.subtotal or 0),
+                                                            total_with_vat=int(r_.total or 0), status=r_.status))
+            for f in session.scalars(select(SalesRefund).where(SalesRefund.order_id.in_(ids)).order_by(SalesRefund.id)):
+                refs.setdefault(f.order_id, []).append(dict(number=f.number, date=_day(f.decided_at), amount_with_vat=int(f.amount),
+                                                           status=f.status))
             for ln in session.scalars(select(SalesOrderLine).where(SalesOrderLine.order_id.in_(ids))
                                       .order_by(SalesOrderLine.order_id, SalesOrderLine.line_no)):
                 lines.setdefault(ln.order_id, []).append(ln)
@@ -470,6 +494,8 @@ def orders(updated_since: str | None = None, cursor: str | None = None, limit: s
                 total_with_vat=int(o.total or 0), receivable=_int(o.receivable), deposit_amount=_int(o.deposit_amount),
                 delivered_net=got, returned_net=back, net_revenue=got - back,
                 lead_source=o.lead_source, campaign_code=o.campaign_code, lead_ref=o.lead_ref, web_order_ref=o.web_order_ref,
+                staff_external_id=_sid(o.created_by), confirmed_by_staff_external_id=_sid(o.confirmed_by),
+                delivery_staff_external_id=_sid(o.delivery_assignee_id), returns=rets.get(o.id, []), refunds=refs.get(o.id, []),
                 created_at=_iso(o.created_at), updated_at=_iso(o.updated_at),
                 lines=[line(ln) for ln in lines.get(o.id, [])]))
         return _out(items, nxt)
@@ -496,13 +522,21 @@ def service_tickets(updated_since: str | None = None, cursor: str | None = None,
     def build():
         cols = (ServiceTicket.id, ServiceTicket.number, ServiceTicket.customer_code, ServiceTicket.kind, ServiceTicket.status,
                 ServiceTicket.priced_at, ServiceTicket.done_at, ServiceTicket.subtotal, ServiceTicket.vat_total,
-                ServiceTicket.receivable, ServiceTicket.created_at, ServiceTicket.updated_at)
+                ServiceTicket.receivable, ServiceTicket.created_at, ServiceTicket.updated_at, ServiceTicket.assignee_id,
+                ServiceTicket.lead_source, ServiceTicket.serial)
         stmt = select(*cols, ServiceTicket.updated_at.label('sort_ts'), ServiceTicket.id.label('sort_key')).where(
             _ticket_has_money(), _real_customer(ServiceTicket.customer_code))
         rows, nxt = _incremental(session, stmt, ServiceTicket.updated_at, ServiceTicket.id, since, cur, lim)
         ids = [r.id for r in rows]
         done = dict(session.execute(select(ServiceStep.ticket_id, func.min(ServiceStep.at)).where(
             ServiceStep.ticket_id.in_(ids), ServiceStep.to_status == 'HOAN_THANH').group_by(ServiceStep.ticket_id)).all()) if ids else {}
+        tlines = {}
+        if ids:
+            for ln in session.scalars(select(ServiceLine).where(ServiceLine.ticket_id.in_(ids)).order_by(ServiceLine.ticket_id, ServiceLine.line_no)):
+                tlines.setdefault(ln.ticket_id, []).append(dict(
+                    line_no=ln.line_no, kind=ln.kind, product_external_id=ln.product_code, warehouse_code=ln.warehouse_code,
+                    quantity=_qty(ln.qty), unit_price=int(ln.unit_price), vat_rate=ln.vat_rate, line_total=int(ln.amount),
+                    vat_amount=int(ln.vat_amount)))
         items = []
         for t in rows:
             finished = t.status in ('HOAN_THANH', 'DA_DONG')
@@ -511,7 +545,8 @@ def service_tickets(updated_since: str | None = None, cursor: str | None = None,
                 status=TICKET_STATUS.get(t.status, 'open'), status_raw=t.status, priced_at=_iso(t.priced_at),
                 completed_at=_iso(t.done_at or done.get(t.id)) if finished else None,
                 subtotal=_int(t.subtotal), vat_total=_int(t.vat_total), receivable=_int(t.receivable),
-                created_at=_iso(t.created_at), updated_at=_iso(t.updated_at)))
+                staff_external_id=_sid(t.assignee_id), lead_source=t.lead_source or None, equipment_external_id=t.serial,
+                lines=tlines.get(t.id, []), created_at=_iso(t.created_at), updated_at=_iso(t.updated_at)))
         return _out(items, nxt)
     return _serve(session, key, '/service-tickets', dict(updated_since=updated_since, cursor=bool(cursor), limit=lim), build)
 
@@ -676,3 +711,6 @@ def deleted(updated_since: str | None = None, cursor: str | None = None, limit: 
                       merged_into=t.merged_into) for t in (r.OneTombstone for r in rows)]
         return _out(items, nxt)
     return _serve(session, key, '/deleted', dict(updated_since=updated_since, cursor=bool(cursor), limit=lim), build)
+
+
+from . import one_api_more  # noqa: E402,F401  (6 đường Bổ sung + 13 đường Tài chính, cùng router)

@@ -12,9 +12,13 @@ from app.models import (AuditLog, Customer, CustomerOpeningDebt, CustomerPhone, 
                         SalesDeliveryLine, SalesOrder, SalesOrderLine, SalesReceipt, SalesReturn, ServiceTicket, StockBalance,
                         StockDoc, StockLedger, StockMinLevel, StockReservation, Warehouse)
 
-PATHS = ('/meta', '/customers', '/products', '/product-costs', '/quotes', '/orders', '/service-tickets', '/receipts',
-         '/receivables', '/inventory', '/deleted')
-LISTS = PATHS[1:]
+BASE = ('/meta', '/customers', '/products', '/product-costs', '/quotes', '/orders', '/service-tickets', '/receipts',
+        '/receivables', '/inventory', '/deleted')
+LISTS = BASE[1:]
+# Đủ 30 đường: 11 chính + 6 bổ sung + 13 tài chính (tests/test_one_api_more.py kiểm số liệu của 19 đường sau).
+PATHS = BASE + ('/staff', '/kpi-targets', '/equipment', '/contracts', '/ink-calls', '/quick-quotes',
+                '/suppliers', '/purchase-orders', '/supplier-payments', '/payables', '/funds', '/cash-categories', '/cash-docs',
+                '/service-expenses', '/stock-movements', '/pl-monthly', '/day-closings', '/payroll-monthly', '/commissions')
 SECRET_KEYS = {'email', 'address', 'delivery_address', 'note', 'contact_name', 'reason', 'cancel_reason', 'phone',
                'phones', 'tax_code', 'symptom', 'created_by', 'assignee_id'}
 T0 = datetime(2026, 12, 1, 9, 0, tzinfo=one_api.TZ)
@@ -200,7 +204,7 @@ def test_khong_lo_du_lieu_thua_va_hang_khach_thu(client, db, make_user):
     for path in PATHS:
         body = client.get('/one/v1' + path, headers=h).json()
         for k, v in _keys(body):
-            assert k not in SECRET_KEYS or (k in ('phones', 'tax_code') and path == '/customers'), (path, k)
+            assert k not in SECRET_KEYS or (k in ('phones', 'tax_code') and path == '/customers') or (k == 'tax_code' and path == '/suppliers'), (path, k)
         flat = str(body)
         for word in ('a@a.vn', 'Đường', 'ghi chú', 'Chị Lan', 'kho khách', 'kẹt giấy', 'thợ giữ', 'bảo vệ', 'nợ cũ'):
             assert word not in flat, (path, word)
@@ -615,5 +619,5 @@ def test_khoa_loai_one(db, make_user):
     gd = make_user('gd2', 'director')
     raw = ai_agent.create_key(db, gd, 'one')
     key = ai_agent.active_key(db, 'one')
-    assert raw.startswith('tdai_') and key.scopes == ['one_read', 'one_cost'] and key.key_hash != raw
+    assert raw.startswith('tdai_') and key.scopes == ['one_read', 'one_cost', 'one_finance'] and key.key_hash != raw
     assert 'one' in ai_agent.AGENTS and ai_agent.AGENTS['one']['ready']

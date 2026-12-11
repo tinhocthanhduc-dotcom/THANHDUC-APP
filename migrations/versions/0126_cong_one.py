@@ -1,7 +1,8 @@
 """Cổng chỉ đọc /one/v1 cho Office AI ONE (TUẤN 11/12/2026): giờ sửa cuối + bản ghi đã xóa.
 
 - Thêm updated_at (timestamptz not null default now()) cho sales_receipts, customer_opening_debts, service_tickets,
-  customer_phones, stock_balances. Trigger BEFORE UPDATE đặt now() cho 9 bảng ONE đọc tăng dần, kể cả khi sửa bằng SQL tay.
+  customer_phones, stock_balances và các bảng tài chính/bổ sung (NCC, đơn mua, phiếu nhập, trả NCC, trả tiền NCC, thu chi,
+  chi phí dịch vụ, trả hàng, hoàn tiền, chốt sổ, quỹ, mục thu chi; hoa hồng và bảng lương chỉ thêm dòng nên không thêm). Trigger BEFORE UPDATE đặt now() cho mọi bảng ONE đọc tăng dần, kể cả khi sửa bằng SQL tay.
 - Trigger bảng con kéo updated_at của bảng cha: dòng báo giá → báo giá; dòng đơn, lần giao, lần trả, đơn → báo giá gốc;
   Báo thu → đơn / phiếu dịch vụ / nợ đầu kỳ; SĐT khách → khách.
 - Bảng one_tombstones (trigger AFTER DELETE / gộp khách / chuyển chạy thử) và one_rate_hits (giới hạn tần suất theo khóa).
@@ -20,8 +21,14 @@ down_revision = '0125'
 branch_labels = None
 depends_on = None
 
-NEW_COLS = ('sales_receipts', 'customer_opening_debts', 'service_tickets', 'customer_phones', 'stock_balances')
-TOUCHED = ('customers', 'products', 'quotes', 'sales_orders') + NEW_COLS
+NEW_COLS = ('sales_receipts', 'customer_opening_debts', 'service_tickets', 'customer_phones', 'stock_balances',
+            # Mục Bổ sung + Tài chính
+            'suppliers', 'purchase_orders', 'purchase_receipts', 'purchase_returns', 'supplier_payments', 'cash_docs',
+            'service_expenses', 'sales_returns', 'sales_refunds', 'day_closings', 'funds', 'cash_categories')
+# Hoa hồng và bảng lương có trigger chặn sửa (chỉ thêm dòng): không thêm cột, cổng đọc theo giờ tạo/khóa/duyệt.
+# users.updated_at là phiên bản sửa tài khoản (users.py), không gắn trigger.
+TOUCHED = ('customers', 'products', 'quotes', 'sales_orders', 'equipment', 'customer_sites', 'contract_quotes',
+           'quick_quotes') + NEW_COLS
 # (bảng con, cột khóa, bảng cha, cột khóa cha)
 PARENTS = (
     ('quote_lines', 'quote_id', 'quotes', 'id'),
@@ -33,7 +40,17 @@ PARENTS = (
     ('sales_receipts', 'ticket_id', 'service_tickets', 'id'),
     ('sales_receipts', 'opening_id', 'customer_opening_debts', 'id'),
     ('customer_phones', 'customer_code', 'customers', 'code'),
+    ('customer_sites', 'customer_code', 'customers', 'code'),
+    ('service_lines', 'ticket_id', 'service_tickets', 'id'),
+    ('sales_refunds', 'order_id', 'sales_orders', 'id'),
+    ('purchase_order_lines', 'order_id', 'purchase_orders', 'id'),
+    ('purchase_receipts', 'order_id', 'purchase_orders', 'id'),
+    ('purchase_receipt_lines', 'receipt_id', 'purchase_receipts', 'id'),
+    ('purchase_returns', 'order_id', 'purchase_orders', 'id'),
+    ('purchase_return_lines', 'return_id', 'purchase_returns', 'id'),
 )
+# Đơn mới / đổi trạng thái / đổi khách kéo khách (first_order_at, last_order_at); sửa khác của đơn thì không.
+CUSTOMER_ORDER_TRG = 'one_up_sales_orders_customer'
 INDEXES = (
     ('ix_customers_updated_at', 'customers', ['updated_at', 'code']),
     ('ix_products_updated_at', 'products', ['updated_at', 'code']),
@@ -41,6 +58,12 @@ INDEXES = (
     ('ix_service_tickets_updated_at', 'service_tickets', ['updated_at', 'id']),
     ('ix_customer_opening_debts_updated_at', 'customer_opening_debts', ['updated_at', 'id']),
     ('ix_sales_receipts_updated_at', 'sales_receipts', ['updated_at', 'id']),
+    ('ix_suppliers_updated_at', 'suppliers', ['updated_at', 'code']),
+    ('ix_purchase_orders_updated_at', 'purchase_orders', ['updated_at', 'id']),
+    ('ix_supplier_payments_updated_at', 'supplier_payments', ['updated_at', 'id']),
+    ('ix_cash_docs_updated_at', 'cash_docs', ['updated_at', 'id']),
+    ('ix_service_expenses_updated_at', 'service_expenses', ['updated_at', 'id']),
+    ('ix_day_closings_updated_at', 'day_closings', ['updated_at', 'day']),
 )
 
 
@@ -104,6 +127,8 @@ def upgrade():
         child, col, parent, pkey = p
         op.execute(f"create trigger {_trg(p)} after insert or update or delete on {child} for each row "
                    f"execute function one_touch_parent('{parent}', '{pkey}', '{col}')")
+    op.execute(f"create trigger {CUSTOMER_ORDER_TRG} after insert or delete or update of status, confirmed_at, customer_code "
+               "on sales_orders for each row execute function one_touch_parent('customers', 'code', 'customer_code')")
 
     # Bản ghi bị xóa hoặc ẩn khỏi cổng ONE. Khách/hàng chạy thử chưa từng ra ngoài thì không ghi.
     op.execute("""
@@ -156,6 +181,7 @@ def upgrade():
 def downgrade():
     for table in ('customers', 'products', 'customer_opening_debts', 'quotes', 'sales_orders', 'service_tickets', 'sales_receipts'):
         op.execute(f'drop trigger if exists one_tomb on {table}')
+    op.execute(f'drop trigger if exists {CUSTOMER_ORDER_TRG} on sales_orders')
     for p in PARENTS:
         op.execute(f'drop trigger if exists {_trg(p)} on {p[0]}')
     for table in TOUCHED:

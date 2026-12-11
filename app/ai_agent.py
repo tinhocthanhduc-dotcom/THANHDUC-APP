@@ -77,9 +77,10 @@ AGENTS = {
     'awai': dict(name='AWAI · Siêu Tốc Việt (chỉ đọc, chạy thử)', scopes=('awai_read',), ready=True,
                  hint='Cổng R1 cho trợ lý AWAI: chỉ tra cứu theo đúng quyền từng nhân viên đã gắn, bỏ SĐT/địa chỉ/giá vốn/lương. '
                       'Không ghi, không xóa. Khóa hết hạn sau 90 ngày. Còn phải bật TD_AWAI_ENABLED trên máy chủ.'),
-    'one': dict(name='Office AI ONE · Dữ liệu bán hàng (chỉ đọc)', scopes=('one_read', 'one_cost'), ready=True,
+    'one': dict(name='Office AI ONE · Dữ liệu bán hàng (chỉ đọc)', scopes=('one_read', 'one_cost', 'one_finance'), ready=True,
                 hint='Chỉ đọc qua cổng /one/v1 trong máy chủ (mạng thanhduc_one_feed): khách (SĐT/MST chỉ để ONE băm), hàng, giá vốn, '
-                     'báo giá, đơn, phiếu dịch vụ có tiền, Báo thu, công nợ, tồn kho. Không địa chỉ, email, ghi chú, tên nhân viên. '
+                     'báo giá, đơn, phiếu dịch vụ có tiền, Báo thu, công nợ, tồn kho, thiết bị, hợp đồng; tài chính (NCC, thu chi, quỹ, lãi lỗ tháng, '
+                     'tổng lương tháng, hoa hồng). Không địa chỉ, email, ghi chú, SĐT nhân viên, lương từng người, số tài khoản quỹ. '
                      'Mỗi lần đọc ghi nhật ký. Còn phải bật TD_ONE_API_ENABLED trên máy chủ.'),
     'dot': dict(name='Dot · Tích hợp', scopes=('dot',), ready=True, days=90,
                 hint='Dot chạy bên ngoài (OpenAI) gọi cửa /dot/v1 qua tên miền, mỗi yêu cầu kèm khóa + chữ ký riêng (không dùng chung với AWAI). Chỉ làm những thao tác anh bật ở bảng Quyền của Dot bên dưới (mặc định tắt hết); việc nhạy cảm chỉ được gửi đề xuất chờ anh duyệt. Khóa hết hạn sau 90 ngày.'),

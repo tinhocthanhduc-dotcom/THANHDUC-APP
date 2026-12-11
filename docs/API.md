@@ -993,3 +993,8 @@ API JSON dưới `/production-orders` (Bearer token), màn web dưới `/san-xua
 Các action ghi một transaction bao gồm audit/PX/PN. `SOURCE_LOCKED` chặn hủy PX/PN rời. Giá vốn đơn vị làm tròn nguyên đồng như lõi kho, nên ví dụ 790.000/9 → 87.778; PN 9 chiếc có giá trị 790.002 theo đơn giá làm tròn. Không sửa giá bình quân để bù 2 đồng. Hỏng hết vẫn giữ PX và tổng giá vốn vật tư, không sinh PN hay chi tiền/quỹ.
 
 `PHIEU_SX` dùng ngày nhận theo Việt Nam, chỉ tính hoa hồng cố định mỗi thành phẩm thực nhận; không lấy phần trăm, không tính lại số đã khóa. KPI `tho_san_xuat` dùng cùng số thực nhận. Nhóm việc sản xuất ở Trong ngày, không ở Làm ngay/Tiền.
+
+## Cổng cho hệ thống ngoài
+
+- Office AI ONE (chỉ đọc, `/one/v1`, 30 đường GET): xem [one-api.md](one-api.md).
+- Growth OS (`/marketing/v1`): xem [growth-os-api.md](growth-os-api.md). Dot (`/dot/v1`): xem [dot-api.md](dot-api.md).
