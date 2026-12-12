@@ -86,6 +86,8 @@ def test_cash_queue_compact_totals_group_and_self_exclusion(client,db,work_peopl
         assert f'name="receipt_id" value="{row.id}" form="cash-confirm-{p["technician"].id}"' in page.text
         assert f'id="receipt-confirm-{row.id}"' not in page.text
     assert 'Ai đang giữ tiền' in page.text and '600.000' in page.text
+    # 12/12/2026: ô đếm tự điền tổng khoản đã chọn + nút Thu đủ; server vẫn kiểm khớp tổng.
+    assert 'value="600.000" data-rq-autofill' in page.text and 'data-rq-full>Thu đủ</button>' in page.text
     assert 'id="cash-confirm-' not in client.get('/bao-thu?method=CHUYEN_KHOAN').text
     # Reporter with finance permission still cannot confirm their own receipts in a group.
     p['technician'].roles=['technician','finance'];db.commit();service_login(client,p['technician'])

@@ -666,10 +666,11 @@ main:has(> .rq-page) { max-width: 1480px; }
 .rq-head-amt small { display: block; font-size: .75rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .rq-head-amt b { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
 .rq-own { margin: 12px 16px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-weight: 600; font-size: .9rem; }
-.rq-count { display: grid; grid-template-columns: auto minmax(160px, 230px) auto auto; gap: 8px 10px; align-items: center; padding: 12px 16px; background: var(--bg); border-bottom: 2px solid var(--line); }
+.rq-count { display: grid; grid-template-columns: auto minmax(160px, 230px) auto auto auto; gap: 8px 10px; align-items: center; padding: 12px 16px; background: var(--bg); border-bottom: 2px solid var(--line); }
 .rq-count label { font-weight: 700; white-space: nowrap; }
 .rq-count input[name=counted_amount] { font-size: 1.2rem; font-weight: 700; min-height: 46px; text-align: right; font-variant-numeric: tabular-nums; }
 .rq-count .hint { grid-column: 1 / -1; margin: 0; font-size: .82rem; }
+.rq-count .rq-full { min-height: 46px; padding: 0 14px; font-weight: 700; white-space: nowrap; }
 .rq-count .btn-ok:disabled { opacity: .45; cursor: not-allowed; }
 .rq-match { font-size: .85rem; font-weight: 700; padding: 5px 10px; border-radius: 999px; white-space: nowrap; background: var(--tag); color: var(--muted); justify-self: start; }
 .rq-match.ok { background: var(--ok-bg); color: var(--ok); }
@@ -722,6 +723,7 @@ tr.rq-off td:not(.rq-cb) { opacity: .45; }
   .rq-count { grid-template-columns: minmax(0, 1fr) auto; }
   .rq-count label { grid-column: 1 / -1; }
   .rq-count .btn-ok { grid-column: 1 / -1; min-height: 52px; }
+  .rq-count .rq-full + .rq-match { grid-column: 1 / -1; }
   .rq-table thead { display: none; }
   .rq-table, .rq-table tbody, .rq-table tfoot { display: block; }
   .rq-table tr { display: grid; grid-template-columns: 30px auto minmax(0, 1fr) auto; gap: 2px 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
