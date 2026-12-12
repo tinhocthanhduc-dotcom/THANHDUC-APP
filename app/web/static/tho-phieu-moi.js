@@ -110,7 +110,9 @@
     var kind = $('input[name=kind]:checked');
     var ink = !!(kind && kind.value === 'MUC_DINH_KY');
     // Mực định kỳ không bắt chọn máy (TUẤN 12/12/2026); đã chọn Máy mới thì vẫn phải ghi đủ.
-    var machineOk = serial ? (serial.value !== '__MOI__' || newOk) : ink;
+    // Mực định kỳ lỡ bấm + Máy mới mà để trống tên máy thì coi như không chọn máy (TUẤN 12/12/2026).
+    var blankNew = !$('[name=new_model]').value.trim() && !$('[name=new_serial]').value.trim();
+    var machineOk = serial ? (serial.value !== '__MOI__' || newOk || (ink && blankNew)) : ink;
     $('[data-tpm-machine-opt]').hidden = !ink;
     var states = {
       'khách': !!code.value,

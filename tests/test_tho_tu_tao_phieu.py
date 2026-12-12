@@ -222,3 +222,14 @@ def test_web_repair_still_needs_machine(client, db, people):
     r = client.post('/tho/phieu-moi', data=form, files={'photo': ('may.png', d5_image(), 'image/png')}, follow_redirects=False)
     assert r.status_code == 400 and 'Chọn máy của khách' in r.text
     assert db.scalar(select(ServiceTicket.id)) is None
+
+
+def test_web_ink_blank_new_machine_is_no_machine(client, db, people):
+    service_login(client, people['technician'])
+    page = client.get('/tho/phieu-moi')
+    form = dict(csrf=csrf_of(page.text), form_key=_key(page.text, '/tho/phieu-moi'), customer_code='KTD-090001', serial='__MOI__',
+                new_model='', new_serial='', no_serial='1', kind='MUC_DINH_KY', fault=['In mờ'], lead_source='GOI_THO')
+    r = client.post('/tho/phieu-moi', data=form, files={'photo': ('hop.png', d5_image(), 'image/png')}, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    t = db.scalar(select(ServiceTicket).where(ServiceTicket.customer_code == 'KTD-090001'))
+    assert t.kind == 'MUC_DINH_KY' and t.serial is None
