@@ -481,10 +481,9 @@ def _has_stock(row):
     return row['qty'] != 0 or row.get('reserved', 0) > 0
 
 
-@router.get('/ton-kho')
-def balances(request: Request, kho: str = '', q: str = '', phan: int = 0, nhom: str = '', xep: str = '', tt: str = '', so: str = '',
-             canh_bao: bool = Query(default=False, alias='canh-bao'),
-             user: User = Depends(web_user), session: Session = Depends(get_session)):
+def _stock_rows(session, user, kho='', q='', nhom='', xep='', tt='', canh_bao=False):
+    """Dòng tồn theo bộ lọc của trang Tồn kho (kho, nhóm, tìm, tình trạng, sắp xếp), không phân trang.
+    Dùng chung cho trang, bản in và file Excel để ba nơi luôn ra cùng một danh sách."""
     from . import nav
     # Khuôn 3: chỉ người được xem Sắp hết mới thấy mức tối thiểu và ô Sắp hết.
     can_alert = nav.allowed(user, '/ton-kho', {'canh-bao': '1'})
@@ -538,6 +537,15 @@ def balances(request: Request, kho: str = '', q: str = '', phan: int = 0, nhom: 
         rows.sort(key=lambda r: r['available'])
     elif xep == 'gia-tri':
         rows.sort(key=lambda r: -r['value'])
+    return dict(rows=rows, counts=counts, can_alert=can_alert, can_purchase=can_purchase, xep=xep, tt=tt)
+
+
+@router.get('/ton-kho')
+def balances(request: Request, kho: str = '', q: str = '', phan: int = 0, nhom: str = '', xep: str = '', tt: str = '', so: str = '',
+             canh_bao: bool = Query(default=False, alias='canh-bao'),
+             user: User = Depends(web_user), session: Session = Depends(get_session)):
+    found = _stock_rows(session, user, kho, q, nhom, xep, tt, canh_bao)
+    rows, counts, can_alert, can_purchase, xep, tt = (found[k] for k in ('rows', 'counts', 'can_alert', 'can_purchase', 'xep', 'tt'))
     damage_sources=session.execute(select(TechnicianReturn,TechnicianReturnLine,User.full_name,StockDoc.to_warehouse_code).join(
         TechnicianReturnLine,TechnicianReturnLine.return_id==TechnicianReturn.id).join(User,User.id==TechnicianReturn.technician_id).join(
         StockDoc,StockDoc.id==TechnicianReturn.defect_stock_doc_id).where(TechnicianReturn.status=='DA_NHAN',StockDoc.status=='DA_GHI',
@@ -552,7 +560,107 @@ def balances(request: Request, kho: str = '', q: str = '', phan: int = 0, nhom: 
     sections = _ton_sections(request, rows, current, so, canh_bao)
     return render(request, 'ton_dong.jinja' if phan else 'ton_ds.jinja', sections=sections, so=so if paging.size_of(so) != paging.DEFAULT_SIZE else '', can_pending_transfer=has_role(user,'warehouse'),damage_sources=damage_sources,rows=rows, q=q, kho=kho, canh_bao=canh_bao,
                   warehouses=list(session.scalars(select(Warehouse).where(Warehouse.kind=='KHO') if canh_bao else select(Warehouse).order_by(Warehouse.code))),total_value=sum(row['value'] for row in rows),
-                  nhom=nhom, xep=xep, tt=tt, sorts=TON_SORTS, groups=groups, counts=counts, can_alert=can_alert, link=link, can_purchase=can_purchase)
+                  nhom=nhom, xep=xep, tt=tt, sorts=TON_SORTS, groups=groups, counts=counts, can_alert=can_alert, link=link, can_purchase=can_purchase,
+                  out_qs=urlencode({k: v for k, v in current.items() if v}))
+
+
+def _out_filter(session, kho, q, nhom, xep, tt, canh_bao):
+    """Mô tả bộ lọc đang chọn cho đầu bản in / file Excel, ví dụ: Kho K58 · Nhóm Mực in · Tìm "canon"."""
+    parts = []
+    if kho:
+        w = session.get(Warehouse, kho)
+        parts.append(f'Kho {kho}' + (f' · {w.name}' if w and w.name and w.name != kho else ''))
+    else:
+        parts.append('Tất cả kho')
+    if nhom:
+        parts.append(f'Nhóm {nhom}')
+    if q.strip():
+        parts.append(f'Tìm “{q.strip()}”')
+    parts.append('Hàng sắp hết' if canh_bao else {'con': 'Còn hàng', 'het': 'Hết hàng', 'tat-ca': 'Cả hàng hết'}.get(tt, 'Đang có hàng'))
+    if xep:
+        parts.append('Sắp xếp: ' + TON_SORTS[xep])
+    return ' · '.join(parts)
+
+
+def _out_groups(rows, canh_bao):
+    """Nhóm dòng theo khu như trên trang (Kho công ty / Thợ đang giữ / Kho Chờ Xử lý), kèm tổng từng khu."""
+    if canh_bao:
+        return [dict(label='Kho công ty', rows=rows, value=0, qty=sum(r['qty'] for r in rows))] if rows else []
+    out = []
+    for kind, label, _ in TON_SECTIONS:
+        items = [r for r in rows if r.get('warehouse_kind', 'KHO') == kind]
+        if items:
+            out.append(dict(label=label, rows=items, value=sum(r['value'] for r in items), qty=sum(r['qty'] for r in items)))
+    return out
+
+
+@router.get('/ton-kho/in')
+def balances_print(request: Request, kho: str = '', q: str = '', nhom: str = '', xep: str = '', tt: str = '',
+                   canh_bao: bool = Query(default=False, alias='canh-bao'),
+                   user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """In danh sách tồn kho (TUẤN 12/12): khuôn A4 chung, đúng bộ lọc đang chọn, mọi dòng, không phân trang."""
+    found = _stock_rows(session, user, kho, q, nhom, xep, tt, canh_bao)
+    rows = found['rows']
+    from .lists import _today
+    current = {'kho': kho, 'q': q, 'nhom': nhom, 'xep': found['xep'], 'tt': found['tt'], 'canh-bao': '1' if canh_bao else ''}
+    return render(request, 'ton_kho_in.jinja', groups=_out_groups(rows, canh_bao), rows=rows, canh_bao=canh_bao, can_alert=found['can_alert'],
+                  filter_text=_out_filter(session, kho, q, nhom, found['xep'], found['tt'], canh_bao), company=get_settings(),
+                  back='/ton-kho' + ('?' + urlencode({k: v for k, v in current.items() if v}) if any(current.values()) else ''),
+                  today=_today(), maker=user.full_name, total_value=sum(r['value'] for r in rows), total_qty=sum(r['qty'] for r in rows))
+
+
+def _num(value):
+    """Số cho ô Excel: số nguyên in không phần lẻ; số lẻ dùng dấu phẩy như Excel tiếng Việt."""
+    if value is None:
+        return ''
+    d = Decimal(value)
+    if d == d.to_integral_value():
+        return str(int(d))
+    return format(d.normalize(), 'f')
+
+
+@router.get('/ton-kho/excel')
+def balances_excel(request: Request, kho: str = '', q: str = '', nhom: str = '', xep: str = '', tt: str = '',
+                   canh_bao: bool = Query(default=False, alias='canh-bao'),
+                   user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Xuất Excel danh sách tồn kho theo đúng bộ lọc. Cùng định dạng với Excel bảng giá (PR #372):
+    "Unicode Text" UTF-16 có BOM, cách bằng tab, để Office 2010 mở đúng cột và tiếng Việt."""
+    import csv
+    import io
+    from fastapi.responses import Response
+    from .lists import _today
+    found = _stock_rows(session, user, kho, q, nhom, xep, tt, canh_bao)
+    rows, can_alert = found['rows'], found['can_alert']
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter='\t', lineterminator='\r\n')
+    w.writerow(['DANH SÁCH TỒN KHO ngày ' + _today().strftime('%d/%m/%Y')])
+    w.writerow([_out_filter(session, kho, q, nhom, found['xep'], found['tt'], canh_bao)])
+    w.writerow([])
+    head = ['Khu', 'Mã hàng', 'Tên hàng', 'Nhóm hàng', 'ĐVT', 'Kho', 'Tồn', 'Đang giữ', 'Có thể dùng']
+    if can_alert:
+        head.append('Tối thiểu')
+    head += ['Số thiếu', 'Đang về', 'Nên đặt'] if canh_bao else ['Giá vốn TB', 'Giá trị']
+    head.append('Tình trạng')
+    w.writerow(head)
+    labels = {kind: label for kind, label, _ in TON_SECTIONS}
+    for r in rows:
+        line = [labels.get(r.get('warehouse_kind', 'KHO'), ''), r['product_code'], r['name'], r.get('group_name') or '', r['unit'] or '',
+                r['warehouse_code'], _num(r['qty']), _num(r['reserved']), _num(r['available'])]
+        if can_alert:
+            line.append(_num(r['min_qty']) if r['min_qty'] else '')
+        if canh_bao:
+            line += [_num(r.get('shortage')), _num(r['incoming']), _num(r['need'])]
+        else:
+            line += [_num(r['avg_cost']), _num(r['value'])]
+        line.append({'het': 'Hết hàng', 'sap': 'Sắp hết'}.get(r['state'], 'Còn hàng'))
+        w.writerow(line)
+    if not canh_bao:
+        w.writerow([])
+        w.writerow(['Tổng cộng', f'{len(rows)} dòng'] + [''] * (len(head) - 4) + [_num(sum(r['value'] for r in rows)), ''])
+    name = f'ton-kho-{kho.lower() + "-" if kho else ""}{_today().strftime("%Y-%m-%d")}.csv'
+    body = buf.getvalue()
+    return Response(body.encode('utf-16'), media_type='text/csv; charset=utf-16',
+                    headers={'Content-Disposition': f'attachment; filename="{quote(name)}"', 'Cache-Control': 'private, no-store'})
 
 
 TON_SECTIONS = (('KHO', 'Kho công ty', 'trang'), ('THO', 'Thợ đang giữ', 'trang-tho'), ('LOI', 'Kho Chờ Xử lý', 'trang-loi'))

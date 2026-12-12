@@ -1,0 +1,22 @@
+{% extends "in_khung.jinja" %}
+{% import '_in.jinja' as f %}
+{# In danh sách tồn kho (TUẤN 12/12/2026): đúng bộ lọc trang Tồn kho, mọi dòng, nhóm theo khu, dòng cộng từng khu và tổng giá trị. #}
+{% block title %}{{ 'Hàng sắp hết' if canh_bao else 'Danh sách tồn kho' }}{% endblock %}
+{% block tools_sub %}{{ rows|length }} dòng · {{ filter_text }}{% endblock %}
+{% block doc_title %}{{ 'DANH SÁCH HÀNG SẮP HẾT' if canh_bao else 'DANH SÁCH TỒN KHO' }}{% endblock %}
+{% block doc_sub %}Tính đến {{ today.strftime('%d/%m/%Y') }}{% endblock %}
+{% block meta %}{{ f.meta('Bộ lọc', filter_text) }}{{ f.meta('Số dòng', rows|length) }}{% endblock %}
+{% block body %}
+<style>.tk-it td,.tk-it th{font-size:10.5px;padding:5px 5px}.tk-it td .code{display:block;font-size:10px;color:#4b5563;font-weight:400}.tk-it tr.tk-sec td{background:#e8eef7!important;font-weight:700;color:#1f3a68;font-size:11px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.tk-it td.het{color:#b42318}</style>
+{% set ncol = 7 + (1 if can_alert else 0) + (3 if canh_bao else 2) %}
+<table class="in-it tk-it"><colgroup><col style="width:8mm"><col><col style="width:11mm"><col style="width:12mm"><col style="width:13mm"><col style="width:13mm"><col style="width:14mm">{% if can_alert %}<col style="width:13mm">{% endif %}{% if canh_bao %}<col style="width:13mm"><col style="width:13mm"><col style="width:13mm">{% else %}<col style="width:21mm"><col style="width:25mm">{% endif %}</colgroup>
+<thead><tr><th class="c">STT</th><th>Mã · Tên hàng</th><th class="c">ĐVT</th><th class="c">Kho</th><th class="m">Tồn</th><th class="m">Đang giữ</th><th class="m">Có thể dùng</th>{% if can_alert %}<th class="m">Tối thiểu</th>{% endif %}{% if canh_bao %}<th class="m">Số thiếu</th><th class="m">Đang về</th><th class="m">Nên đặt</th>{% else %}<th class="m">Giá vốn TB<small>đồng</small></th><th class="m">Giá trị<small>đồng</small></th>{% endif %}</tr></thead><tbody>
+{% for g in groups %}{% if groups|length > 1 %}<tr class="tk-sec"><td colspan="{{ ncol }}">{{ g.label }} · {{ g.rows|length }} dòng</td></tr>{% endif %}
+{% for b in g.rows %}<tr><td class="c">{{ loop.index }}</td><td class="n">{{ b.name }}<span class="code">{{ b.product_code }}</span></td><td class="c">{{ b.unit }}</td><td class="c">{{ b.warehouse_code }}</td><td class="m{% if b.qty <= 0 %} het{% endif %}">{{ b.qty|qty }}</td><td class="m">{{ b.reserved|qty if b.reserved else '' }}</td><td class="m">{{ b.available|qty }}</td>{% if can_alert %}<td class="m">{{ b.min_qty|qty if b.min_qty else '' }}</td>{% endif %}{% if canh_bao %}<td class="m">{{ b.shortage|qty }}</td><td class="m">{{ b.incoming|qty if b.incoming else '' }}</td><td class="m">{{ b.need }}</td>{% else %}<td class="m">{{ b.avg_cost|money }}</td><td class="m">{{ b.value|money }}</td>{% endif %}</tr>{% endfor %}
+{% if not canh_bao and groups|length > 1 %}<tr class="tot"><td colspan="{{ ncol - 1 }}" style="text-align:right">Cộng {{ g.label|lower }}</td><td class="m">{{ g.value|money }}</td></tr>{% endif %}
+{% else %}<tr><td colspan="{{ ncol }}" class="c">Không có tồn kho phù hợp bộ lọc.</td></tr>{% endfor %}
+</tbody></table>
+{% if rows and not canh_bao %}<div class="in-sum"><div class="left"><div class="in-note"><h4>Ghi chú</h4>Giá vốn bình quân và giá trị tồn chưa gồm thuế GTGT. Đang giữ = số đã giữ cho đơn hàng, phiếu dịch vụ; Có thể dùng = Tồn − Đang giữ.</div></div>{{ f.totals([], ('TỔNG GIÁ TRỊ TỒN', total_value|money ~ ' đồng')) }}</div>{% endif %}
+{% endblock %}
+{% block signatures %}<div class="in-sd">Ngày {{ today.strftime('%d') }} tháng {{ today.strftime('%m') }} năm {{ today.strftime('%Y') }}</div>
+{{ f.signatures([('Người lập', maker or '(Ký, họ tên)'), ('Thủ kho', '(Ký, họ tên)'), ('Giám đốc', '(Ký, họ tên)')]) }}{% endblock %}

@@ -1092,6 +1092,10 @@ main:has(> .stock-page) { max-width: 1280px; }
 .stock-tile.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .tile-ok b { color: var(--ok); } .tile-warn b { color: var(--warn); } .tile-bad b { color: var(--bad); }
 .stock-tags { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 12px; }
+.stock-out { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -4px 0 12px; }
+.stock-out .btn-ghost { min-height: 40px; padding: 0 14px; }
+.stock-out .hint { color: var(--muted); font-size: .85rem; }
+@media (max-width: 640px) { .stock-out .btn-ghost { flex: 1; min-height: 44px; } .stock-out .hint { flex-basis: 100%; } }
 .stock-tag { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px 0 12px; border-radius: 999px; background: var(--tag); color: var(--accent); font-size: .85rem; font-weight: 600; text-decoration: none; }
 .stock-clear { font-size: .85rem; font-weight: 600; }
 .stock-empty { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
