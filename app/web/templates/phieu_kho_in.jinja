@@ -1,7 +1,8 @@
 {% extends "in_khung.jinja" %}
 {% import '_in.jinja' as f %}
 {% set titles = {'PN': 'PHIẾU NHẬP KHO', 'PX': 'PHIẾU XUẤT KHO', 'CK': 'PHIẾU CHUYỂN KHO', 'KK': 'PHIẾU KIỂM KÊ'} %}
-{% set show_cost = d.kind in ['PN', 'KK'] %}
+{# PN in giá nhập NCC; KK in giá vốn nên chỉ kế toán, giám đốc (TUẤN 12/12/2026). #}
+{% set show_cost = d.kind == 'PN' or (d.kind == 'KK' and can_cost) %}
 {% block title %}{{ kinds[d.kind] }} kho {{ d.number }}{% endblock %}
 {% block tools_sub %}{{ warehouse.name }} · {{ states[d.status] }}{% endblock %}
 {% block doc_title %}{{ titles[d.kind] }}{% endblock %}

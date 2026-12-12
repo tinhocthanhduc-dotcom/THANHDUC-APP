@@ -16,7 +16,7 @@ from .models import Product, ProductionBom, ProductionBomLine, ProductionOrder, 
 from .security import has_role
 
 EDITORS = ('warehouse', 'dispatcher')
-COST_VIEWERS = ('warehouse', 'finance')
+COST_VIEWERS = ('finance',)  # giám đốc tự qua; xem security.can_see_cost
 MAX_LINES = 50
 MAX_QTY = Decimal('100000')
 DEVIATE = Decimal('0.10')     # thật dùng lệch dự kiến quá 10% thì báo

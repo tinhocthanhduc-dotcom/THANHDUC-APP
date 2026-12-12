@@ -28,7 +28,8 @@ ACTIONS = {'production.create': 'Lập phiếu', 'production.assign': 'Giao th�
 
 
 def _cost_viewer(user):
-    return has_role(user, 'warehouse', 'finance')
+    from ..security import can_see_cost
+    return can_see_cost(user)
 
 
 def _people(session):

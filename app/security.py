@@ -80,6 +80,12 @@ def has_role(user: User, *roles: str) -> bool:
     return any(r in user.roles for r in roles) or (_ALL_BUSINESS in user.roles and "admin" not in roles)
 
 
+def can_see_cost(user: User) -> bool:
+    """Giá vốn, giá trị tồn, chi phí vật tư theo giá vốn và lãi: chỉ kế toán và giám đốc (TUẤN 12/12/2026).
+    Kho, điều phối, bán hàng, lễ tân, thợ không thấy. Giá nhập NCC trên đơn mua/phiếu nhập không phải giá vốn."""
+    return bool(user is not None and user.active and has_role(user, "finance"))
+
+
 def require(*roles: str):
     def dependency(user: User = Depends(current_user)) -> User:
         if not has_role(user, *roles):
