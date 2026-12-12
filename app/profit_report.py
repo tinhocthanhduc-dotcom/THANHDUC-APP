@@ -2,7 +2,7 @@
 
 Doanh thu, giá vốn, lãi gộp dùng nguyên nguồn Báo cáo lãi gộp (purchase_reports._margin_sources).
 Trừ tiếp: lương từ bảng lương tháng đã chốt (chưa chốt thì ước bằng tháng chốt gần nhất), phiếu chi của danh mục
-có cờ CHI_PHI, hàng hủy (chờ xử lý), chi phí ngoài sổ giám đốc nhập → lãi ròng trước lương giám đốc → trừ lương
+có cờ CHI_PHI, hàng hủy (chờ xử lý), chênh lệch kiểm kê (thiếu trừ, thừa cộng), chi phí ngoài sổ giám đốc nhập → lãi ròng trước lương giám đốc → trừ lương
 giám đốc mục tiêu → còn lại. Không ghi sổ; chỉ bảng chi phí ngoài sổ và lương giám đốc mục tiêu là dữ liệu riêng.
 """
 from calendar import monthrange
@@ -14,7 +14,7 @@ from . import finance_reports, purchase_reports
 from .errors import BusinessError
 from .finance_catalogs import check_version, transaction
 from .models import (CashCategory, CashDoc, Customer, FundLedger, PayrollLine, PayrollMonth, PendingDisposition, PlAdjustment,
-                     PlSetting, Product, SalesDelivery, SalesOrder, SalesReceipt, SalesReturn, ServiceTicket, StockLedger)
+                     PlSetting, Product, SalesDelivery, SalesOrder, SalesReceipt, SalesReturn, ServiceTicket, StockDoc, StockLedger)
 from .sales_reports import _window
 from .security import has_role
 from . import audit
@@ -135,6 +135,26 @@ def damage_cost(session, start, end):
         PendingDisposition.kind == 'HUY', PendingDisposition.status == 'DA_GHI', day.between(start, end)))
 
 
+def stock_count_diff(session, start, end):
+    """Chênh lệch kiểm kê (TUẤN 12/12/2026): phiếu KK đã ghi sổ có ngày phiếu trong tháng, theo giá trị sổ kho lúc ghi.
+
+    Thiếu = số âm (trừ lãi), thừa = số dương (cộng lãi). Không tính phiếu tồn đầu kỳ (cũng là phiếu KK).
+    Không trùng Hàng hỏng: hàng thừa ở Kho Chờ Xử lý cộng ở đây, khi hủy mới trừ ở Hàng hỏng, cộng lại bằng 0.
+    """
+    from .stock_opening import OPENING_REASON
+    stmt = (select(func.coalesce(func.sum(StockLedger.amount).filter(StockLedger.amount < 0), 0),
+                   func.coalesce(func.sum(StockLedger.amount).filter(StockLedger.amount > 0), 0),
+                   func.count(func.distinct(StockDoc.id)))
+            .select_from(StockLedger).join(StockDoc, StockDoc.id == StockLedger.doc_id)
+            .where(StockDoc.kind == 'KK', StockDoc.status == 'DA_GHI', StockLedger.is_reversal.is_(False),
+                   StockDoc.doc_date.between(start, end), StockDoc.reason != OPENING_REASON,
+                   or_(StockDoc.source_kind.is_(None), StockDoc.source_kind != 'STOCK_OPENING')))
+    with session.no_autoflush:
+        shortage, surplus, documents = session.execute(stmt).one()
+    shortage, surplus = _int(shortage), _int(surplus)
+    return dict(amount=shortage + surplus, shortage=-shortage, surplus=surplus, documents=int(documents))
+
+
 # ---------- Chi phí ngoài sổ, lương giám đốc ----------
 
 def adjustments(session, month):
@@ -238,9 +258,10 @@ def _lines(session, month):
     payroll = payroll_cost(session, month)
     opex = operating_expenses(session, start, end)
     damage = damage_cost(session, start, end)
+    count = stock_count_diff(session, start, end)
     adjust = adjustments(session, month)
-    before_director = gross['gross'] - payroll['amount'] - opex['amount'] - damage - adjust['amount']
-    return dict(month=month, start=start, end=end, **gross, payroll=payroll, opex=opex, damage=damage, adjustments=adjust,
+    before_director = gross['gross'] - payroll['amount'] - opex['amount'] - damage + count['amount'] - adjust['amount']
+    return dict(month=month, start=start, end=end, **gross, payroll=payroll, opex=opex, damage=damage, stock_count=count, adjustments=adjust,
                 before_director=before_director)
 
 
@@ -345,6 +366,6 @@ def twelve_months(session, user, month=None):
     for m in reversed(months):
         line = _lines(session, m)
         rows.append(dict(month=m, revenue=line['revenue'], gross=line['gross'], rate=line['rate'], payroll=line['payroll']['amount'],
-                         payroll_status=line['payroll']['status'], opex=line['opex']['amount'], damage=line['damage'],
+                         payroll_status=line['payroll']['status'], opex=line['opex']['amount'], damage=line['damage'], stock_count=line['stock_count']['amount'],
                          adjustments=line['adjustments']['amount'], before_director=line['before_director'], remaining=line['before_director'] - salary))
     return dict(rows=rows, director_salary=salary)

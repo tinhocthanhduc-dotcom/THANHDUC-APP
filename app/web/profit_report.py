@@ -79,7 +79,8 @@ def download(request: Request, user: User = Depends(report_user), session: Sessi
     p = s['previous']
     rows = [('Doanh thu thuần (chưa VAT)', s['revenue'], p['revenue']), ('Giá vốn', s['cost'], p['cost']), ('Lãi gộp', s['gross'], p['gross']),
             ('Lương và hoa hồng', s['payroll']['amount'], p['payroll']['amount']), ('Chi phí hoạt động', s['opex']['amount'], p['opex']['amount']),
-            ('Hàng hỏng', s['damage'], p['damage']), ('Chi phí ngoài sổ', s['adjustments']['amount'], p['adjustments']['amount']),
+            ('Hàng hỏng', s['damage'], p['damage']),
+            ('Chênh lệch kiểm kê (thiếu âm · thừa dương)', s['stock_count']['amount'], p['stock_count']['amount']), ('Chi phí ngoài sổ', s['adjustments']['amount'], p['adjustments']['amount']),
             ('Lãi ròng trước lương giám đốc', s['before_director'], p['before_director']),
             ('Lương giám đốc mục tiêu', s['director_salary'], s['director_salary']), ('Còn lại', s['remaining'], s['previous_remaining'])]
     for name, a, b in rows:
