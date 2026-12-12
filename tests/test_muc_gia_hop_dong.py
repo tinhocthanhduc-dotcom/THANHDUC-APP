@@ -58,7 +58,12 @@ def test_office_page_shows_no_default_warranty_and_cost_not_yet(client, db, held
     ink_t, repair = db.query(ServiceTicket).order_by(ServiceTicket.id).all()
     html = client.get(f'/dich-vu/{ink_t.id}').text
     assert '90 ngày' not in html and 'Không bảo hành' in html
-    assert 'chưa có, tính khi thợ hoàn thành phiếu' in html and 'giá vốn): 0 đồng' not in html
+    # TUẤN 12/12/2026: điều phối không thấy dòng chi phí vật tư theo giá vốn; chỉ kế toán, giám đốc.
+    assert 'Chi phí vật tư (giá vốn)' not in html
+    service_login(client, p['director'])
+    gd = client.get(f'/dich-vu/{ink_t.id}').text
+    assert 'chưa có, tính khi thợ hoàn thành phiếu' in gd and 'giá vốn): 0 đồng' not in gd
+    service_login(client, p['dispatcher'])
     html = client.get(f'/dich-vu/{repair.id}').text
     assert '90 ngày' not in html and 'Bảo hành: thợ chọn khi hoàn thành' in html
 

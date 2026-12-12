@@ -237,7 +237,7 @@ def test_search_accent_group_and_web_permissions_hidden_cost(db,people,client):
     for role in ('warehouse','finance','dispatcher','director'):
         service_login(client,p[role]);r=client.get('/cho-xu-ly');assert r.status_code==200 and item.number in r.text
         detail=client.get(f'/cho-xu-ly/{item.id}');assert detail.status_code==200
-        assert ('Giá vốn đơn vị' in detail.text)==(role!='dispatcher')
+        assert ('Giá vốn đơn vị' in detail.text)==(role in ('finance','director'))  # TUẤN 12/12: kho không thấy giá vốn
     assert_pending_invariant(db)
 
 

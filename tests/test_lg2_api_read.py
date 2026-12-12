@@ -175,7 +175,7 @@ def test_sales_return_gets_with_cost_require_cost_role(client,db,sold,role):
     p,o,gh=sold;row=receive(db,p,o,gh)
     for path in (f'/sales-orders/{o.id}/returns',f'/sales-returns/{row.id}'):
         response=client.get(path,headers=headers(p[role]))
-        if role in ('warehouse','finance','director'):
+        if role in ('finance','director'):  # TUẤN 12/12: kho không đọc giá vốn
             assert response.status_code==200
             body=response.json();body=body[0] if isinstance(body,list) else body
             assert body['lines'][0]['unit_cost']==100 and body['lines'][0]['cost_amount']==200

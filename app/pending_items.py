@@ -29,7 +29,9 @@ def writer(user):
     if not has_role(user,'warehouse'):raise BusinessError('FORBIDDEN','Chỉ thủ kho hoặc giám đốc được xử lý hồ sơ.',status=403)
 
 
-def can_value(user):return has_role(user,'warehouse','finance')
+def can_value(user):
+    from .security import can_see_cost
+    return can_see_cost(user)
 
 
 def block_out():raise BusinessError('CXL_DUNG_LUONG_RIENG',OUT_MESSAGE,status=409)

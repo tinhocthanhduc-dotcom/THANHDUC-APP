@@ -69,7 +69,7 @@ def test_pages_prefill_and_roles(client, db, shop):  # noqa: F811
     assert bom.bom_map(db)['TD-0100'] == [('TD-0101', Decimal('0.060')), ('TD-0102', Decimal('1.000'))]
     assert 'Lưu làm định mức' not in client.get('/san-xuat/' + row.number).text
     html = client.get('/san-xuat/dinh-muc').text
-    assert 'Mực' in html and 'Vốn ước tính' in html and 'Sửa' in html
+    assert 'Mực' in html and 'Vốn ước tính' not in html and 'Sửa' in html  # TUẤN 12/12: kho không thấy giá vốn
     r = client.post('/san-xuat/dinh-muc/TD-0100', data=dict(csrf=csrf, material_product=['TD-0100'], bom_qty=['1'], note=''), follow_redirects=False)
     assert r.status_code == 400 and 'trùng thành phẩm' in r.text
     # Form lập phiếu mang định mức để điền sẵn vật tư dự kiến.

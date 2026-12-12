@@ -62,6 +62,9 @@ def test_stock_list_search_by_product_name_tabs_and_draft_alert(db, client, web_
     other = stock_docs.create(db, user, StockDocIn(kind='PN', warehouse_code='K145', doc_date=date(2026, 10, 17), supplier_code='NCC-0001',
         reason='Nhập', lines=[dict(product_code='TD-0001', qty=1, unit_cost=1000)]))
     page = client.get('/phieu-kho?q=drum&tu=2026-10-01&den=2026-10-31').text
+    assert '100.000' not in page  # TUẤN 12/12: kho không thấy giá trị phiếu
+    web_login('ke.toan', 'finance')
+    page = client.get('/phieu-kho?q=drum&tu=2026-10-01&den=2026-10-31').text
     assert f'data-stock-doc="{doc.id}"' in page and f'data-stock-doc="{other.id}"' not in page
     assert tab(page, 'Tất cả') == 1 and tab(page, 'Nháp') == 1
     assert 'class="lt-alert"' in page and '100.000' in page

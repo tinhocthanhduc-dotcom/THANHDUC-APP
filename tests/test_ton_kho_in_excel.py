@@ -20,6 +20,7 @@ def test_ton_kho_co_nut_in_va_excel_giu_bo_loc(client, web_login, stock_catalog)
 def test_in_danh_sach_ton_kho(client, web_login, stock_catalog):
     csrf = web_login('thu.kho', 'warehouse')
     stock_create_web(client, csrf, action='post')
+    web_login('ke.toan', 'finance')  # giá vốn, giá trị tồn chỉ kế toán/giám đốc (TUẤN 12/12)
     r = client.get('/ton-kho/in?kho=K58')
     assert r.status_code == 200, r.text
     page = r.text
@@ -35,6 +36,7 @@ def test_in_danh_sach_ton_kho(client, web_login, stock_catalog):
 def test_xuat_excel_ton_kho_theo_bo_loc(client, web_login, stock_catalog):
     csrf = web_login('thu.kho', 'warehouse')
     stock_create_web(client, csrf, action='post')
+    web_login('ke.toan', 'finance')
     r = client.get('/ton-kho/excel?kho=K58')
     assert r.status_code == 200
     assert 'attachment' in r.headers['content-disposition'] and '.csv' in r.headers['content-disposition']
@@ -62,3 +64,25 @@ def test_in_excel_ton_kho_ban_hang_xem_duoc_ky_thuat_khong(client, web_login, st
     web_login('tho.a', 'technician')
     assert client.get('/ton-kho/in').status_code == 403
     assert client.get('/ton-kho/excel').status_code == 403
+
+
+def test_gia_von_ton_kho_chi_ke_toan_giam_doc(client, web_login, stock_catalog):
+    """TUẤN 12/12/2026: kho, bán hàng, điều phối không thấy Giá vốn TB / Giá trị ở trang, bản in, Excel."""
+    csrf = web_login('thu.kho', 'warehouse')
+    stock_create_web(client, csrf, action='post')
+    for login, role in (('kho.hai', 'warehouse'), ('ban.hang', 'sales')):
+        web_login(login, role)
+        page = client.get('/ton-kho?kho=K58').text
+        assert 'TD-0001' in page
+        assert 'Giá vốn TB' not in page and 'Giá vốn bình quân' not in page and 'Tổng giá trị tồn' not in page and '240.000' not in page
+        assert 'Giá trị tồn cao' not in page  # bỏ cách sắp xếp theo giá trị
+        printed = client.get('/ton-kho/in?kho=K58').text
+        assert 'TD-0001' in printed and 'Giá vốn TB' not in printed and 'TỔNG GIÁ TRỊ TỒN' not in printed and '240.000' not in printed
+        rows = _excel_rows(client.get('/ton-kho/excel?kho=K58'))
+        head = next(x for x in rows if x and x[0] == 'Khu')
+        assert 'Giá vốn TB' not in head and 'Giá trị' not in head
+        assert not any(x and x[0] == 'Tổng cộng' for x in rows)
+        assert '240000' not in '\t'.join('\t'.join(x) for x in rows)
+    web_login('giam.doc', 'director')
+    page = client.get('/ton-kho?kho=K58').text
+    assert 'Giá vốn TB' in page and '240.000' in page

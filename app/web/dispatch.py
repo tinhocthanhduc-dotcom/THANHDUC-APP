@@ -14,7 +14,7 @@ from .. import service_self_claim, service_suggest, service_tickets as svc, work
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import AuditLog, ServiceStep, ServiceTicket, ServiceVisit, User
-from ..security import has_role
+from ..security import can_see_cost, has_role
 from . import render, watch_response, web_user
 
 router = APIRouter()
@@ -337,7 +337,7 @@ def _report_context(request, session):
 
 @router.get("/dieu-phoi/bao-cao")
 def report_page(request: Request, user: User = Depends(dispatch_user), session: Session = Depends(get_session)):
-    return render(request, "dieu_phoi_bao_cao.jinja", **_report_context(request, session))
+    return render(request, "dieu_phoi_bao_cao.jinja", can_cost=can_see_cost(user), **_report_context(request, session))
 
 
 def _csv_text(value):
@@ -358,12 +358,12 @@ def report_csv(request: Request, user: User = Depends(dispatch_user), session: S
             writer.writerow([row.number, _csv_text(names.get(row.assignee_id,'')), 'Tạm dừng', svc.HOLD_REASONS.get(row.hold_reason,'')])
         return Response("\ufeff" + output.getvalue(), media_type='text/csv; charset=utf-8',
                         headers={'Content-Disposition':'attachment; filename="tam-dung.csv"', 'Cache-Control':'private, no-store'})
-    writer.writerow(["Thợ", "Đơn hoàn thành", "Không làm được", "Thời gian trung bình (phút)", "Tỷ lệ trễ (%)", "Chưa xác định trễ", "Số lượt", "Lượt xong việc", "Lượt hẹn lại", "Lượt không gặp khách", "Tổng giờ ở khách", "Bị gọi bảo hành", "Doanh thu chưa VAT", "Chi phí vật tư", "Chênh lệch"])
+    writer.writerow(["Thợ", "Đơn hoàn thành", "Không làm được", "Thời gian trung bình (phút)", "Tỷ lệ trễ (%)", "Chưa xác định trễ", "Số lượt", "Lượt xong việc", "Lượt hẹn lại", "Lượt không gặp khách", "Tổng giờ ở khách", "Bị gọi bảo hành", "Doanh thu chưa VAT"] + (["Chi phí vật tư", "Chênh lệch"] if can_see_cost(user) else []))
     for row in technicians:
         writer.writerow([_csv_text(row['name']), row['completed'], row['failed'],
                          f"{row['avg_minutes']:.1f}" if row['avg_minutes'] is not None else "",
                          f"{row['late_rate']:.1f}" if row['late_rate'] is not None else "", row['unknown'], row['visits'], row['visits_done'],
-                         row['visits_return'], row['visits_no_show'], f"{row['visit_hours']:.2f}", row['warranty_calls'],row['revenue'],row['material_cost'],row['margin']])
+                         row['visits_return'], row['visits_no_show'], f"{row['visit_hours']:.2f}", row['warranty_calls'],row['revenue']] + ([row['material_cost'],row['margin']] if can_see_cost(user) else []))
     writer.writerow([])
     writer.writerow(["Ngày", "Đơn nhận", "Đơn hoàn thành"])
     writer.writerows([row['day'], row['received'], row['completed']] for row in daily)

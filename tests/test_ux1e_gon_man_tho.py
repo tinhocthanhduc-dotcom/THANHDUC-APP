@@ -31,7 +31,8 @@ def test_customer_total_material_zero_px_cost_and_report(client,db,job):
     px=db.get(StockDoc,materials[0].stock_doc_id);assert px.lines[0].qty==2 and px.lines[0].unit_cost==1000
     assert balance(db,own.code)==1 and service_charges.material_costs(db,[t.id])[t.id]==2000
     receipt=db.scalar(select(SalesReceipt).where(SalesReceipt.ticket_id==t.id));assert receipt.amount==540000 and receipt.status=='CHO_XAC_NHAN'
-    service_login(client,p['dispatcher']);html=client.get(f'/dich-vu/{t.id}').text;assert 'Chi phí vật tư (giá vốn): 2.000' in html
+    service_login(client,p['dispatcher']);html=client.get(f'/dich-vu/{t.id}').text;assert 'Chi phí vật tư (giá vốn)' not in html  # TUẤN 12/12
+    service_login(client,p['director']);html=client.get(f'/dich-vu/{t.id}').text;assert 'Chi phí vật tư (giá vốn): 2.000' in html
     from app.web.dispatch import _report,TZ
     start=t.steps[-1].at.astimezone(TZ).date();since=__import__('datetime').datetime.combine(start,__import__('datetime').time.min,TZ)
     rows,_=_report(db,start,start,since,since+timedelta(days=1));row=next(row for row in rows if row['user_id']==p['technician'].id)

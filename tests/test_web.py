@@ -328,11 +328,14 @@ def test_k6_post_saves_draft_then_updates_balance_and_card(client, web_login, st
     bal = db.get(StockBalance, ('K58', 'TD-0001'))
     assert bal.qty == 3 and bal.value == 360000
     page = client.get('/ton-kho').text
-    assert '<dt>Số lượng</dt><dd>3</dd>' in page and '360.000' in page and '120.000' in page
+    assert '<dt>Số lượng</dt><dd>3</dd>' in page and '360.000' not in page and '120.000' not in page  # TUẤN 12/12: kho không thấy giá vốn
     page = client.get('/the-kho/K58/TD-0001').text
     assert page.count('class="stock-ledger-row') == 1
     assert f'href="/phieu-kho/{doc_id}"' in page
     assert db.query(StockLedger).count() == 1
+    web_login('ke.toan', 'finance')
+    page = client.get('/ton-kho').text
+    assert '<dt>Số lượng</dt><dd>3</dd>' in page and '360.000' in page and '120.000' in page
 
 
 def test_k6_negative_stock_preserves_form_and_balance(client, web_login, stock_catalog, db):

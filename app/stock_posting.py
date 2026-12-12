@@ -25,6 +25,16 @@ def _round(x: Decimal) -> int:
     return int(x.quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
+def company_avg_cost(session, product_code):
+    """Giá vốn bình quân của mã hàng trên mọi kho thường còn hàng (tổng giá trị / tổng số lượng); None nếu chưa có."""
+    from sqlalchemy import func
+    qty, value = session.execute(select(func.sum(StockBalance.qty), func.sum(StockBalance.value))
+                                 .join(Warehouse, Warehouse.code == StockBalance.warehouse_code)
+                                 .where(StockBalance.product_code == product_code, Warehouse.kind == 'KHO',
+                                        StockBalance.qty > 0, StockBalance.value > 0)).one()
+    return _round(Decimal(value) / qty) if qty and value else None
+
+
 @dataclass
 class Move:
     warehouse: str
@@ -140,11 +150,15 @@ def _post_moves(session: Session, doc: StockDoc, balances, pn_amounts=None, for_
             if delta > 0:
                 cost = line.unit_cost
                 if cost is None and src.avg_cost == 0:
-                    raise BusinessError(
-                        "BAD_UNIT_COST",
-                        "Mã hàng chưa có giá vốn, dòng kiểm kê tăng tồn phải nhập đơn giá.",
-                        {"line_no": line.line_no, "product": line.product_code},
-                    )
+                    # TUẤN 12/12/2026: hàng kiểm dư tự lấy giá vốn bình quân. Kho này chưa có giá thì lấy
+                    # bình quân các kho thường còn hàng; không kho nào có giá mới bắt nhập đơn giá.
+                    cost = company_avg_cost(session, line.product_code)
+                    if cost is None:
+                        raise BusinessError(
+                            "BAD_UNIT_COST",
+                            "Mã hàng chưa có giá vốn ở kho nào, giám đốc hoặc kế toán nhập đơn giá cho dòng kiểm kê dư này.",
+                            {"line_no": line.line_no, "product": line.product_code},
+                        )
                 amount = _round(delta * cost) if cost is not None else None
                 _apply(session, doc, src, Move(doc.warehouse_code, line.product_code, line.line_no, delta, amount, cost), False)
             elif delta < 0:

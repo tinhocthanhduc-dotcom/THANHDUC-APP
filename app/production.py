@@ -10,7 +10,7 @@ from . import audit, doc_numbers, equipment, sales_warranty, stock_docs, stock_p
 from .errors import BusinessError
 from .models import ProductionOrder as Order, ProductionOrderLine as Line, ProductionOutput as Output, Product, StockDoc, StockDocLine, StockLedger, User, Warehouse
 from .schemas import ProductionIn, ProductionComplete, ProductionMaterials, ProductionOutputDone, ProductionOutputReceive, ProductionReceive, StockDocIn
-from .security import has_role
+from .security import can_see_cost, has_role
 
 KINDS = {'DO_MUC': 'Đổ mực', 'TAN_TRANG': 'Tân trang', 'LAP_RAP': 'Lắp ráp / khác'}
 STATUSES = {'MOI': 'Mới', 'DANG_LAM': 'Đang làm', 'HOAN_THANH': 'Chờ nhập kho', 'DA_NHAP': 'Đã nhập kho', 'DA_HUY': 'Đã hủy'}
@@ -89,7 +89,7 @@ def snapshot(row):
 
 def public(user, row):
     data = snapshot(row)
-    if not has_role(user, 'warehouse', 'finance'):
+    if not can_see_cost(user):
         for key in ('material_cost', 'unit_cost'): data.pop(key)
         for o in data['outputs']: o.pop('unit_cost')
     return data

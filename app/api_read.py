@@ -3,7 +3,7 @@ from fastapi import Depends
 
 from .models import User
 from .errors import BusinessError
-from .security import current_user, has_role
+from .security import can_see_cost, current_user, has_role
 
 
 def check_web_read(user: User, web_path: str) -> None:
@@ -21,8 +21,8 @@ def require_web_read(web_path: str):
 
 def require_cost_read(user: User = Depends(current_user)) -> User:
     # LG2: raw cost payloads are restricted even when the web has a price-free view.
-    if not has_role(user, 'warehouse', 'finance'):
-        raise BusinessError('FORBIDDEN', 'Chỉ kho, kế toán hoặc giám đốc được đọc dữ liệu giá vốn.', status=403)
+    if not can_see_cost(user):
+        raise BusinessError('FORBIDDEN', 'Chỉ kế toán hoặc giám đốc được đọc dữ liệu giá vốn.', status=403)
     return user
 
 

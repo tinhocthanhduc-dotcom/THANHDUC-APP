@@ -21,7 +21,7 @@ from ..config import get_settings
 from ..models import Customer, Product, PurchaseReceipt, PurchaseOrder, StockBalance, StockDoc, StockLedger, StockMinLevel, Supplier, TechnicianReturn, TechnicianReturnLine, User, Warehouse
 from ..money_words import money_words
 from ..schemas import StockDocCancel, StockDocIn, StockDocPatch, StockMinLevelIn
-from ..security import has_role
+from ..security import can_see_cost, has_role
 from ..text import fold
 from .. import search as tim
 
@@ -130,7 +130,7 @@ def _form(request, session, doc, error=None, status=200, action_reason='', saved
                   warehouses=warehouses, error=error, error_code=error_code, status=status,
                   source=stock_sources.describe(session, stock_docs.load(session, doc['id'])) if doc.get('id') else None,
                   stock_values=stock_reservations.quantities(session,[(doc['warehouse_code'],r['product_code']) for r in doc['lines'] if r['product_code'] and doc['warehouse_code']]),
-                  action_reason=action_reason, saved=saved, sent=sent, is_director=has_role(request.state.user, 'director'),
+                  action_reason=action_reason, saved=saved, sent=sent, is_director=has_role(request.state.user, 'director'), can_cost=can_see_cost(request.state.user),
                   product_names={code: name for code, name in session.execute(
                       select(Product.code, Product.name).where(Product.code.in_([r['product_code'] for r in doc['lines']]))
                   )},
@@ -164,7 +164,7 @@ def listing(request: Request, loai: str = '', kho: str = '', trang_thai: str = '
     query = dict(q=q, loai=loai, kho=kho, trang_thai=trang_thai, tu=tu, den=den)
     page, shown = paging.slice_rows(rows, trang, so, query)
     link = paging.linker('/phieu-kho', query)
-    can_value = has_role(user, 'warehouse', 'finance')
+    can_value = can_see_cost(user)
     values = _doc_values(session, rows) if can_value else {}
     codes = {l.product_code for d in shown for l in d.lines}
     month = datetime.now(VN).date().replace(day=1)
@@ -384,7 +384,7 @@ def _read_view(request, session, doc, saved=False, sent=False, error=None, error
                   source=source, maker=people.get(doc.created_by, ''), poster=people.get(doc.posted_by, ''),
                   total_qty=sum((l.qty or 0) for l in doc.lines), total_amount=sum(r['amount'] for r in rows),
                   diff_up=sum(1 for r in rows if r['diff'] and r['diff'] > 0), diff_down=sum(1 for r in rows if r['diff'] and r['diff'] < 0),
-                  show_cost=doc.kind in ('PN', 'KK'), can_write=can_write, is_director=is_director, can_void=can_void,
+                  show_cost=doc.kind == 'PN' or (doc.kind == 'KK' and can_see_cost(user)), can_write=can_write, is_director=is_director, can_void=can_void,
                   saved=saved, sent=sent, error=error, error_code=error_code, action_reason=action_reason)
 
 
@@ -413,7 +413,7 @@ def print_doc(request: Request, doc_id: int, user: User = Depends(web_user), ses
     holder = session.get(User, to_warehouse.holder_id).full_name if to_warehouse and to_warehouse.holder_id else ''
     receipt = session.scalar(select(PurchaseReceipt).where(PurchaseReceipt.stock_doc_id == doc.id, PurchaseReceipt.status == 'DA_GHI')) if doc.kind == 'PN' else None
     subtotal = receipt.amount if receipt else sum(amounts.values())
-    return render(request, 'phieu_kho_in.jinja', d=doc, kinds=KINDS, states=STATES, company=get_settings(), back=f'/phieu-kho/{doc.id}',
+    return render(request, 'phieu_kho_in.jinja', d=doc, kinds=KINDS, states=STATES, company=get_settings(), back=f'/phieu-kho/{doc.id}', can_cost=can_see_cost(user),
                   warehouse=session.get(Warehouse, doc.warehouse_code), to_warehouse=to_warehouse, holder=holder,
                   supplier=session.get(Supplier, doc.supplier_code) if doc.supplier_code else None,
                   customer=session.get(Customer, doc.customer_code) if doc.customer_code else None,
@@ -487,6 +487,10 @@ def _stock_rows(session, user, kho='', q='', nhom='', xep='', tt='', canh_bao=Fa
     from . import nav
     # Khuôn 3: chỉ người được xem Sắp hết mới thấy mức tối thiểu và ô Sắp hết.
     can_alert = nav.allowed(user, '/ton-kho', {'canh-bao': '1'})
+    # TUẤN 12/12/2026: giá vốn TB và giá trị tồn chỉ kế toán, giám đốc thấy (trang, bản in, Excel).
+    can_cost = can_see_cost(user)
+    if not can_cost and xep == 'gia-tri':
+        xep = ''
     xep, tt = (xep if xep in TON_SORTS else ''), ('' if canh_bao or tt not in TON_STATES else tt)
     normal = select(StockBalance.warehouse_code, StockBalance.product_code, StockBalance.qty,
                   StockBalance.value, StockBalance.avg_cost, Product.name, Product.unit, Product.group_name,
@@ -537,7 +541,10 @@ def _stock_rows(session, user, kho='', q='', nhom='', xep='', tt='', canh_bao=Fa
         rows.sort(key=lambda r: r['available'])
     elif xep == 'gia-tri':
         rows.sort(key=lambda r: -r['value'])
-    return dict(rows=rows, counts=counts, can_alert=can_alert, can_purchase=can_purchase, xep=xep, tt=tt)
+    if not can_cost:
+        for r in rows:
+            r['avg_cost'], r['value'] = None, 0
+    return dict(rows=rows, counts=counts, can_alert=can_alert, can_purchase=can_purchase, xep=xep, tt=tt, can_cost=can_cost)
 
 
 @router.get('/ton-kho')
@@ -545,7 +552,7 @@ def balances(request: Request, kho: str = '', q: str = '', phan: int = 0, nhom: 
              canh_bao: bool = Query(default=False, alias='canh-bao'),
              user: User = Depends(web_user), session: Session = Depends(get_session)):
     found = _stock_rows(session, user, kho, q, nhom, xep, tt, canh_bao)
-    rows, counts, can_alert, can_purchase, xep, tt = (found[k] for k in ('rows', 'counts', 'can_alert', 'can_purchase', 'xep', 'tt'))
+    rows, counts, can_alert, can_purchase, xep, tt, can_cost = (found[k] for k in ('rows', 'counts', 'can_alert', 'can_purchase', 'xep', 'tt', 'can_cost'))
     damage_sources=session.execute(select(TechnicianReturn,TechnicianReturnLine,User.full_name,StockDoc.to_warehouse_code).join(
         TechnicianReturnLine,TechnicianReturnLine.return_id==TechnicianReturn.id).join(User,User.id==TechnicianReturn.technician_id).join(
         StockDoc,StockDoc.id==TechnicianReturn.defect_stock_doc_id).where(TechnicianReturn.status=='DA_NHAN',StockDoc.status=='DA_GHI',
@@ -559,8 +566,8 @@ def balances(request: Request, kho: str = '', q: str = '', phan: int = 0, nhom: 
     groups = [g for g in session.scalars(select(Product.group_name).where(Product.group_name != '').distinct().order_by(Product.group_name))]
     sections = _ton_sections(request, rows, current, so, canh_bao)
     return render(request, 'ton_dong.jinja' if phan else 'ton_ds.jinja', sections=sections, so=so if paging.size_of(so) != paging.DEFAULT_SIZE else '', can_pending_transfer=has_role(user,'warehouse'),damage_sources=damage_sources,rows=rows, q=q, kho=kho, canh_bao=canh_bao,
-                  warehouses=list(session.scalars(select(Warehouse).where(Warehouse.kind=='KHO') if canh_bao else select(Warehouse).order_by(Warehouse.code))),total_value=sum(row['value'] for row in rows),
-                  nhom=nhom, xep=xep, tt=tt, sorts=TON_SORTS, groups=groups, counts=counts, can_alert=can_alert, link=link, can_purchase=can_purchase,
+                  warehouses=list(session.scalars(select(Warehouse).where(Warehouse.kind=='KHO') if canh_bao else select(Warehouse).order_by(Warehouse.code))),**({'total_value': sum(row['value'] for row in rows)} if can_cost else {}),
+                  nhom=nhom, xep=xep, tt=tt, sorts=TON_SORTS if can_cost else {k: v for k, v in TON_SORTS.items() if k != 'gia-tri'}, can_cost=can_cost, groups=groups, counts=counts, can_alert=can_alert, link=link, can_purchase=can_purchase,
                   out_qs=urlencode({k: v for k, v in current.items() if v}))
 
 
@@ -603,7 +610,7 @@ def balances_print(request: Request, kho: str = '', q: str = '', nhom: str = '',
     rows = found['rows']
     from .lists import _today
     current = {'kho': kho, 'q': q, 'nhom': nhom, 'xep': found['xep'], 'tt': found['tt'], 'canh-bao': '1' if canh_bao else ''}
-    return render(request, 'ton_kho_in.jinja', groups=_out_groups(rows, canh_bao), rows=rows, canh_bao=canh_bao, can_alert=found['can_alert'],
+    return render(request, 'ton_kho_in.jinja', groups=_out_groups(rows, canh_bao), rows=rows, canh_bao=canh_bao, can_alert=found['can_alert'], can_cost=found['can_cost'],
                   filter_text=_out_filter(session, kho, q, nhom, found['xep'], found['tt'], canh_bao), company=get_settings(),
                   back='/ton-kho' + ('?' + urlencode({k: v for k, v in current.items() if v}) if any(current.values()) else ''),
                   today=_today(), maker=user.full_name, total_value=sum(r['value'] for r in rows), total_qty=sum(r['qty'] for r in rows))
@@ -639,7 +646,8 @@ def balances_excel(request: Request, kho: str = '', q: str = '', nhom: str = '',
     head = ['Khu', 'Mã hàng', 'Tên hàng', 'Nhóm hàng', 'ĐVT', 'Kho', 'Tồn', 'Đang giữ', 'Có thể dùng']
     if can_alert:
         head.append('Tối thiểu')
-    head += ['Số thiếu', 'Đang về', 'Nên đặt'] if canh_bao else ['Giá vốn TB', 'Giá trị']
+    can_cost = found['can_cost']
+    head += ['Số thiếu', 'Đang về', 'Nên đặt'] if canh_bao else (['Giá vốn TB', 'Giá trị'] if can_cost else [])
     head.append('Tình trạng')
     w.writerow(head)
     labels = {kind: label for kind, label, _ in TON_SECTIONS}
@@ -650,11 +658,11 @@ def balances_excel(request: Request, kho: str = '', q: str = '', nhom: str = '',
             line.append(_num(r['min_qty']) if r['min_qty'] else '')
         if canh_bao:
             line += [_num(r.get('shortage')), _num(r['incoming']), _num(r['need'])]
-        else:
+        elif can_cost:
             line += [_num(r['avg_cost']), _num(r['value'])]
         line.append({'het': 'Hết hàng', 'sap': 'Sắp hết'}.get(r['state'], 'Còn hàng'))
         w.writerow(line)
-    if not canh_bao:
+    if not canh_bao and can_cost:
         w.writerow([])
         w.writerow(['Tổng cộng', f'{len(rows)} dòng'] + [''] * (len(head) - 4) + [_num(sum(r['value'] for r in rows)), ''])
     name = f'ton-kho-{kho.lower() + "-" if kho else ""}{_today().strftime("%Y-%m-%d")}.csv'
@@ -769,7 +777,7 @@ def _card(request, session, kho, ma, min_qty=None, version=None, error=None, sta
                   level=level,
                   min_qty=min_qty if min_qty is not None else str(level.min_qty if level else 0),
                   level_version=version if version is not None else (level.version if level else 0),
-                  can_value=has_role(user, 'warehouse', 'finance'), can_open_docs=has_role(user, 'warehouse'),
+                  can_value=can_see_cost(user), can_open_docs=has_role(user, 'warehouse'),
                   can_write=has_role(user, 'warehouse') and warehouse.kind=='KHO', error=error, status=status, saved=saved)
 
 
