@@ -204,3 +204,42 @@ def test_cash_category_form_shows_pl_flag_only_for_expense(client, db, report_pe
     r = client.post('/danh-muc-thu-chi/moi', data=dict(csrf=csrf, version='0', code='THU-KHAC', name='Thu khác', direction='THU', pl_kind='CHI_PHI', note='', active='1'), follow_redirects=False)
     assert r.status_code == 303 and db.get(CashCategory, 'THU-KHAC').pl_kind == 'KHONG_TINH'
     assert 'Lãi ròng: Chi phí (Vận chuyển)' in client.get('/danh-muc-thu-chi').text
+
+
+def _count(db, p, qty, reason='Kiểm kê cuối tháng', day=DAY, post=True):
+    from app import stock_docs, stock_posting
+    from app.schemas import StockDocIn
+    doc = stock_docs.create(db, p['director'], StockDocIn(kind='KK', warehouse_code='K58', doc_date=day, reason=reason,
+                                                          lines=[dict(product_code='TD-0001', qty=qty)]))
+    if post:
+        stock_posting.post(db, p['director'], doc.id, doc.version)
+    return doc
+
+
+def test_stock_count_difference_shortage_minus_surplus_plus(client, db, report_people, monkeypatch):
+    """TUẤN 12/12/2026: kiểm kê thiếu trừ lãi ròng, thừa cộng, theo giá vốn lúc ghi sổ; tồn đầu kỳ và phiếu nháp không tính."""
+    from app.stock_opening import OPENING_REASON
+    p = report_people
+    frozen(monkeypatch)
+    received(db, p, qty=5, cost=100000)
+    base = svc.summary(db, p['director'], MONTH)
+    assert base['stock_count'] == dict(amount=0, shortage=0, surplus=0, documents=0)
+    _count(db, p, 3)  # thiếu 2 × 100.000
+    _count(db, p, 4)  # thừa 1 × giá vốn bình quân 100.000
+    _count(db, p, 9, post=False)  # nháp: không tính
+    _count(db, p, 4, reason=OPENING_REASON)  # phiếu tồn đầu kỳ: không tính
+    _count(db, p, 4, day=date(2026, 11, 2))  # tháng sau
+    s = svc.summary(db, p['director'], MONTH)
+    assert s['stock_count'] == dict(amount=-100000, shortage=200000, surplus=100000, documents=2)
+    assert s['before_director'] == base['before_director'] - 100000
+    assert s['remaining'] == base['remaining'] - 100000
+    nov = svc.summary(db, p['director'], date(2026, 11, 1))
+    assert nov['stock_count']['amount'] == 0 and nov['previous']['stock_count']['amount'] == -100000
+    rows = {r['month']: r for r in svc.twelve_months(db, p['director'], MONTH)['rows']}
+    assert rows[MONTH]['stock_count'] == -100000 and rows[MONTH]['before_director'] == s['before_director']
+    web_login(client, p['director'])
+    html = client.get('/bao-cao/lai-rong?thang=2026-10').text
+    assert 'Chênh lệch kiểm kê' in html and '2 phiếu kiểm kê · thiếu 200.000 · thừa 100.000' in html and '−100.000' in html
+    assert '/phieu-kho?loai=KK&amp;trang_thai=DA_GHI&amp;tu=2026-10-01&amp;den=2026-10-31' in html
+    csv_text = client.get('/bao-cao/lai-rong/tong-hop.csv?thang=2026-10').text
+    assert 'Chênh lệch kiểm kê (thiếu âm · thừa dương),-100000,0' in csv_text

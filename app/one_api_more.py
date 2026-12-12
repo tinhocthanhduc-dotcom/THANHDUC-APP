@@ -439,7 +439,9 @@ def pl_monthly_data(session: Session, month: date) -> dict:
                      source_month=s['payroll']['source'].strftime('%Y-%m') if s['payroll']['source'] else None),
         expenses=dict(amount=s['opex']['amount'], groups=[dict(code=r['code'], name=r['name'], group=r['group'] or None,
                                                                  documents=r['documents'], amount=r['amount']) for r in s['opex']['rows']]),
-        damage=s['damage'], adjustments=dict(amount=int(s['adjustments']['amount']),
+        damage=s['damage'], stock_count=dict(amount=s['stock_count']['amount'], shortage=s['stock_count']['shortage'],
+                                             surplus=s['stock_count']['surplus'], documents=s['stock_count']['documents']),
+        adjustments=dict(amount=int(s['adjustments']['amount']),
                                              items=[dict(name=a.name, group=a.pl_group or None, amount=int(a.amount))
                                                     for a in s['adjustments']['rows']]),
         before_director=s['before_director'], director_salary=s['director_salary'], net_profit=s['remaining'],
