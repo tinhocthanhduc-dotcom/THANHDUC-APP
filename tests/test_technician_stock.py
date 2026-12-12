@@ -138,6 +138,8 @@ def test_material_picker_only_held_default_and_grouped_stock(client,db,held):
     picks=client.get('/dich-vu/tim-vat-tu?q=TD-0001');assert 'TD-0001' in picks.text and 'Đang giữ 3.000' in picks.text
     assert 'TD-0002' not in client.get('/dich-vu/tim-vat-tu').text
     service_login(client,p['warehouse']);page=client.get('/ton-kho')
+    assert page.status_code==200 and 'Thợ đang giữ' in page.text and '10.000 đồng' not in page.text  # TUẤN 12/12: kho không thấy giá trị tồn
+    service_login(client,p['director']);page=client.get('/ton-kho')
     assert page.status_code==200 and 'Thợ đang giữ' in page.text and '10.000 đồng' in page.text
 
 
