@@ -78,12 +78,15 @@
     }
   });
   /* Chuyển khoản (30/11/2026): mỗi khách một khung [data-rq-scope] có ô đếm riêng. */
-  function sync(panel) {
+  function sync(panel, refill) {
     var scopes = panel.querySelectorAll("[data-rq-scope]");
-    if (scopes.length) scopes.forEach(syncOne);
-    else syncOne(panel);
+    if (scopes.length)
+      scopes.forEach(function (s) {
+        syncOne(s, refill);
+      });
+    else syncOne(panel, refill);
   }
-  function syncOne(panel) {
+  function syncOne(panel, refill) {
     var form = panel.querySelector("[data-rq-count]");
     if (!form) return;
     var boxes = Array.from(panel.querySelectorAll("[data-rq-cb]")),
@@ -103,7 +106,10 @@
     });
     var sum = panel.querySelector("[data-rq-sum]");
     if (sum) sum.textContent = fmt(need);
-    var input = form.querySelector("[name=counted_amount]"),
+    var input = form.querySelector("[name=counted_amount]");
+    /* 12/12/2026: tiền mặt tự điền tổng các khoản đã chọn mỗi lần tick/bỏ tick; nút "Thu đủ" điền lại đúng tổng. */
+    if (refill && input.hasAttribute("data-rq-autofill")) input.value = need ? fmt(need) : "";
+    var
       match = form.querySelector("[data-rq-match]"),
       ok = form.querySelector("[data-rq-ok]"),
       digits = input.value.replace(/\D/g, ""),
@@ -132,7 +138,14 @@
         (e.target.closest("[data-rq-scope]") || panel).querySelectorAll("[data-rq-cb]").forEach(function (b) {
           b.checked = e.target.checked;
         });
-      sync(panel);
+      sync(panel, e.target.matches("[data-rq-cb],[data-rq-all]"));
+    });
+    panel.addEventListener("click", function (e) {
+      if (!e.target.closest("[data-rq-full]")) return;
+      e.preventDefault();
+      sync(panel, true);
+      var input = panel.querySelector("[data-rq-autofill]");
+      if (input) input.focus();
     });
     panel.addEventListener("input", function () {
       sync(panel);
