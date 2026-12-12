@@ -130,7 +130,7 @@ def _form(request, session, doc, error=None, status=200, action_reason='', saved
                   warehouses=warehouses, error=error, error_code=error_code, status=status,
                   source=stock_sources.describe(session, stock_docs.load(session, doc['id'])) if doc.get('id') else None,
                   stock_values=stock_reservations.quantities(session,[(doc['warehouse_code'],r['product_code']) for r in doc['lines'] if r['product_code'] and doc['warehouse_code']]),
-                  action_reason=action_reason, saved=saved, sent=sent, is_director=has_role(request.state.user, 'director'),
+                  action_reason=action_reason, saved=saved, sent=sent, is_director=has_role(request.state.user, 'director'), can_cost=can_see_cost(request.state.user),
                   product_names={code: name for code, name in session.execute(
                       select(Product.code, Product.name).where(Product.code.in_([r['product_code'] for r in doc['lines']]))
                   )},

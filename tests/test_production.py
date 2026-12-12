@@ -142,7 +142,7 @@ def test_permissions_api_and_web_do_not_expose_costs(db,client,shop):
     for role in ('technician','dispatcher','warehouse','director'):
         response=client.get('/production-orders/'+r.number,headers={'Authorization':'Bearer '+issue_token(p[role])})
         assert response.status_code==200,response.text
-        assert ('material_cost' in response.json())==(role in ('warehouse','director'))
+        assert ('material_cost' in response.json())==(role=='director')  # TUẤN 12/12: kho không thấy giá vốn
     for role in ('sales','other_tech'):
         response=client.get('/production-orders/'+r.number,headers={'Authorization':'Bearer '+issue_token(p[role])})
         assert response.status_code==403

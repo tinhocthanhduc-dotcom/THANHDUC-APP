@@ -253,3 +253,12 @@ def test_hai_nguoi_cung_xuat_mon_cuoi(client, kho, engine, db):
         t.join()
     assert sorted(results) == ["NEGATIVE_STOCK"] * 4 + ["ok"]
     assert balance(db)[:2] == (Decimal("0.000"), 0)
+
+
+def test_kiem_ke_du_kho_chua_co_gia_lay_binh_quan_kho_khac(client, kho, gd, db):
+    # TUẤN 12/12/2026: hàng kiểm dư không nhập giá thì lấy giá vốn bình quân; kho này chưa có giá thì lấy các kho thường khác.
+    receive(client, kho, 4, 100_000, warehouse="K145")
+    receive(client, kho, 6, 150_000, warehouse="K145")
+    posted(client, gd, "KK", [{"product_code": "TD-0001", "qty": "3"}])
+    b = db.get(StockBalance, ("K58", "TD-0001"))
+    assert (b.qty, b.value, b.avg_cost) == (Decimal("3.000"), 390_000, 130_000)

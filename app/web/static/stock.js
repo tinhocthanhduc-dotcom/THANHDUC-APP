@@ -12,7 +12,7 @@
   function qtyText(n) { return String(Math.round(n * 1000) / 1000).replace('.', ','); }
   function rows() { return [].slice.call(lines.querySelectorAll('[data-stock-line]')); }
   function panels() {
-    var k = kind(), nocost = k === 'PX' || k === 'CK';
+    var k = kind(), nocost = k === 'PX' || k === 'CK' || (k === 'KK' && form.dataset.kkNocost === '1');
     form.querySelectorAll('[data-kind-only]').forEach(function(panel) {
       var show = panel.dataset.kindOnly === k; panel.hidden = !show;
       if (panel.tagName === 'FIELDSET') panel.disabled = !show;
