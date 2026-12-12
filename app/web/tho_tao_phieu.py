@@ -118,6 +118,9 @@ async def create(request: Request, form=Depends(checked_form), user: User = Depe
             photo = (upload.filename or 'anh.jpg', raw)
         symptom = ', '.join(faults) + (('. ' if faults else '') + data['note'] if data['note'] else '')
         new_machine = None
+        if data['kind'] == 'MUC_DINH_KY' and data['serial'] == '__MOI__' and not data['new_model'] and not data['new_serial']:
+            # Mực định kỳ lỡ chọn + Máy mới nhưng để trống: coi như không chọn máy (TUẤN 12/12/2026).
+            data['serial'] = ''
         if data['serial'] == '__MOI__':
             if not data['new_model']:
                 raise BusinessError('MODEL_REQUIRED', 'Nhập tên máy mới (vd HP M404).')
