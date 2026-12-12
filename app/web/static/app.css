@@ -5975,6 +5975,12 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .tpm-photo.on { border-color: var(--ok, #15803d); color: var(--ok, #15803d); }
 .tpm-photo input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .tpm-bar { position: sticky; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 21; background: var(--bg); padding: 10px 0; border-top: 2px solid var(--line); display: grid; gap: 6px; }
+/* Đang gõ: thanh vuốt không nổi, nằm cuối form; danh sách khách cuộn trong khung, không đè (TUẤN 12/12/2026). */
+.tpm-form.tpm-typing .tpm-bar { position: static; }
+.tpm-results { max-height: 46vh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.tpm-hit:last-child { border-bottom: 0; }
+.tpm-form input, .tpm-form select { scroll-margin-bottom: 140px; }
+.tpm-opt { font-weight: 600; color: var(--muted); font-size: .85rem; }
 .tpm-checks { display: flex; flex-wrap: wrap; gap: 4px 10px; list-style: none; margin: 0; padding: 0; font-size: .85rem; }
 .tpm-checks li[data-ok="0"] { color: var(--bad, #b91c1c); font-weight: 700; }
 .tpm-checks li[data-ok="1"] { color: var(--muted); text-decoration: line-through; }

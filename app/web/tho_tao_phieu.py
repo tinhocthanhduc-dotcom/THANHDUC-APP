@@ -127,12 +127,13 @@ async def create(request: Request, form=Depends(checked_form), user: User = Depe
                                       customer_code=data['customer_code'] or None, condition='CU')
         if not data['customer_code']:
             raise BusinessError('CUSTOMER_REQUIRED', 'Chọn khách hàng.')
-        if not data['serial']:
+        if not data['serial'] and data['kind'] != 'MUC_DINH_KY':
+            # Mực định kỳ giao mực theo khách, không bắt chọn máy (TUẤN 12/12/2026).
             raise BusinessError('MACHINE_REQUIRED', 'Chọn máy của khách hoặc Máy mới.')
         if not faults and len(data['note']) < 3:
             raise BusinessError('SYMPTOM_REQUIRED', 'Chọn lỗi hoặc ghi yêu cầu của khách.')
         body = ServiceTicketIn(customer_code=data['customer_code'], site_id=int(data['site_id']) if data['site_id'].isdigit() else None,
-                               serial=None if new_machine else data['serial'], new_machine=new_machine,
+                               serial=None if new_machine else (data['serial'] or None), new_machine=new_machine,
                                kind=data['kind'] or None, priority='THUONG', symptom=symptom[:4000])
         gps = f"{data['gps_lat']},{data['gps_lng']} ±{data['gps_accuracy'] or '?'}m" if data['gps_lat'] and data['gps_lng'] else ''
         t = tech_create.create(session, user, body, data['lead_source'], photo, gps[:80])
@@ -142,10 +143,8 @@ async def create(request: Request, form=Depends(checked_form), user: User = Depe
         if isinstance(exc, ValidationError):
             return _form_page(request, session, user, data, _error_text(exc), 'BAD_FORM', 422)
         return _form_page(request, session, user, data, exc.message, exc.code, exc.status)
-    if t.status == 'DANG_LAM':
-        # Sửa tại chỗ: vào thẳng phiếu để làm luôn (TUẤN 08/12/2026).
-        return RedirectResponse(f'/tho/phieu/{t.id}?da_luu=1', status_code=303)
-    return RedirectResponse(f'/tho?tao={t.number}#sap-toi', status_code=303)
+    # Tạo xong vào thẳng phiếu vừa tạo, mọi loại việc (TUẤN 12/12/2026).
+    return RedirectResponse(f'/tho/phieu/{t.id}?da_luu=1', status_code=303)
 
 
 

@@ -197,3 +197,28 @@ def test_web_create_error_keeps_choices(client, db, people):
 def test_dispatcher_cannot_open_technician_form(client, people):
     service_login(client, people['dispatcher'])
     assert client.get('/tho/phieu-moi').status_code == 403
+
+
+def test_web_ink_without_machine_goes_into_ticket(client, db, people):
+    """Mực định kỳ không bắt chọn máy; tạo xong vào thẳng phiếu (TUẤN 12/12/2026)."""
+    service_login(client, people['technician'])
+    page = client.get('/tho/phieu-moi')
+    assert 'data-tpm-machine-opt' in page.text
+    form = dict(csrf=csrf_of(page.text), form_key=_key(page.text, '/tho/phieu-moi'), customer_code='KTD-090001',
+                kind='MUC_DINH_KY', fault=['Hết mực'], lead_source='GOI_THO')
+    r = client.post('/tho/phieu-moi', data=form, files={'photo': ('hop.png', d5_image(), 'image/png')}, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    t = db.scalar(select(ServiceTicket).where(ServiceTicket.customer_code == 'KTD-090001'))
+    assert t.kind == 'MUC_DINH_KY' and t.serial is None and t.status == 'DA_NHAN'
+    assert r.headers['location'] == f'/tho/phieu/{t.id}?da_luu=1'
+    assert client.get(r.headers['location']).status_code == 200
+
+
+def test_web_repair_still_needs_machine(client, db, people):
+    service_login(client, people['technician'])
+    page = client.get('/tho/phieu-moi')
+    form = dict(csrf=csrf_of(page.text), form_key=_key(page.text, '/tho/phieu-moi'), customer_code='KTD-090001',
+                kind='MANG_VE', fault=['Kẹt giấy'], lead_source='GOI_THO')
+    r = client.post('/tho/phieu-moi', data=form, files={'photo': ('may.png', d5_image(), 'image/png')}, follow_redirects=False)
+    assert r.status_code == 400 and 'Chọn máy của khách' in r.text
+    assert db.scalar(select(ServiceTicket.id)) is None

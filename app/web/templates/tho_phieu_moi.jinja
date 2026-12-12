@@ -14,8 +14,8 @@
 <div class="tpm-picked" data-tpm-picked {% if not picked %}hidden{% endif %}><span><b data-tpm-name>{{ picked.name if picked }}</b><small data-tpm-sub>{{ picked.sub if picked }}</small></span><button type="button" class="btn btn-ghost" data-tpm-change>Đổi</button></div>
 <div data-tpm-search {% if picked %}hidden{% endif %}>
 <input id="tpm-q" type="search" autocomplete="off" placeholder="Tên, SĐT hoặc mã KTD" data-tpm-q>
-<div class="tpm-results" data-tpm-results></div>
 <button type="button" class="tpm-new" data-tpm-new>+ Tạo mới khách</button>
+<div class="tpm-results" data-tpm-results></div>
 </div>
 </section>
 
@@ -25,7 +25,7 @@
 </section>
 
 <section class="tpm-sec">
-<p class="group-label">2. Máy</p>
+<p class="group-label">2. Máy <small class="tpm-opt" data-tpm-machine-opt hidden>không bắt buộc với Mực định kỳ</small></p>
 <div class="chips" data-tpm-machines data-selected="{{ f.serial or '' }}"><span class="hint" data-tpm-machines-hint>Chọn khách trước.</span></div>
 <div class="tpm-newm" data-tpm-newm {% if f.serial != '__MOI__' %}hidden{% endif %}>
 <label for="tpm-model">Tên máy</label><input id="tpm-model" name="new_model" value="{{ f.new_model or '' }}" placeholder="vd HP M404">

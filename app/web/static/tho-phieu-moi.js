@@ -106,7 +106,12 @@
   function has(sel) { return !!$(sel); }
   function check() {
     var serial = $('input[name=serial]:checked');
-    var machineOk = serial && (serial.value !== '__MOI__' || ($('[name=new_model]').value.trim() && ($('[name=new_serial]').value.trim() || $('[name=no_serial]').checked)));
+    var newOk = !!($('[name=new_model]').value.trim() && ($('[name=new_serial]').value.trim() || $('[name=no_serial]').checked));
+    var kind = $('input[name=kind]:checked');
+    var ink = !!(kind && kind.value === 'MUC_DINH_KY');
+    // Mực định kỳ không bắt chọn máy (TUẤN 12/12/2026); đã chọn Máy mới thì vẫn phải ghi đủ.
+    var machineOk = serial ? (serial.value !== '__MOI__' || newOk) : ink;
+    $('[data-tpm-machine-opt]').hidden = !ink;
     var states = {
       'khách': !!code.value,
       'máy': !!machineOk,
@@ -121,6 +126,14 @@
     });
     submit.disabled = !all;
   }
+  // Đang gõ (bàn phím iPhone mở): thanh vuốt về cuối form, không nổi đè lên danh sách khách (TUẤN 12/12/2026).
+  var typingTimer = null;
+  function isTyping(x) { return x && /^(INPUT|TEXTAREA|SELECT)$/.test(x.tagName) && !/^(radio|checkbox|file|button|submit)$/.test(x.type || ''); }
+  form.addEventListener('focusin', function (e) { if (isTyping(e.target)) { clearTimeout(typingTimer); form.classList.add('tpm-typing'); } });
+  form.addEventListener('focusout', function () {
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(function () { if (!isTyping(document.activeElement) || !form.contains(document.activeElement)) form.classList.remove('tpm-typing'); }, 150);
+  });
   form.addEventListener('change', function () { check(); save(); });
   form.addEventListener('input', function () { check(); save(); });
 
