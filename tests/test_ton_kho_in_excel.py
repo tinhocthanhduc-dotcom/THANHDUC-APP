@@ -26,6 +26,7 @@ def test_in_danh_sach_ton_kho(client, web_login, stock_catalog):
     assert 'DANH SÁCH TỒN KHO' in page and 'TD-0001' in page and 'Mực in' in page
     assert 'Kho K58' in page and '240.000' in page and 'TỔNG GIÁ TRỊ TỒN' in page
     assert 'Thủ kho' in page and 'In / Lưu PDF' in page
+    assert '>Kiểm tay<' in page and '>Đang giữ<' not in page and '>Có thể dùng<' not in page and '>Tối thiểu<' not in page
     assert 'class="sidebar' not in page  # trang in đứng một mình, không menu
     page = client.get('/ton-kho/in?q=Drum').text
     assert 'TD-0001' not in page and 'Không có tồn kho phù hợp' in page
