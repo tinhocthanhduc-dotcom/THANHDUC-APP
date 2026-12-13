@@ -96,8 +96,53 @@ def test_tat_thieu_khoa_tat_cong_tac_gian_phut_va_loi_quyen(db, one, monkeypatch
     monkeypatch.setattr(get_settings(), 'one_outbox_key', '')
     assert kh.run_once(db, NOW) == 0 and one['calls'] == []
     monkeypatch.setattr(get_settings(), 'one_outbox_key', 'one_app_test')
-    one['fail'] = 401  # khóa chưa có quyền gửi khách hỏi: chỉ ghi log, không làm hỏng vòng nền
+    one['fail'] = 401  # khóa chưa có quyền gửi khách hỏi: chỉ ghi log, không làm hỏng vòng nền, chờ 1 giờ mới thử lại
     assert kh.run_once(db, NOW) == 0
     one['fail'] = None
-    assert kh.run_once(db, NOW + timedelta(minutes=1)) == 0 and one['calls'] == []  # chưa tới lượt
-    assert kh.run_once(db, NOW + timedelta(minutes=2)) == 1
+    assert kh.run_once(db, NOW + timedelta(minutes=2)) == 0 and one['calls'] == []
+    assert kh.run_once(db, NOW + timedelta(minutes=61)) == 1
+    db.expire_all()
+    assert db.get(ZaloChat, row.id).one_inquiry_at == NOW + timedelta(minutes=61)
+
+
+def test_gan_khach_sau_khi_gui_van_bao_gio_tra_loi(db, one):
+    """Review #523 M1: người lạ hóa ra khách cũ, nhân viên gắn khách rồi trả lời → ONE vẫn nhận giờ trả lời."""
+    row = chat(db, 'la-1')
+    msg(db, row, 'IN', NOW - timedelta(minutes=10), 'Hỏi giá')
+    db.commit()
+    assert kh.run_once(db, NOW) == 1
+    row = db.get(ZaloChat, row.id)
+    row.customer_code = 'KTD-000001'
+    msg(db, row, 'OUT', NOW + timedelta(minutes=1), 'Dạ em gửi giá', sent_by=one['staff'].id)
+    db.commit()
+    kh.run_once(db, NOW + timedelta(minutes=2))
+    [item] = one['calls'][1][2]['items']
+    assert item['id'] == f'zalo-chat-{row.id}' and item['replied_at'] == (NOW + timedelta(minutes=1)).isoformat()
+    kh.run_once(db, NOW + timedelta(minutes=4))  # đã báo xong: không gửi nữa
+    assert len(one['calls']) == 2
+
+
+def test_tra_loi_sau_48_gio_van_bao_trong_7_ngay(db, one):
+    """Review #523 L2: trả lời muộn (sau 48 giờ) vẫn báo ONE, quá 7 ngày thì thôi."""
+    late, gone = chat(db, 'la-1'), chat(db, 'la-2')
+    msg(db, late, 'IN', NOW - timedelta(hours=1), 'Hỏi giá')
+    msg(db, gone, 'IN', NOW - timedelta(minutes=30), 'Hỏi giá 2')
+    db.commit()
+    kh.run_once(db, NOW)
+    msg(db, late, 'OUT', NOW + timedelta(days=3), 'Dạ xin lỗi trả lời trễ', sent_by=one['staff'].id)
+    db.commit()
+    kh.run_once(db, NOW + timedelta(days=3, minutes=1))
+    assert [i['id'] for i in one['calls'][-1][2]['items']] == [f'zalo-chat-{late.id}', f'zalo-chat-{gone.id}']
+    assert one['calls'][-1][2]['items'][0]['replied_at'] == (NOW + timedelta(days=3)).isoformat()
+    kh.run_once(db, NOW + timedelta(days=8))
+    assert len(one['calls']) == 2  # quá 7 ngày: chat chưa trả lời cũng thôi gửi
+
+
+def test_tin_gui_truoc_tin_dau_khong_tinh_la_tra_loi(db, one):
+    """Review #523 L1: tin người của công ty gửi trước tin đầu của khách không phải là trả lời."""
+    row = chat(db, 'la-1')
+    msg(db, row, 'OUT', NOW - timedelta(hours=2), 'Chào anh', sent_by=one['staff'].id)
+    msg(db, row, 'IN', NOW - timedelta(hours=1), 'Hỏi giá')
+    db.commit()
+    kh.run_once(db, NOW)
+    assert 'replied_at' not in one['calls'][0][2]['items'][0]

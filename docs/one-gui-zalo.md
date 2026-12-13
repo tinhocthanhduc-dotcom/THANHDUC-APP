@@ -39,4 +39,9 @@ lời trong 5 phút cho nhân viên bán hàng; nhân viên trả lời trong h�
 - Gửi: mã `zalo-chat-<số>`, giờ nhắn đầu, chữ tin đầu (ONE tự che số điện thoại), giờ người của công ty trả lời lần đầu.
   Không gửi tên Zalo, chat id. Tin tự động của bot không tính là đã trả lời.
 - Bật: ONE › App kết nối › app Bán hàng › Đổi quyền, tick thêm **Gửi khách hỏi mới của kênh app nối**. Khóa giữ nguyên.
-- Tắt riêng phần này: `TD_ONE_ZALO_INQUIRIES=false` trong `deploy/.env` rồi cập nhật.
+- Chat đã gửi ONE được app nhớ (`zalo_chats.one_inquiry_at`, migration 0128): app gửi lại tới khi báo được giờ trả lời,
+  tối đa 7 ngày, kể cả khi nhân viên đã gắn chat đó với khách (người lạ hóa ra khách cũ).
+- Người lạ có thể là khách cũ nhắn bot lần đầu, nên vẫn thành khách hỏi ở ONE; ONE ghép theo SĐT/MST khi có đơn.
+- Chữ tin đầu gửi nguyên văn: ONE chỉ che dãy số, tên/địa chỉ khách tự gõ vẫn còn.
+- Khóa chưa có quyền (ONE trả 401/403): app ghi cảnh báo rồi chờ 1 giờ mới thử lại.
+- Tắt riêng phần này: `TD_ONE_ZALO_INQUIRIES=false` trong `deploy/.env` rồi cập nhật. Quay lại code: downgrade về 0127.
