@@ -1,0 +1,168 @@
+"""Gửi Zalo tin anh duyệt trong ONE (app/one_outbox.py, TUẤN 13/12/2026)."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app import one_outbox as ob
+from app import zalo_bot
+from app.config import get_settings
+from app.models import Customer, OneOutbox, ZaloChat, ZaloMessage
+
+ID1 = '11111111-2222-4333-8444-555555555551'
+ID2 = '11111111-2222-4333-8444-555555555552'
+ID3 = '11111111-2222-4333-8444-555555555553'
+
+
+@pytest.fixture
+def one(db, monkeypatch):
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, 'one_url', 'http://one-api:8000')
+    monkeypatch.setattr(cfg, 'one_outbox_key', 'one_app_test')
+    monkeypatch.setattr(cfg, 'zalo_bot_token', 'tok')
+    monkeypatch.setitem(ob._state, 'next_at', None)
+    state = dict(items=[], reports=[], zalo=[], fail_report=None, fail_zalo=False)
+
+    def fake_fetch():
+        return list(state['items'])
+
+    def fake_report(one_id, result, app_ref=None):
+        if state['fail_report']:
+            raise ob.OneError('mạng', state['fail_report'])
+        state['reports'].append((one_id, result))
+
+    def fake_call(method, payload=None, timeout=15):
+        if state['fail_zalo']:
+            raise zalo_bot.ZaloError('Zalo bận')
+        state['zalo'].append(payload)
+        return dict(message_id=f"z-{len(state['zalo'])}")
+
+    monkeypatch.setattr(ob, 'fetch', fake_fetch)
+    monkeypatch.setattr(ob, 'report', fake_report)
+    monkeypatch.setattr(zalo_bot, 'call', fake_call)
+    db.add_all([Customer(code='KTD-000001', name='Công ty An Phú', search_text='ktd-000001 cong ty an phu'),
+                Customer(code='KTD-000002', name='Cửa hàng Minh Long', search_text='ktd-000002 cua hang minh long')])
+    db.add(ZaloChat(chat_id='kh-1', chat_type='PRIVATE', display_name='Kế toán An Phú', customer_code='KTD-000001',
+                    last_message_at=datetime.now(timezone.utc)))
+    db.commit()
+    return state
+
+
+def item(one_id=ID1, code='KTD-000001', text='Chào anh, công nợ 1.200.000 đ đến hạn.', kind='collect.remind1'):
+    return dict(id=one_id, customer_code=code, kind=kind, text=text, queued_at='2026-12-13T06:00:00+00:00')
+
+
+def test_gui_dung_khach_da_gan_zalo_va_bao_one(db, one):
+    one['items'] = [item()]
+    assert ob.run_once(db) == 1
+    assert one['zalo'] == [dict(chat_id='kh-1', text='Chào anh, công nợ 1.200.000 đ đến hạn.')]
+    assert one['reports'] == [(ID1, 'sent')]
+    row = db.get(OneOutbox, ID1)
+    assert row.result == 'sent' and row.reported_at and row.zalo_message_id
+    assert db.get(ZaloMessage, row.zalo_message_id).status == 'DA_GUI'
+
+
+def test_khach_chua_gan_hoac_ngung_nhan_thi_tra_ve_one(db, one):
+    chat = db.query(ZaloChat).one()
+    one['items'] = [item(ID1, 'KTD-000002')]
+    ob.run_once(db)
+    chat.opt_out_at = datetime.now(timezone.utc)
+    db.commit()
+    one['items'] = [item(ID2)]
+    ob._state['next_at'] = None
+    ob.run_once(db)
+    assert one['zalo'] == []
+    assert one['reports'] == [(ID1, 'no_chat'), (ID2, 'no_chat')]
+
+
+def test_khong_bao_gio_gui_mot_tin_hai_lan(db, one):
+    one['items'] = [item()]
+    ob.run_once(db)
+    ob._state['next_at'] = None
+    ob.run_once(db)  # ONE trả lại tin (chưa nhận được kết quả): chỉ báo lại
+    assert len(one['zalo']) == 1
+    assert one['reports'] == [(ID1, 'sent'), (ID1, 'sent')]
+    # Lượt trước dừng sau khi ghi dòng, trước khi có kết quả: không gửi lại, báo lỗi để anh tự xem.
+    db.add(OneOutbox(one_id=ID3, customer_code='KTD-000001', kind='x'))
+    db.commit()
+    one['items'] = [item(ID3)]
+    ob._state['next_at'] = None
+    ob.run_once(db)
+    assert len(one['zalo']) == 1 and one['reports'][-1] == (ID3, 'failed')
+
+
+def test_zalo_loi_bao_failed_khong_gui_lai(db, one):
+    one['fail_zalo'] = True
+    one['items'] = [item()]
+    assert ob.run_once(db) == 0
+    assert one['reports'] == [(ID1, 'failed')]
+    assert db.get(OneOutbox, ID1).result == 'failed'
+
+
+def test_bao_one_loi_mang_thi_luot_sau_bao_lai(db, one):
+    one['items'] = [item()]
+    one['fail_report'] = None
+    one['fail_report'] = 503
+    ob.run_once(db)
+    assert db.get(OneOutbox, ID1).reported_at is None and len(one['zalo']) == 1
+    one['fail_report'] = None
+    one['items'] = []
+    ob._state['next_at'] = None
+    ob.run_once(db)
+    db.expire_all()
+    assert one['reports'] == [(ID1, 'sent')] and db.get(OneOutbox, ID1).reported_at
+    assert len(one['zalo']) == 1
+
+
+def test_one_da_dong_tin_thi_thoi_bao(db, one):
+    one['items'] = [item()]
+    one['fail_report'] = 409
+    ob.run_once(db)
+    db.expire_all()
+    assert db.get(OneOutbox, ID1).reported_at is not None
+
+
+def test_tin_sai_dang_bi_bo(db, one):
+    one['items'] = [item('khong-phai-id'), item(ID2, code='KTD 1; drop'), item(ID3, text=''),
+                    item(ID1, text='x' * (zalo_bot.MAX_TEXT + 1)), 'rác']
+    assert ob.run_once(db) == 0
+    assert one['zalo'] == [] and one['reports'] == [] and db.query(OneOutbox).count() == 0
+
+
+def test_tat_khi_thieu_cau_hinh_va_gian_theo_phut(db, one, monkeypatch):
+    one['items'] = [item()]
+    monkeypatch.setattr(get_settings(), 'one_outbox_key', '')
+    assert ob.run_once(db) == 0 and one['zalo'] == []
+    monkeypatch.setattr(get_settings(), 'one_outbox_key', 'one_app_test')
+    now = datetime.now(timezone.utc)
+    assert ob.run_once(db, now) == 1
+    one['items'] = [item(ID2)]
+    assert ob.run_once(db, now + timedelta(seconds=60)) == 0  # chưa tới lượt (mặc định 2 phút)
+    assert ob.run_once(db, now + timedelta(minutes=2)) == 1
+
+
+def test_goi_one_dung_khoa_va_duong(monkeypatch):
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, 'one_url', 'http://one-api:8000/')
+    monkeypatch.setattr(cfg, 'one_outbox_key', 'one_app_abc')
+    seen = []
+
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n):
+            return b'{"items": []}'
+
+    def fake_open(req, timeout):
+        seen.append((req.get_method(), req.full_url, req.get_header('Authorization'), req.data))
+        return Resp()
+
+    monkeypatch.setattr(ob.urllib.request, 'urlopen', fake_open)
+    assert ob.fetch() == []
+    ob.report(ID1, 'sent', '12')
+    assert seen[0][:3] == ('GET', 'http://one-api:8000/ext/v1/outbox', 'Bearer one_app_abc')
+    assert seen[1][:2] == ('POST', f'http://one-api:8000/ext/v1/outbox/{ID1}/result')
+    assert seen[1][3] == b'{"result": "sent", "app_ref": "12"}'

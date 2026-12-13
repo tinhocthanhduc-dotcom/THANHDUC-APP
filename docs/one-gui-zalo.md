@@ -1,0 +1,32 @@
+# Gửi Zalo tin anh duyệt trong Office AI ONE
+
+TUẤN 13/12/2026: nhắc nợ, nhắc mực, hỏi thăm sau sửa do **ONE quyết danh sách và giao Việc**; app này **chỉ là nơi gửi Zalo**.
+
+## Luồng
+1. ONE soạn tin (AI làm thay). Anh xem ở ONE › AI làm thay, bấm **Gửi qua Zalo** cho từng tin (vẫn là anh duyệt từng tin).
+2. Vòng nền của app (cùng vòng báo điều phối, mỗi 2 phút) gọi `GET http://one-api:8000/ext/v1/outbox` với khóa ONE.
+3. Mỗi tin (id, mã khách, nội dung): app ghi dòng `one_outbox` rồi gửi qua Zalo Bot công ty vào chat riêng đã gắn với mã khách
+   (cùng chỗ gắn ở Tin nhắn Zalo). Tin hiện trong hộp thư Zalo của app như tin gửi tay.
+4. App báo ONE `sent` / `no_chat` (khách chưa gắn Zalo, hoặc đã nhắn ngừng nhận tin) / `failed` (Zalo lỗi).
+   `sent` → Việc ở ONE tự sang bước kế. `no_chat`, `failed` → tin quay lại anh ở ONE để tự gửi.
+
+## An toàn
+- Một tin ONE chỉ gửi **một lần** (id ONE là khóa chính `one_outbox`). ONE trả lại tin cũ thì app chỉ báo lại kết quả.
+- Zalo lỗi không tự gửi lại. App dừng giữa chừng (sau khi ghi, trước khi biết kết quả) → báo `failed`, không gửi lại.
+- App không tự soạn hay tự chọn khách: chỉ gửi đúng chữ ONE giao cho đúng mã khách.
+- Nhật ký không ghi nội dung tin hay khóa.
+
+## Bật trên Z2
+1. ONE › Thiết lập › App kết nối: thêm app "App bán hàng Thành Đức", chỉ tick **Gửi Zalo tin anh/chị đã duyệt**. Chép khóa `one_app_…` (hiện một lần).
+2. Ghi vào `deploy/.env` của app:
+   ```
+   TD_ONE_URL=http://one-api:8000
+   TD_ONE_OUTBOX_KEY=<khóa one_app_…>
+   ```
+3. Cập nhật app. Có `TD_ONE_OUTBOX_KEY` thì `scripts/_compose.sh` (tự cập nhật) thêm `deploy/docker-compose.one.yml`
+   để api vào mạng `one_inquiry_feed` của ONE. Lệnh tay:
+   ```
+   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.tunnel.yml -f deploy/docker-compose.one.yml --env-file deploy/.env up -d --build
+   ```
+
+Tắt: xóa hai dòng trên (hoặc thu hồi khóa ở ONE) rồi cập nhật lại. Quay lại code: downgrade alembic về 0126.

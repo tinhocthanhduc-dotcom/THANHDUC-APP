@@ -1,0 +1,13 @@
+# Gửi Zalo tin anh duyệt trong Office AI ONE (app/one_outbox.py, docs/one-gui-zalo.md).
+# Cho riêng api của app vào mạng Docker one_inquiry_feed của ONE (ONE tạo mạng này, chỉ có api ONE với tên one-api)
+# để gọi http://one-api:8000/ext/v1/outbox. db, máy đăng web của app không vào mạng này.
+# scripts/_compose.sh tự thêm file này khi deploy/.env có TD_ONE_OUTBOX_KEY. Lệnh tay:
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.tunnel.yml -f deploy/docker-compose.one.yml --env-file deploy/.env up -d --build
+services:
+  api:
+    networks:
+      one_api:
+networks:
+  one_api:
+    external: true
+    name: one_inquiry_feed
