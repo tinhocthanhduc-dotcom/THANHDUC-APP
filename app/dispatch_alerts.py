@@ -161,8 +161,9 @@ def _loop():
                             log.exception('nhan vien ao')
                         with Session(bind=eng, expire_on_commit=False) as session:
                             run_once(session)
-                        from . import one_outbox, production_stale, weekly_zalo
-                        for job in (production_stale.run_once, weekly_zalo.run_once, one_outbox.run_once):
+                        from . import one_khach_hoi, one_outbox, production_stale, weekly_zalo
+                        for job in (production_stale.run_once, weekly_zalo.run_once, one_outbox.run_once,
+                                    one_khach_hoi.run_once):
                             try:
                                 with Session(bind=eng, expire_on_commit=False) as session:
                                     job(session)
