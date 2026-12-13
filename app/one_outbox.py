@@ -1,7 +1,7 @@
 """Gửi Zalo tin anh duyệt trong ONE (TUẤN 13/12/2026: "ONE quyết danh sách và giao Việc, app chỉ là nơi gửi Zalo").
 
 Office AI ONE soạn tin nhắc nợ, hỏi thăm…; anh bấm "Gửi qua Zalo" ở ONE cho từng tin. Mỗi vài phút app hỏi ONE
-(GET /ext/v1/outbox, khóa one_app_… quyền messages.send), gửi từng tin qua Zalo Bot công ty cho khách đã gắn Zalo,
+(POST /ext/v1/outbox/take, khóa one_app_… quyền messages.send), gửi từng tin qua Zalo Bot công ty cho khách đã gắn Zalo,
 rồi báo lại ONE (POST /ext/v1/outbox/{id}/result: sent | no_chat | failed).
 
 - Mỗi id ONE chỉ gửi MỘT lần: ghi dòng one_outbox trước khi gửi; ONE trả lại tin cũ thì chỉ báo lại kết quả đã có.
@@ -70,7 +70,7 @@ def _request(method: str, path: str, body: dict | None = None, timeout: int = 15
 
 
 def fetch() -> list[dict]:
-    data = _request('GET', '/ext/v1/outbox')
+    data = _request('POST', '/ext/v1/outbox/take', {})
     items = data.get('items') if isinstance(data, dict) else None
     if not isinstance(items, list):
         raise OneError('ONE trả dữ liệu sai dạng')

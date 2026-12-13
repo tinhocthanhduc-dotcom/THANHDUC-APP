@@ -4,7 +4,7 @@ TUẤN 13/12/2026: nhắc nợ, nhắc mực, hỏi thăm sau sửa do **ONE quy
 
 ## Luồng
 1. ONE soạn tin (AI làm thay). Anh xem ở ONE › AI làm thay, bấm **Gửi qua Zalo** cho từng tin (vẫn là anh duyệt từng tin).
-2. Vòng nền của app (cùng vòng báo điều phối, mỗi 2 phút) gọi `GET http://one-api:8000/ext/v1/outbox` với khóa ONE.
+2. Vòng nền của app (cùng vòng báo điều phối, mỗi 2 phút) gọi `POST http://one-api:8000/ext/v1/outbox/take` với khóa ONE.
 3. Mỗi tin (id, mã khách, nội dung): app ghi dòng `one_outbox` rồi gửi qua Zalo Bot công ty vào chat riêng đã gắn với mã khách
    (cùng chỗ gắn ở Tin nhắn Zalo). Tin hiện trong hộp thư Zalo của app như tin gửi tay.
 4. App báo ONE `sent` / `no_chat` (khách chưa gắn Zalo, hoặc đã nhắn ngừng nhận tin) / `failed` (Zalo lỗi).
@@ -18,6 +18,7 @@ TUẤN 13/12/2026: nhắc nợ, nhắc mực, hỏi thăm sau sửa do **ONE quy
 
 ## Bật trên Z2
 1. ONE › Thiết lập › App kết nối: thêm app "App bán hàng Thành Đức", chỉ tick **Gửi Zalo tin anh/chị đã duyệt**. Chép khóa `one_app_…` (hiện một lần).
+   Ở dòng app vừa thêm, mục **Nguồn khách** chọn nguồn khách hàng đọc từ app này ("API khách hàng"). ONE chỉ gửi tin cho khách của nguồn đó.
 2. Ghi vào `deploy/.env` của app:
    ```
    TD_ONE_URL=http://one-api:8000

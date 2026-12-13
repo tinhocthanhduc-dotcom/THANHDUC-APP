@@ -163,6 +163,6 @@ def test_goi_one_dung_khoa_va_duong(monkeypatch):
     monkeypatch.setattr(ob.urllib.request, 'urlopen', fake_open)
     assert ob.fetch() == []
     ob.report(ID1, 'sent', '12')
-    assert seen[0][:3] == ('GET', 'http://one-api:8000/ext/v1/outbox', 'Bearer one_app_abc')
+    assert seen[0][:3] == ('POST', 'http://one-api:8000/ext/v1/outbox/take', 'Bearer one_app_abc')
     assert seen[1][:2] == ('POST', f'http://one-api:8000/ext/v1/outbox/{ID1}/result')
     assert seen[1][3] == b'{"result": "sent", "app_ref": "12"}'
