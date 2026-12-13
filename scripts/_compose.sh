@@ -11,4 +11,6 @@ env_get() {
 # Máy văn phòng chạy qua Cloudflare Tunnel thì thêm file tunnel, giống lệnh cập nhật.
 DC=(docker compose -f deploy/docker-compose.yml)
 if [ -n "$(env_get TUNNEL_TOKEN)" ]; then DC+=(-f deploy/docker-compose.tunnel.yml); fi
+# Gửi Zalo tin duyệt trong ONE: có khóa thì api vào mạng của ONE (deploy/docker-compose.one.yml).
+if [ -n "$(env_get TD_ONE_OUTBOX_KEY)" ]; then DC+=(-f deploy/docker-compose.one.yml); fi
 DC+=(--env-file deploy/.env)

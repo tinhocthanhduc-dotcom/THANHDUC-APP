@@ -124,6 +124,9 @@ def test_weekly_usage_to_director_held_for_digest(db, team):
     row.config = dict(weekly_day=DAY.weekday())
     db.commit()
     perf.write([dict(k='s', m='GET', r='/tho', st=200, ms=5, q=1, db=1, b=1, u=team['phong'].id)])
+    written = perf._file(datetime.now(perf.VN).date())
+    if written != perf._file(DAY):  # Chủ nhật: DAY lùi về Thứ 7, lượt mở màn phải nằm trong tuần của DAY
+        written.rename(perf._file(DAY))
     send = Sent()
     kinds = []
     send_kind = lambda session, chat, body, user, kind: (kinds.append(kind), send(session, chat, body))[1]

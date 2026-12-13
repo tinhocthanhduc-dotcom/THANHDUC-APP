@@ -86,6 +86,12 @@ class Settings(BaseSettings):
     one_rate_per_day: int = Field(default=20000, ge=1, le=1000000)
     one_statement_timeout_seconds: int = Field(default=20, ge=1, le=120)
 
+    # Gửi Zalo tin anh duyệt trong ONE (TUẤN 13/12/2026, app/one_outbox.py): ONE quyết danh sách nhắc nợ/hỏi thăm,
+    # app chỉ gửi qua Zalo Bot. Trống một trong hai thì không chạy. Khóa one_app_… tạo ở ONE › App kết nối (quyền Gửi Zalo).
+    one_url: str = ''
+    one_outbox_key: str = ''
+    one_outbox_every_minutes: int = Field(default=2, ge=1, le=60)
+
     # Tin nhắn Zalo Bot (TUẤN 05/11/2026). Trống thì webhook từ chối mọi yêu cầu.
     zalo_bot_token: str = ''
     zalo_webhook_secret: str = ''

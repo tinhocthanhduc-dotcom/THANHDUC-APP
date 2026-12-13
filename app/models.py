@@ -3135,6 +3135,23 @@ class OneRateHit(Base):
     hits: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class OneOutbox(Base):
+    """0127 (TUẤN 13/12/2026): tin anh duyệt trong ONE, app gửi qua Zalo Bot công ty (app/one_outbox.py).
+    Mỗi id ONE chỉ gửi một lần: ghi dòng trước khi gửi; ONE hỏi lại thì chỉ báo lại kết quả cũ."""
+    __tablename__ = 'one_outbox'
+    __table_args__ = (CheckConstraint("result in ('','sent','no_chat','failed')", name='ck_one_outbox_result'),
+                      Index('ix_one_outbox_unreported', 'reported_at', 'created_at'))
+    one_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    customer_code: Mapped[str] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(40), default='', server_default='')
+    chat_pk: Mapped[int | None] = mapped_column(ForeignKey('zalo_chats.id'))
+    zalo_message_id: Mapped[int | None] = mapped_column(ForeignKey('zalo_messages.id'))
+    result: Mapped[str] = mapped_column(String(8), default='', server_default='')
+    error: Mapped[str] = mapped_column(String(300), default='', server_default='')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 # 0126 cổng ONE: đọc tăng dần theo (updated_at, khóa).
 Index('ix_suppliers_updated_at', Supplier.updated_at, Supplier.code)
 Index('ix_purchase_orders_updated_at', PurchaseOrder.updated_at, PurchaseOrder.id)

@@ -1,0 +1,184 @@
+"""Gửi Zalo tin anh duyệt trong ONE (TUẤN 13/12/2026: "ONE quyết danh sách và giao Việc, app chỉ là nơi gửi Zalo").
+
+Office AI ONE soạn tin nhắc nợ, hỏi thăm…; anh bấm "Gửi qua Zalo" ở ONE cho từng tin. Mỗi vài phút app hỏi ONE
+(POST /ext/v1/outbox/take, khóa one_app_… quyền messages.send), gửi từng tin qua Zalo Bot công ty cho khách đã gắn Zalo,
+rồi báo lại ONE (POST /ext/v1/outbox/{id}/result: sent | no_chat | failed).
+
+- Mỗi id ONE chỉ gửi MỘT lần: ghi dòng one_outbox trước khi gửi; ONE trả lại tin cũ thì chỉ báo lại kết quả đã có.
+- Khách chưa gắn chat Zalo riêng với bot, hoặc đã nhắn ngừng nhận tin → không gửi, báo no_chat (tin quay lại anh ở ONE).
+- Zalo lỗi → báo failed, không tự gửi lại (người nhận có thể đã nhận). Anh tự gửi hoặc bấm gửi lại ở ONE.
+- Báo ONE lỗi mạng → giữ dòng chưa báo, lượt sau báo lại. Không ghi nội dung tin hay khóa vào log.
+- Tắt: để trống TD_ONE_URL hoặc TD_ONE_OUTBOX_KEY.
+"""
+import json
+import logging
+import re
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import select
+
+from . import zalo_bot
+from .config import get_settings
+from .models import OneOutbox, ZaloChat
+from .tin_gui_khach import linked_chat
+
+log = logging.getLogger(__name__)
+AGENT = 'app-thanhduc-zalo/1'
+MAX_ITEMS = 20  # ONE trả tối đa 20 tin một lượt
+ID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+CODE = re.compile(r'^[A-Za-z0-9._-]{1,32}$')
+_state = dict(next_at=None)
+
+
+class OneError(Exception):
+    """Lỗi nói chuyện với ONE (đã bỏ khóa). status = mã HTTP ONE trả, None khi lỗi mạng."""
+
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
+    @property
+    def final(self) -> bool:
+        # 404/409/422: ONE đã đóng tin này (anh lấy lại, đã có kết quả khác) hoặc không nhận; báo lại cũng vô ích.
+        return self.status in (404, 409, 422)
+
+
+def configured() -> bool:
+    cfg = get_settings()
+    return bool(cfg.one_url.strip() and cfg.one_outbox_key.strip())
+
+
+def _request(method: str, path: str, body: dict | None = None, timeout: int = 15):
+    cfg = get_settings()
+    req = urllib.request.Request(cfg.one_url.strip().rstrip('/') + path, method=method,
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={'Authorization': f'Bearer {cfg.one_outbox_key.strip()}',
+                                          'Content-Type': 'application/json', 'User-Agent': AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read(1_000_000)
+    except urllib.error.HTTPError as exc:
+        raise OneError(f'ONE trả {exc.code}', exc.code) from None
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise OneError(f'Không gọi được ONE: {type(exc).__name__}') from None
+    try:
+        return json.loads(raw or b'{}')
+    except ValueError:
+        raise OneError('ONE trả dữ liệu không đọc được') from None
+
+
+def fetch() -> list[dict]:
+    data = _request('POST', '/ext/v1/outbox/take', {})
+    items = data.get('items') if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        raise OneError('ONE trả dữ liệu sai dạng')
+    return items[:MAX_ITEMS]
+
+
+def report(one_id: str, result: str, app_ref: str | None = None) -> None:
+    body = {'result': result}
+    if app_ref:
+        body['app_ref'] = app_ref[:60]
+    _request('POST', f'/ext/v1/outbox/{one_id}/result', body)
+
+
+def _valid(item) -> tuple[str, str, str, str] | None:
+    if not isinstance(item, dict):
+        return None
+    one_id, code, text, kind = item.get('id'), item.get('customer_code'), item.get('text'), item.get('kind') or ''
+    if not (isinstance(one_id, str) and ID.match(one_id) and isinstance(code, str) and CODE.match(code)
+            and isinstance(text, str) and text.strip() and len(text) <= zalo_bot.MAX_TEXT and isinstance(kind, str)):
+        return None
+    return one_id, code, text, kind[:40]
+
+
+def _send(session, one_id, code, text, kind) -> OneOutbox:
+    """Gửi một tin. Dòng one_outbox được ghi (commit) trước khi gọi Zalo."""
+    row = OneOutbox(one_id=one_id, customer_code=code, kind=kind)
+    session.add(row)
+    session.commit()
+    chat: ZaloChat | None = linked_chat(session, code)
+    if chat is None or chat.opt_out_at is not None:
+        row.result = 'no_chat'
+        row.error = 'Khách chưa gắn Zalo công ty' if chat is None else 'Khách đã nhắn ngừng nhận tin'
+        session.commit()
+        return row
+    row.chat_pk = chat.id
+    session.commit()
+    try:
+        sent = zalo_bot.send_text(session, chat, text, None, 'tin_khach', hold=False)
+    except Exception as exc:  # noqa: BLE001 - lỗi lạ khi gửi: coi như lỗi, không gửi lại
+        session.rollback()
+        row = session.get(OneOutbox, one_id)
+        row.result, row.error = 'failed', type(exc).__name__[:300]
+        session.commit()
+        return row
+    row = session.get(OneOutbox, one_id)
+    row.zalo_message_id = sent.id
+    if sent.status == 'DA_GUI':
+        row.result = 'sent'
+    else:
+        row.result, row.error = 'failed', (sent.error or 'Zalo chưa gửi được')[:300]
+    session.commit()
+    return row
+
+
+def _report_pending(session, now) -> int:
+    """Báo ONE các tin đã có kết quả mà chưa báo được (lỗi mạng lượt trước). Dòng quá 7 ngày thì thôi."""
+    rows = session.scalars(select(OneOutbox).where(OneOutbox.reported_at.is_(None), OneOutbox.result != '',
+                                                   OneOutbox.created_at >= now - timedelta(days=7))
+                           .order_by(OneOutbox.created_at).limit(50)).all()
+    done = 0
+    for row in rows:
+        try:
+            report(row.one_id, row.result, str(row.zalo_message_id) if row.zalo_message_id else None)
+        except OneError as exc:
+            log.warning('one outbox report %s: %s', row.one_id, exc)
+            if not exc.final:
+                break
+        row.reported_at = now
+        session.commit()
+        done += 1
+    return done
+
+
+def run_once(session, now=None, sender=None) -> int:
+    """Gọi mỗi phút từ vòng nền; tự giãn theo TD_ONE_OUTBOX_EVERY_MINUTES. Trả về số tin đã gửi được."""
+    if not configured():
+        return 0
+    now = now or datetime.now(timezone.utc)
+    if _state['next_at'] and now < _state['next_at']:
+        return 0
+    _state['next_at'] = now + timedelta(minutes=get_settings().one_outbox_every_minutes) - timedelta(seconds=5)
+    _report_pending(session, now)
+    try:
+        items = fetch()
+    except OneError as exc:
+        log.warning('one outbox fetch: %s', exc)
+        return 0
+    sent = 0
+    for item in items:
+        ok = _valid(item)
+        if ok is None:
+            log.warning('one outbox: bỏ một tin sai dạng')
+            continue
+        one_id, code, text, kind = ok
+        row = session.get(OneOutbox, one_id)
+        if row is None:
+            row = _send(session, one_id, code, text, kind)
+            sent += row.result == 'sent'
+        elif row.result == '':
+            # Dòng ghi xong mà chưa có kết quả: lượt trước dừng giữa chừng, không biết khách đã nhận chưa → không gửi lại.
+            row.result, row.error = 'failed', 'Lượt trước dừng giữa chừng, không gửi lại'
+            session.commit()
+        try:
+            report(one_id, row.result, str(row.zalo_message_id) if row.zalo_message_id else None)
+        except OneError as exc:
+            log.warning('one outbox report %s: %s', one_id, exc)
+            if not exc.final:
+                continue
+        row.reported_at = now
+        session.commit()
+    return sent
