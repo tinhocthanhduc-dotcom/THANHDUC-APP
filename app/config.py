@@ -91,6 +91,8 @@ class Settings(BaseSettings):
     one_url: str = ''
     one_outbox_key: str = ''
     one_outbox_every_minutes: int = Field(default=2, ge=1, le=60)
+    # Người lạ nhắn Zalo Bot → khách hỏi trong ONE (app/one_khach_hoi.py), cùng khóa, cần quyền "Gửi khách hỏi mới".
+    one_zalo_inquiries: bool = True
 
     # Tin nhắn Zalo Bot (TUẤN 05/11/2026). Trống thì webhook từ chối mọi yêu cầu.
     zalo_bot_token: str = ''

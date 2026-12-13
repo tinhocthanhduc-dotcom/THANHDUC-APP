@@ -31,3 +31,17 @@ TUẤN 13/12/2026: nhắc nợ, nhắc mực, hỏi thăm sau sửa do **ONE quy
    ```
 
 Tắt: xóa hai dòng trên (hoặc thu hồi khóa ở ONE) rồi cập nhật lại. Quay lại code: downgrade alembic về 0126.
+
+## Người lạ nhắn Zalo → khách hỏi trong ONE (app/one_khach_hoi.py)
+TUẤN 13/12/2026 (việc 3). Cùng vòng nền, cùng khóa ONE: mỗi 2 phút app gửi `POST /ext/v1/inquiries` các chat riêng của
+người **chưa gắn** với khách hay nhân viên nào, nhắn lần đầu trong 48 giờ qua. ONE mở khách hỏi (nguồn Zalo) và Việc trả
+lời trong 5 phút cho nhân viên bán hàng; nhân viên trả lời trong hộp thư Zalo của app như cũ, lượt sau ONE tự ghi "đã trả lời".
+- Gửi: mã `zalo-chat-<số>`, giờ nhắn đầu, chữ tin đầu (ONE tự che số điện thoại), giờ người của công ty trả lời lần đầu.
+  Không gửi tên Zalo, chat id. Tin tự động của bot không tính là đã trả lời.
+- Bật: ONE › App kết nối › app Bán hàng › Đổi quyền, tick thêm **Gửi khách hỏi mới của kênh app nối**. Khóa giữ nguyên.
+- Chat đã gửi ONE được app nhớ (`zalo_chats.one_inquiry_at`, migration 0128): app gửi lại tới khi báo được giờ trả lời,
+  tối đa 7 ngày, kể cả khi nhân viên đã gắn chat đó với khách (người lạ hóa ra khách cũ).
+- Người lạ có thể là khách cũ nhắn bot lần đầu, nên vẫn thành khách hỏi ở ONE; ONE ghép theo SĐT/MST khi có đơn.
+- Chữ tin đầu gửi nguyên văn: ONE chỉ che dãy số, tên/địa chỉ khách tự gõ vẫn còn.
+- Khóa chưa có quyền (ONE trả 401/403): app ghi cảnh báo rồi chờ 1 giờ mới thử lại.
+- Tắt riêng phần này: `TD_ONE_ZALO_INQUIRIES=false` trong `deploy/.env` rồi cập nhật. Quay lại code: downgrade về 0127.

@@ -43,6 +43,7 @@ services:
       # Gửi Zalo tin anh duyệt trong ONE (docs/one-gui-zalo.md). Trống thì không chạy; cần thêm deploy/docker-compose.one.yml.
       TD_ONE_URL: ${TD_ONE_URL:-}
       TD_ONE_OUTBOX_KEY: ${TD_ONE_OUTBOX_KEY:-}
+      TD_ONE_ZALO_INQUIRIES: ${TD_ONE_ZALO_INQUIRIES:-true}
     networks:
       default:
       # Mạng riêng cho ONE: chỉ có api (tên thanhduc-api), không có db; ONE gọi http://thanhduc-api:8000/one/v1.

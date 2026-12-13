@@ -2308,7 +2308,9 @@ class ZaloChat(Base):
     """Một hội thoại của bot Zalo: người chat riêng hoặc một nhóm."""
     __tablename__ = 'zalo_chats'
     __table_args__ = (UniqueConstraint('chat_id', name='uq_zalo_chats_chat_id'), Index('ix_zalo_chats_last', 'last_message_at', 'id'),
-                      CheckConstraint('user_id is null or customer_code is null', name='ck_zalo_chats_one_link'))
+                      CheckConstraint('user_id is null or customer_code is null', name='ck_zalo_chats_one_link'),
+                      Index('ix_zalo_chats_one_inquiry', 'one_inquiry_at',
+                            postgresql_where=text('one_inquiry_at IS NOT NULL AND one_replied_at IS NULL')))
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     chat_id: Mapped[str] = mapped_column(String(64))
     chat_type: Mapped[str] = mapped_column(String(16))
@@ -2329,6 +2331,9 @@ class ZaloChat(Base):
     ai_pause_reason: Mapped[str] = mapped_column(String(200), default='', server_default='')
     ai_paused_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     opt_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 0128 (TUẤN 13/12/2026): đã gửi ONE thành khách hỏi lúc nào; đã báo ONE giờ trả lời lúc nào (app/one_khach_hoi.py).
+    one_inquiry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    one_replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ZaloAutoAction(Base):
