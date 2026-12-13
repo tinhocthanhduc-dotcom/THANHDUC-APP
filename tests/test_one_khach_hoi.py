@@ -146,3 +146,17 @@ def test_tin_gui_truoc_tin_dau_khong_tinh_la_tra_loi(db, one):
     db.commit()
     kh.run_once(db, NOW)
     assert 'replied_at' not in one['calls'][0][2]['items'][0]
+
+
+def test_nguoi_la_moi_truoc_chat_cu_chua_tra_loi(db, one, monkeypatch):
+    """Review #523 lần 2: hàng chat cũ chưa trả lời đầy chỗ thì người lạ mới vẫn được gửi trước."""
+    monkeypatch.setattr(kh, 'MAX_ITEMS', 1)
+    old = chat(db, 'la-1')
+    msg(db, old, 'IN', NOW - timedelta(hours=1), 'Tin rác')
+    db.commit()
+    kh.run_once(db, NOW)
+    new = chat(db, 'la-2')
+    msg(db, new, 'IN', NOW + timedelta(minutes=1), 'Hỏi giá')
+    db.commit()
+    kh.run_once(db, NOW + timedelta(minutes=2))
+    assert [i['id'] for i in one['calls'][-1][2]['items']] == [f'zalo-chat-{new.id}']

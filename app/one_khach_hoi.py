@@ -45,7 +45,8 @@ def items(session, now) -> list[dict]:
     rows = session.execute(
         select(ZaloChat.id, first_in.c.at).join(first_in, first_in.c.chat_pk == ZaloChat.id)
         .where(or_(stranger, waiting), first_in.c.at <= now)
-        .order_by(first_in.c.at, ZaloChat.id).limit(MAX_ITEMS)).all()
+        # Người lạ mới trước (review #523 lần 2, Low 1): chat cũ chưa trả lời không chặn khách hỏi mới.
+        .order_by(ZaloChat.one_inquiry_at.is_not(None), first_in.c.at, ZaloChat.id).limit(MAX_ITEMS)).all()
     out = []
     for chat_pk, at in rows:
         text = session.scalar(select(ZaloMessage.text).where(ZaloMessage.chat_pk == chat_pk, ZaloMessage.direction == 'IN',
