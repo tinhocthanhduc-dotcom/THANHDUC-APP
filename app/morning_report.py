@@ -345,6 +345,27 @@ def due(session, now: datetime) -> bool:
     return s.morning_report_time <= local.time() < LATEST and is_workday(session, local.date())
 
 
+ONE_FALLBACK = time(9, 0)  # ONE quyết mà tới giờ này ONE vẫn chưa có bản tin sáng thì gửi bản của app
+FALLBACK_HEAD = 'ONE chưa có bản tin sáng hôm nay, gửi báo cáo của app:\n\n'
+
+
+def _one_text(now: datetime) -> tuple[bool, str | None]:
+    """(dùng ONE?, chữ). TUẤN 14/12/2026 "Chỉ giữ bản ONE": khi ONE quyết, báo cáo sáng là bản tin sáng của ONE.
+    ONE chưa lưu bản tin (trước 07:45) → chờ lượt sau, tới ONE_FALLBACK thì gửi bản app. Khóa thiếu quyền, mạng lỗi →
+    gửi bản app luôn để giám đốc không mất báo cáo sáng."""
+    from . import one_outbox
+    if not one_outbox.one_decides():
+        return False, None
+    try:
+        text_ = one_outbox.morning_brief()
+    except one_outbox.OneError as exc:
+        log.warning('ONE bản tin sáng: %s, gửi báo cáo của app', exc)
+        return True, None
+    if text_ is None and now.astimezone(TZ).time() < ONE_FALLBACK:
+        return True, ''  # chưa có, hỏi lại lượt sau
+    return True, text_
+
+
 def run_once(session, now=None, sender=None) -> int:
     from . import dispatch_alerts, zalo_bot
     s = get_settings()
@@ -356,10 +377,20 @@ def run_once(session, now=None, sender=None) -> int:
     today = now.astimezone(TZ).date()
     people = [(u, c) for u, c in recipients(session)
               if session.get(DispatchZaloSent, (mark(today), u.id)) is None]
+    if not people:
+        return 0
+    use_one, one_text = _one_text(now)
+    if use_one and one_text == '':
+        return 0
     send = sender or zalo_bot.send_text
     count = 0
     for user, chat in people:
-        body = render_text(build(session, user, today, now), dispatch_alerts.base_url())
+        if one_text:
+            body = one_text
+        else:
+            body = render_text(build(session, user, today, now), dispatch_alerts.base_url())
+            if use_one:
+                body = FALLBACK_HEAD + body
         # Ghi mốc trước rồi mới gửi: gửi lỗi vẫn không gửi lại (tránh 2 tin), lỗi hiện ở Tin nhắn Zalo.
         row = DispatchZaloSent(mark=mark(today), user_id=user.id)
         session.add(row)
@@ -378,7 +409,10 @@ def send_test(session, user, now=None):
     chat = next((c for u, c in recipients(session) if u.id == user.id), None)
     if chat is None:
         return None
-    body = render_text(build(session, user, now.astimezone(TZ).date(), now), dispatch_alerts.base_url())
+    use_one, one_text = _one_text(now)
+    body = one_text or render_text(build(session, user, now.astimezone(TZ).date(), now), dispatch_alerts.base_url())
+    if use_one and not one_text:
+        body = FALLBACK_HEAD + body
     return zalo_bot.send_text(session, chat, body, None, 'bao_cao_sang', hold=False)  # gửi thử luôn gửi ngay, không vào tin gộp
 
 
