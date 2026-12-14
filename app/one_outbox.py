@@ -83,6 +83,21 @@ def fetch() -> list[dict]:
     return items[:MAX_ITEMS]
 
 
+def morning_brief() -> str | None:
+    """Bản tin sáng hôm nay của ONE (một tin chữ, khóa cần quyền "Đọc bản tin sáng"). None khi ONE chưa lưu (404).
+    Lỗi khác (khóa thiếu quyền, mạng) ném OneError để người gọi quyết gửi bản của app."""
+    try:
+        data = _request('GET', '/ext/v1/morning-brief')
+    except OneError as exc:
+        if exc.status == 404:
+            return None
+        raise
+    text = data.get('text') if isinstance(data, dict) else None
+    if not (isinstance(text, str) and text.strip() and len(text) <= zalo_bot.MAX_TEXT):
+        raise OneError('ONE trả bản tin sai dạng')
+    return text
+
+
 def report(one_id: str, result: str, app_ref: str | None = None) -> None:
     body = {'result': result}
     if app_ref:

@@ -199,3 +199,65 @@ def test_money_discipline_stale_receipts_and_unclosed_days(db, people):
     db.add(DayClosing(day=date(2026, 10, 16), status='DA_CHOT', closed_by=p['director'].id, closed_at=AT))
     db.commit()
     assert '✓ Đã chốt sổ đến hôm qua' in svc.render_text(svc.build(db, p['director'], MONDAY, AT))
+
+
+def test_one_decides_sends_one_brief_instead(db, people, monkeypatch):
+    """TUẤN 14/12/2026 "Chỉ giữ bản ONE": khi ONE quyết, giám đốc nhận bản tin sáng ONE; ONE chưa có thì chờ tới 9:00
+    rồi gửi bản app; khóa thiếu quyền hay mạng lỗi thì gửi bản app ngay (không mất báo cáo sáng)."""
+    from app import one_outbox
+    p = people
+    _on(monkeypatch)
+    _link(db, p['director'])
+    monkeypatch.setattr(one_outbox, 'one_decides', lambda: True)
+    answer = {'v': None}
+
+    def brief():
+        if isinstance(answer['v'], Exception):
+            raise answer['v']
+        return answer['v']
+    monkeypatch.setattr(one_outbox, 'morning_brief', brief)
+    sent = []
+    send = lambda *a: sent.append(a)  # noqa: E731
+    assert svc.run_once(db, now=AT, sender=send) == 0 and sent == []                  # ONE chưa lưu (trước 07:45)
+    answer['v'] = '☀️ Bản tin sáng ONE T2 19/10\nViệc: 3 đang mở'
+    assert svc.run_once(db, now=AT.replace(hour=7, minute=46), sender=send) == 1
+    assert sent[0][2] == answer['v'] and sent[0][4] == 'bao_cao_sang' and '5 SỐ SÁNG' not in sent[0][2]
+    assert svc.run_once(db, now=AT.replace(hour=7, minute=50), sender=send) == 0      # mỗi ngày một tin
+    # Hôm sau ONE không có bản tin: 8:59 chưa gửi, 9:00 gửi bản app kèm dòng báo.
+    answer['v'] = None
+    day2 = AT + timedelta(days=1)
+    assert svc.run_once(db, now=day2.replace(hour=8, minute=59), sender=send) == 0
+    assert svc.run_once(db, now=day2.replace(hour=9, minute=0), sender=send) == 1
+    assert sent[1][2].startswith(svc.FALLBACK_HEAD) and '5 SỐ SÁNG' in sent[1][2]
+    # Khóa thiếu quyền (ONE 401): gửi bản app ngay, không chờ.
+    answer['v'] = one_outbox.OneError('ONE trả 401', 401)
+    assert svc.run_once(db, now=(AT + timedelta(days=2)).replace(hour=7, minute=31), sender=send) == 1
+    assert sent[2][2].startswith(svc.FALLBACK_HEAD)
+    # Tắt ONE quyết: bản app như cũ, không có dòng báo.
+    monkeypatch.setattr(one_outbox, 'one_decides', lambda: False)
+    assert svc.run_once(db, now=AT + timedelta(days=3), sender=send) == 1
+    assert '5 SỐ SÁNG' in sent[3][2] and not sent[3][2].startswith(svc.FALLBACK_HEAD)
+
+
+def test_morning_brief_reads_one(monkeypatch):
+    from app import one_outbox
+    calls = []
+
+    def fake(method, path, body=None, timeout=15):
+        calls.append((method, path))
+        return fake.answer() if callable(fake.answer) else fake.answer
+    monkeypatch.setattr(one_outbox, '_request', fake)
+    fake.answer = {'day': '2026-12-14', 'text': 'Bản tin'}
+    assert one_outbox.morning_brief() == 'Bản tin' and calls == [('GET', '/ext/v1/morning-brief')]
+
+    def not_ready():
+        raise one_outbox.OneError('ONE trả 404', 404)
+    fake.answer = not_ready
+    assert one_outbox.morning_brief() is None
+    for bad in ({'text': ''}, {'text': 'x' * 2001}, [], {'text': 5}):
+        fake.answer = bad
+        try:
+            one_outbox.morning_brief()
+            raise AssertionError('phải lỗi')
+        except one_outbox.OneError:
+            pass

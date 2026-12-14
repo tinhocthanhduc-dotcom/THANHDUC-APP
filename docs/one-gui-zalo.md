@@ -42,8 +42,12 @@ Chỉ có hiệu lực khi đã có `TD_ONE_URL` + `TD_ONE_OUTBOX_KEY` (chưa n�
 | "Khách lâu chưa gọi mực" cho kinh doanh, sáng thứ Hai | app gửi danh sách | **tắt**; ONE › Nhắc mực đúng khách (bỏ khách vừa gọi, còn mực, có hợp đồng) |
 | Đợt ZNS "Nhắc kiểm tra mực" | kinh doanh lập, giám đốc duyệt | **không lập/duyệt được**; đợt đang gửi dừng (tin còn lại thành Không gửi); đợt chờ duyệt bỏ, đợt tạm dừng bấm "Đóng đợt" |
 | Đợt ZNS "Hỏi thăm sau sửa" | như cũ | như cũ (ONE chưa làm việc này) |
-| Báo cáo sáng 07:30, báo điều phối, sản xuất, Trưởng nhóm AI | như cũ | như cũ (tin nội bộ, không gửi khách) |
+| Báo cáo sáng cho giám đốc | app tự tính, gửi 07:30 | **bản tin sáng của ONE** (TUẤN chọn "Chỉ giữ bản ONE"): app lấy `GET /ext/v1/morning-brief` (ONE lưu 07:45) và gửi; ONE chưa có tới 9:00, hoặc khóa thiếu quyền/mạng lỗi → gửi bản app kèm dòng báo |
+| Báo điều phối, sản xuất, Trưởng nhóm AI | như cũ | như cũ (tin nội bộ, không gửi khách) |
 | Màn Khách lâu chưa gọi mực, Công nợ khách hàng, Tin gửi khách | như cũ | như cũ (người bấm tay) |
+
+Bản tin sáng ONE cần thêm quyền: ONE › App kết nối › app Bán hàng › Đổi quyền, tick **Đọc bản tin sáng để gửi Zalo cho giám đốc**
+(`reports.read`, ONE-158). Chưa tick thì app gửi bản của app kèm dòng "ONE chưa có bản tin sáng hôm nay".
 
 Luôn áp dụng (bật hay không): khách vừa nhận (hoặc đang được gửi) tin ONE qua Zalo trong 7 ngày thì không lên đợt ZNS nào,
 và tin ZNS của khách đó trong đợt đang gửi bị bỏ (cùng luật 1 tin/7 ngày).
