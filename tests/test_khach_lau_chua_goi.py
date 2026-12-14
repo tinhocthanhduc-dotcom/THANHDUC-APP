@@ -98,6 +98,11 @@ def test_monday_zalo_to_sales_once(client, db, held, monkeypatch):  # noqa: F811
     sent = []
     sender = lambda session, chat, text, user, kind: sent.append((chat.chat_id, text, kind))  # noqa: E731
     assert weekly_zalo.run_once(db, now=datetime(2026, 11, 9, 7, 50, tzinfo=TZ), sender=sender) == 0
+    # ONE quyết khách nhắc mực (TUẤN 14/12/2026): app không gửi danh sách riêng cho kinh doanh.
+    from app import one_outbox
+    monkeypatch.setattr(one_outbox, 'one_decides', lambda: True)
+    assert weekly_zalo.run_once(db, now=datetime(2026, 11, 9, 8, 5, tzinfo=TZ), sender=sender) == 0 and sent == []
+    monkeypatch.setattr(one_outbox, 'one_decides', lambda: False)
     assert weekly_zalo.run_once(db, now=datetime(2026, 11, 9, 8, 5, tzinfo=TZ), sender=sender) == 1
     assert sent[0][0] == 'c-sales' and sent[0][2] == 'nhac_muc' and 'Minh Phát: quá 20 ngày' in sent[0][1]
     assert weekly_zalo.run_once(db, now=datetime(2026, 11, 9, 9, 0, tzinfo=TZ), sender=sender) == 0

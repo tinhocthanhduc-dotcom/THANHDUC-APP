@@ -32,6 +32,22 @@ TUẤN 13/12/2026: nhắc nợ, nhắc mực, hỏi thăm sau sửa do **ONE quy
 
 Tắt: xóa hai dòng trên (hoặc thu hồi khóa ở ONE) rồi cập nhật lại. Quay lại code: downgrade alembic về 0126.
 
+## ONE quyết, app chỉ gửi: tắt nhắc trùng (TUẤN 14/12/2026)
+Để khách và nhân viên không nhận cùng một lời nhắc 2 lần. Bật bằng `TD_ONE_QUYET_NHAC=true` trong `deploy/.env` rồi cập nhật.
+Chỉ có hiệu lực khi đã có `TD_ONE_URL` + `TD_ONE_OUTBOX_KEY` (chưa nối ONE thì app vẫn tự nhắc như cũ).
+
+| Việc | Trước | Khi bật |
+|---|---|---|
+| Nhắc nợ quá hạn qua Zalo cho kế toán, sáng thứ Hai | app gửi danh sách | **tắt**; ONE › Thu nợ mở Việc từng khoản, tin nhắc khách gửi qua Zalo ở trên |
+| "Khách lâu chưa gọi mực" cho kinh doanh, sáng thứ Hai | app gửi danh sách | **tắt**; ONE › Nhắc mực đúng khách (bỏ khách vừa gọi, còn mực, có hợp đồng) |
+| Đợt ZNS "Nhắc kiểm tra mực" | kinh doanh lập, giám đốc duyệt | **không lập/duyệt được**; đợt đang chờ duyệt thì bỏ |
+| Đợt ZNS "Hỏi thăm sau sửa" | như cũ | như cũ (ONE chưa làm việc này) |
+| Báo cáo sáng 07:30, báo điều phối, sản xuất, Trưởng nhóm AI | như cũ | như cũ (tin nội bộ, không gửi khách) |
+| Màn Khách lâu chưa gọi mực, Công nợ khách hàng, Tin gửi khách | như cũ | như cũ (người bấm tay) |
+
+Luôn áp dụng (bật hay không): khách vừa nhận tin ONE qua Zalo trong 7 ngày thì không lên đợt ZNS nào (cùng luật 1 tin/7 ngày).
+Tắt lại: `TD_ONE_QUYET_NHAC=false` rồi cập nhật; không cần migration.
+
 ## Người lạ nhắn Zalo → khách hỏi trong ONE (app/one_khach_hoi.py)
 TUẤN 13/12/2026 (việc 3). Cùng vòng nền, cùng khóa ONE: mỗi 2 phút app gửi `POST /ext/v1/inquiries` các chat riêng của
 người **chưa gắn** với khách hay nhân viên nào, nhắn lần đầu trong 48 giờ qua. ONE mở khách hỏi (nguồn Zalo) và Việc trả

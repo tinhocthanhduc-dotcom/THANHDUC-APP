@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 from . import audit
 from .config import get_settings
 from .errors import BusinessError
-from .models import (Customer, CustomerMessage, CustomerPhone, ServiceTicket, User, ZaloChat, ZaloOaConfig, ZnsBatch, ZnsBlock,
+from .models import (Customer, CustomerMessage, CustomerPhone, OneOutbox, ServiceTicket, User, ZaloChat, ZaloOaConfig, ZnsBatch, ZnsBlock,
                      ZnsMessage)
 from .security import has_role
 from .service_sla import TZ
@@ -317,11 +317,15 @@ def _blocked(session: Session, codes: list[str]) -> tuple[set, set]:
 
 
 def _recent(session: Session, codes: list[str], now: datetime) -> set:
-    """Khách đã có tin ZNS (sắp gửi / đã gửi) trong GAP_DAYS ngày, hoặc đang nằm trong một đợt chưa xong."""
+    """Khách đã có tin ZNS (sắp gửi / đã gửi) hoặc tin ONE trong GAP_DAYS ngày, hoặc đang nằm trong một đợt chưa xong."""
     since = now - timedelta(days=GAP_DAYS)
     stmt = select(ZnsMessage.customer_code).join(ZnsBatch).where(ZnsMessage.customer_code.in_(codes), ZnsMessage.status.in_(('CHO', 'DANG', 'DA_GUI')),
                                                                   (ZnsMessage.created_at >= since) | ZnsBatch.status.in_(('CHO_DUYET', 'DANG_GUI', 'TAM_DUNG')))
-    return set(session.scalars(stmt))
+    out = set(session.scalars(stmt))
+    # Tin ONE gửi qua Zalo Bot (one_outbox) cũng tính (TUẤN 14/12/2026): khách vừa nhận tin ONE thì không nhận thêm ZNS.
+    out |= set(session.scalars(select(OneOutbox.customer_code).where(
+        OneOutbox.customer_code.in_(codes), OneOutbox.result.in_(('', 'sent')), OneOutbox.created_at >= since)))
+    return out
 
 
 def _name(customer: Customer) -> str:
@@ -408,6 +412,7 @@ def create_batch(session: Session, user: User, kind: str, today: date | None = N
         raise BusinessError('FORBIDDEN', 'Chỉ kinh doanh hoặc giám đốc lập đợt tin ZNS.', status=403)
     if kind not in KINDS:
         raise BusinessError('BAD_KIND', 'Chọn loại tin.')
+    check_kind_allowed(kind)
     cfg = config(session)
     template = getattr(cfg, TEMPLATE_FIELD[kind])
     if not template:
@@ -428,6 +433,18 @@ def create_batch(session: Session, user: User, kind: str, today: date | None = N
     audit.record(session, user, 'zns.batch_create', 'zns_batch', str(batch.id), None, dict(kind=kind, count=len(rows), template_id=template))
     session.commit()
     return batch
+
+
+def one_owned(kind: str) -> bool:
+    """Loại tin do ONE quyết danh sách (TUẤN 14/12/2026): nhắc mực. Hỏi thăm sau sửa ONE chưa làm nên app giữ."""
+    from . import one_outbox
+    return kind == 'NHAC_MUC' and one_outbox.one_decides()
+
+
+def check_kind_allowed(kind: str) -> None:
+    if one_owned(kind):
+        raise BusinessError('ONE_DECIDES', 'Nhắc mực do Office AI ONE quyết khách và gửi qua Zalo, app không lập đợt riêng '
+                            'để khách không nhận 2 tin. Tắt TD_ONE_QUYET_NHAC nếu muốn app tự lập lại.', status=409)
 
 
 def _open_batch(session: Session, batch_id: int) -> ZnsBatch:
@@ -499,6 +516,7 @@ def approve(session: Session, user: User, batch_id: int, version=None, now: date
     _version(batch, version)
     if batch.status not in ('CHO_DUYET', 'TAM_DUNG'):
         raise BusinessError('BAD_STATUS', 'Đợt này không ở bước chờ duyệt.', status=409)
+    check_kind_allowed(batch.kind)  # đợt nhắc mực lập trước khi bật ONE quyết: không gửi nữa, bỏ đợt
     if not in_hours(now or _now()):
         raise BusinessError('OUT_OF_HOURS', f'Chỉ gửi tin khách từ {SEND_HOURS[0]}:00 tới trước {SEND_HOURS[1]}:00. Anh duyệt lại trong giờ.', status=409)
     if not any(m.status == 'CHO' for m in batch.messages):

@@ -125,7 +125,8 @@ def batches(request: Request, user: User = Depends(web_user), session: Session =
     users = dict(session.execute(select(User.id, User.full_name)).all())
     return render(request, 'zns_dot.jinja', rows=rows, kinds=svc.KINDS, statuses=svc.BATCH_STATUS, tones=TONES, users=users,
                   counts=svc.counts, state=svc.state(cfg), states=STATES, director='director' in user.roles and user.active,
-                  ready={k: bool(getattr(cfg, svc.TEMPLATE_FIELD[k])) for k in svc.KINDS}, err=request.query_params.get('loi', ''))
+                  ready={k: bool(getattr(cfg, svc.TEMPLATE_FIELD[k])) for k in svc.KINDS},
+                  one_owned={k: svc.one_owned(k) for k in svc.KINDS}, err=request.query_params.get('loi', ''))
 
 
 @router.post(DOT + '/moi')

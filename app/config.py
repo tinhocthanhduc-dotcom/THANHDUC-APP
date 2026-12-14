@@ -93,6 +93,10 @@ class Settings(BaseSettings):
     one_outbox_every_minutes: int = Field(default=2, ge=1, le=60)
     # Người lạ nhắn Zalo Bot → khách hỏi trong ONE (app/one_khach_hoi.py), cùng khóa, cần quyền "Gửi khách hỏi mới".
     one_zalo_inquiries: bool = True
+    # ONE quyết, app chỉ gửi (TUẤN 14/12/2026, app/one_outbox.py one_decides): bật khi đã nối ONE (TD_ONE_URL + khóa)
+    # thì app thôi tự nhắc nợ kế toán thứ Hai, thôi gửi danh sách "Khách lâu chưa gọi mực", không lập đợt ZNS nhắc mực.
+    # Khách nào được nhắc do ONE quyết và gửi qua one_outbox. Mặc định tắt: chưa nối ONE thì giữ nguyên như cũ.
+    one_quyet_nhac: bool = False
 
     # Tin nhắn Zalo Bot (TUẤN 05/11/2026). Trống thì webhook từ chối mọi yêu cầu.
     zalo_bot_token: str = ''

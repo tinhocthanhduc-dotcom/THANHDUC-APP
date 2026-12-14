@@ -6,7 +6,7 @@ import pytest
 
 from app import zalo_oa as svc
 from app.errors import BusinessError
-from app.models import (AuditLog, Customer, CustomerPhone, ServiceTicket, ZaloChat, ZaloOaConfig, ZnsBatch, ZnsBlock, ZnsMessage)
+from app.models import (AuditLog, Customer, CustomerPhone, OneOutbox, ServiceTicket, ZaloChat, ZaloOaConfig, ZnsBatch, ZnsBlock, ZnsMessage)
 from app.service_sla import TZ
 from test_web import service_login
 
@@ -242,3 +242,54 @@ def test_create_needs_template(db, zp):
     assert exc.value.code == 'NO_TEMPLATE'
     with pytest.raises(BusinessError):
         svc.create_batch(db, zp['technician'], 'HOI_THAM')
+
+
+def test_one_decides_only_when_connected(monkeypatch):
+    from app import one_outbox
+    for flag, url, key, want in ((True, 'http://one-api:8000', 'k', True), (True, '', 'k', False), (True, 'http://one-api:8000', '', False),
+                                 (False, 'http://one-api:8000', 'k', False)):
+        settings = one_outbox.get_settings().model_copy(update=dict(one_quyet_nhac=flag, one_url=url, one_outbox_key=key))
+        monkeypatch.setattr(one_outbox, 'get_settings', lambda s=settings: s)
+        assert one_outbox.one_decides() is want
+
+
+def test_one_decides_blocks_ink_batch_keeps_hoi_tham(client, db, zp, monkeypatch):
+    """TUẤN 14/12/2026 "ONE quyết, app chỉ gửi": nhắc mực do ONE chọn khách, app không lập/gửi đợt ZNS nhắc mực riêng."""
+    from app import one_outbox
+    p = zp
+    _connect(db)
+    for days in (110, 80, 50):
+        _ticket(db, p, 'KTD-000002', days, kind='MUC_DINH_KY')
+    old = svc.create_batch(db, p['sales'], 'NHAC_MUC')          # đợt lập trước khi bật
+    monkeypatch.setattr(one_outbox, 'one_decides', lambda: True)
+    with pytest.raises(BusinessError) as exc:
+        svc.approve(db, p['director'], old.id)
+    assert exc.value.code == 'ONE_DECIDES'
+    db.rollback()
+    svc.drop_batch(db, p['director'], old.id)
+    with pytest.raises(BusinessError) as exc:
+        svc.create_batch(db, p['sales'], 'NHAC_MUC')
+    assert exc.value.code == 'ONE_DECIDES'
+    db.rollback()
+    service_login(client, p['sales'])
+    page = client.get('/zalo-oa/dot').text
+    assert 'Office AI ONE đang quyết khách nhắc mực' in page
+    _ticket(db, p, 'KTD-000001', 3)
+    assert svc.create_batch(db, p['sales'], 'HOI_THAM').messages     # hỏi thăm sau sửa app vẫn làm
+
+
+def test_one_message_counts_in_gap(db, zp):
+    """Khách vừa nhận tin ONE qua Zalo Bot (one_outbox) thì 7 ngày không nhận thêm ZNS; tin chưa gửi được thì không tính."""
+    p = zp
+    _connect(db)
+    _ticket(db, p, 'KTD-000001', 3)
+    db.add(OneOutbox(one_id='00000000-0000-0000-0000-000000000001', customer_code='KTD-000001', kind='collect', result='no_chat'))
+    db.commit()
+    assert svc._recent(db, ['KTD-000001'], NOW) == set()
+    db.add(OneOutbox(one_id='00000000-0000-0000-0000-000000000002', customer_code='KTD-000001', kind='collect', result='sent',
+                     created_at=NOW - timedelta(days=2)))
+    db.commit()
+    assert svc._recent(db, ['KTD-000001'], NOW) == {'KTD-000001'}
+    with pytest.raises(BusinessError) as exc:
+        svc.create_batch(db, p['sales'], 'HOI_THAM')
+    assert exc.value.code == 'EMPTY'

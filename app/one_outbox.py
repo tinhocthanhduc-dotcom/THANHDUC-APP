@@ -50,6 +50,12 @@ def configured() -> bool:
     return bool(cfg.one_url.strip() and cfg.one_outbox_key.strip())
 
 
+def one_decides() -> bool:
+    """ONE quyết khách nào được nhắc nợ/nhắc mực, app chỉ gửi (TUẤN 14/12/2026). Chỉ có hiệu lực khi đã nối ONE:
+    bật TD_ONE_QUYET_NHAC mà thiếu TD_ONE_URL/khóa thì app vẫn tự nhắc như cũ, không để khách rơi khỏi mọi nhắc."""
+    return bool(get_settings().one_quyet_nhac) and configured()
+
+
 def _request(method: str, path: str, body: dict | None = None, timeout: int = 15):
     cfg = get_settings()
     req = urllib.request.Request(cfg.one_url.strip().rstrip('/') + path, method=method,
