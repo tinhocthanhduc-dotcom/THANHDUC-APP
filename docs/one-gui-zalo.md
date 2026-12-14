@@ -40,12 +40,19 @@ Chỉ có hiệu lực khi đã có `TD_ONE_URL` + `TD_ONE_OUTBOX_KEY` (chưa n�
 |---|---|---|
 | Nhắc nợ quá hạn qua Zalo cho kế toán, sáng thứ Hai | app gửi danh sách | **tắt**; ONE › Thu nợ mở Việc từng khoản, tin nhắc khách gửi qua Zalo ở trên |
 | "Khách lâu chưa gọi mực" cho kinh doanh, sáng thứ Hai | app gửi danh sách | **tắt**; ONE › Nhắc mực đúng khách (bỏ khách vừa gọi, còn mực, có hợp đồng) |
-| Đợt ZNS "Nhắc kiểm tra mực" | kinh doanh lập, giám đốc duyệt | **không lập/duyệt được**; đợt đang chờ duyệt thì bỏ |
+| Đợt ZNS "Nhắc kiểm tra mực" | kinh doanh lập, giám đốc duyệt | **không lập/duyệt được**; đợt đang gửi dừng (tin còn lại thành Không gửi); đợt chờ duyệt bỏ, đợt tạm dừng bấm "Đóng đợt" |
 | Đợt ZNS "Hỏi thăm sau sửa" | như cũ | như cũ (ONE chưa làm việc này) |
 | Báo cáo sáng 07:30, báo điều phối, sản xuất, Trưởng nhóm AI | như cũ | như cũ (tin nội bộ, không gửi khách) |
 | Màn Khách lâu chưa gọi mực, Công nợ khách hàng, Tin gửi khách | như cũ | như cũ (người bấm tay) |
 
-Luôn áp dụng (bật hay không): khách vừa nhận tin ONE qua Zalo trong 7 ngày thì không lên đợt ZNS nào (cùng luật 1 tin/7 ngày).
+Luôn áp dụng (bật hay không): khách vừa nhận (hoặc đang được gửi) tin ONE qua Zalo trong 7 ngày thì không lên đợt ZNS nào,
+và tin ZNS của khách đó trong đợt đang gửi bị bỏ (cùng luật 1 tin/7 ngày).
+
+**Lưu ý trước khi bật:**
+- Chỉ bật sau khi đã thấy ONE gửi được tin qua Zalo (một tin "Gửi qua Zalo" báo "sent"). Công tắc chỉ xét cấu hình, không biết
+  ONE có đang gửi thật không: nếu ONE tắt AI làm thay, anh chưa bấm gửi, hoặc mạng lỗi thì khách không được nhắc mà app không báo.
+- ZNS nhắc mực gửi theo SĐT. Tin ONE đi qua chat Zalo Bot đã gắn khách; khách chưa có chat thì tin quay về anh ở ONE ("no_chat")
+  để gọi hoặc gửi tay.
 Tắt lại: `TD_ONE_QUYET_NHAC=false` rồi cập nhật; không cần migration.
 
 ## Người lạ nhắn Zalo → khách hỏi trong ONE (app/one_khach_hoi.py)

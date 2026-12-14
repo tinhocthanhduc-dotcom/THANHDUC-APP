@@ -321,11 +321,13 @@ def _recent(session: Session, codes: list[str], now: datetime) -> set:
     since = now - timedelta(days=GAP_DAYS)
     stmt = select(ZnsMessage.customer_code).join(ZnsBatch).where(ZnsMessage.customer_code.in_(codes), ZnsMessage.status.in_(('CHO', 'DANG', 'DA_GUI')),
                                                                   (ZnsMessage.created_at >= since) | ZnsBatch.status.in_(('CHO_DUYET', 'DANG_GUI', 'TAM_DUNG')))
-    out = set(session.scalars(stmt))
-    # Tin ONE gửi qua Zalo Bot (one_outbox) cũng tính (TUẤN 14/12/2026): khách vừa nhận tin ONE thì không nhận thêm ZNS.
-    out |= set(session.scalars(select(OneOutbox.customer_code).where(
-        OneOutbox.customer_code.in_(codes), OneOutbox.result.in_(('', 'sent')), OneOutbox.created_at >= since)))
-    return out
+    return set(session.scalars(stmt)) | _one_recent(session, codes, now)
+
+
+def _one_recent(session: Session, codes: list[str], now: datetime) -> set:
+    """Khách đã nhận (hoặc đang được gửi) tin ONE qua Zalo Bot trong GAP_DAYS ngày (TUẤN 14/12/2026): không nhận thêm ZNS."""
+    return set(session.scalars(select(OneOutbox.customer_code).where(
+        OneOutbox.customer_code.in_(codes), OneOutbox.result.in_(('', 'sent')), OneOutbox.created_at >= now - timedelta(days=GAP_DAYS))))
 
 
 def _name(customer: Customer) -> str:
@@ -441,6 +443,9 @@ def one_owned(kind: str) -> bool:
     return kind == 'NHAC_MUC' and one_outbox.one_decides()
 
 
+ONE_NOTE = 'Office AI ONE quyết nhắc mực, đợt này không gửi tiếp.'
+
+
 def check_kind_allowed(kind: str) -> None:
     if one_owned(kind):
         raise BusinessError('ONE_DECIDES', 'Nhắc mực do Office AI ONE quyết khách và gửi qua Zalo, app không lập đợt riêng '
@@ -495,11 +500,17 @@ def drop_batch(session: Session, user: User, batch_id: int, version=None) -> Zns
         raise BusinessError('FORBIDDEN', 'Chỉ kinh doanh hoặc giám đốc bỏ đợt tin.', status=403)
     batch = _open_batch(session, batch_id)
     _version(batch, version)
-    if batch.status != 'CHO_DUYET':
+    # Đợt nhắc mực tạm dừng không gửi tiếp được khi ONE quyết (approve chặn) nên cho đóng, khỏi treo khách trong luật 7 ngày.
+    stop_paused = batch.status == 'TAM_DUNG' and one_owned(batch.kind)
+    if batch.status != 'CHO_DUYET' and not stop_paused:
         raise BusinessError('BAD_STATUS', 'Chỉ bỏ được đợt đang chờ duyệt.', status=409)
-    batch.status = 'DA_BO'
+    if stop_paused:  # đợt đã duyệt: đóng XONG, tin chưa gửi thành Không gửi (DA_BO chỉ cho đợt chưa duyệt)
+        batch.status, batch.done_at, batch.note = 'XONG', _now(), ONE_NOTE
+    else:
+        batch.status = 'DA_BO'
     batch.version += 1
-    session.execute(update(ZnsMessage).where(ZnsMessage.batch_id == batch.id, ZnsMessage.status == 'CHO').values(status='BO'))
+    session.execute(update(ZnsMessage).where(ZnsMessage.batch_id == batch.id, ZnsMessage.status == 'CHO')
+                    .values(status='BO', error=ONE_NOTE if stop_paused else ''))
     audit.record(session, user, 'zns.batch_drop', 'zns_batch', str(batch.id), None, None)
     session.commit()
     return batch
@@ -555,6 +566,10 @@ def send_batch(session: Session, batch_id: int, sender=None, now_fn=None) -> Zns
     session.refresh(batch)
     if batch.status != 'DANG_GUI':
         return batch
+    if one_owned(batch.kind):  # review #524 M1: đợt nhắc mực duyệt trước khi bật ONE quyết thì không gửi tiếp
+        session.execute(update(ZnsMessage).where(ZnsMessage.batch_id == batch.id, ZnsMessage.status == 'CHO')
+                        .values(status='BO', error=ONE_NOTE))
+        session.commit()
     ids = list(session.scalars(select(ZnsMessage.id).where(ZnsMessage.batch_id == batch.id, ZnsMessage.status == 'CHO').order_by(ZnsMessage.id)))
     stop = ''
     for mid in ids:
@@ -569,6 +584,10 @@ def send_batch(session: Session, batch_id: int, sender=None, now_fn=None) -> Zns
         session.refresh(msg)
         if session.get(ZnsBlock, msg.phone) is not None:
             msg.status, msg.error = 'BO', 'Khách đã báo không nhận tin.'
+            session.commit()
+            continue
+        if _one_recent(session, [msg.customer_code], now_fn()):  # khách vừa nhận tin ONE sau khi lập đợt
+            msg.status, msg.error = 'BO', 'Khách vừa nhận tin Office AI ONE trong 7 ngày.'
             session.commit()
             continue
         try:

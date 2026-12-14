@@ -293,3 +293,56 @@ def test_one_message_counts_in_gap(db, zp):
     with pytest.raises(BusinessError) as exc:
         svc.create_batch(db, p['sales'], 'HOI_THAM')
     assert exc.value.code == 'EMPTY'
+
+
+def test_approved_ink_batch_stops_when_one_decides(client, db, zp, monkeypatch):
+    """Review #524 M1: đợt nhắc mực đã duyệt trước khi bật ONE quyết không gửi tiếp; đợt tạm dừng thì bỏ được."""
+    from app import one_outbox
+    p = zp
+    _connect(db)
+    for days in (110, 80, 50):
+        _ticket(db, p, 'KTD-000002', days, kind='MUC_DINH_KY')
+    batch = svc.create_batch(db, p['sales'], 'NHAC_MUC')
+    svc.approve(db, p['director'], batch.id)                     # start_send giả: chưa gửi, đợt DANG_GUI
+    monkeypatch.setattr(one_outbox, 'one_decides', lambda: True)
+    sent = []
+    svc.send_batch(db, batch.id, sender=lambda *a: sent.append(a) or (True, 'm', 0), now_fn=lambda: NOW)
+    db.refresh(batch)
+    (msg,) = batch.messages
+    assert sent == [] and msg.status == 'BO' and msg.error == svc.ONE_NOTE and batch.status == 'XONG'
+    # Đợt tạm dừng (hết giờ) rồi bật ONE quyết: không Gửi tiếp được nhưng bỏ được.
+    monkeypatch.setattr(one_outbox, 'one_decides', lambda: False)
+    later = NOW + timedelta(days=40)
+    monkeypatch.setattr(svc, '_now', lambda: later)
+    _ticket(db, p, 'KTD-000002', 1, kind='MUC_DINH_KY')
+    for days in (130, 100, 70):
+        _ticket(db, p, 'KTD-000001', days - 40, kind='MUC_DINH_KY')
+    paused = svc.create_batch(db, p['sales'], 'NHAC_MUC', now=later)
+    paused.status, paused.approved_at, paused.approved_by = 'TAM_DUNG', later, p['director'].id
+    db.commit()
+    with pytest.raises(BusinessError):
+        svc.drop_batch(db, p['director'], paused.id)             # công tắc tắt: luật cũ, không bỏ đợt tạm dừng
+    db.rollback()
+    monkeypatch.setattr(one_outbox, 'one_decides', lambda: True)
+    service_login(client, p['director'])
+    assert 'Đóng đợt (ONE đã nhận nhắc mực)' in client.get(f'/zalo-oa/dot/{paused.id}').text
+    closed = svc.drop_batch(db, p['director'], paused.id)
+    assert closed.status == 'XONG' and closed.note == svc.ONE_NOTE
+    assert {m.status for m in closed.messages} == {'BO'} and not svc._recent(db, ['KTD-000001'], later)
+
+
+def test_send_skips_customer_who_just_got_one_message(db, zp, monkeypatch):
+    """Tin ONE gửi sau khi lập đợt (kể cả đang gửi, result rỗng) thì tin ZNS của khách đó bị bỏ lúc gửi."""
+    p = zp
+    _connect(db)
+    _ticket(db, p, 'KTD-000001', 3)
+    batch = svc.create_batch(db, p['sales'], 'HOI_THAM')
+    svc.approve(db, p['director'], batch.id)
+    db.add(OneOutbox(one_id='00000000-0000-0000-0000-000000000003', customer_code='KTD-000001', kind='collect', result=''))
+    db.commit()
+    sent = []
+    svc.send_batch(db, batch.id, sender=lambda *a: sent.append(a) or (True, 'm', 0), now_fn=lambda: NOW)
+    (msg,) = batch.messages
+    db.refresh(msg)
+    assert sent == [] and msg.status == 'BO' and 'Office AI ONE' in msg.error
+    assert svc._recent(db, ['KTD-000001'], NOW) == {'KTD-000001'}

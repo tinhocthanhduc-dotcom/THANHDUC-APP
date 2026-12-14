@@ -149,6 +149,7 @@ def batch_page(request: Request, batch_id: int, user: User = Depends(web_user), 
     return render(request, 'zns_dot_chi_tiet.jinja', batch=batch, kinds=svc.KINDS, statuses=svc.BATCH_STATUS, mstatuses=svc.MESSAGE_STATUS,
                   tones=TONES, names=names, users=users, n=svc.counts(batch), preview=svc.preview,
                   director='director' in user.roles and user.active, hours=svc.SEND_HOURS,
+                  one_stop=batch.status == 'TAM_DUNG' and svc.one_owned(batch.kind),
                   msg=request.query_params.get('ok', ''), err=request.query_params.get('loi', ''))
 
 
