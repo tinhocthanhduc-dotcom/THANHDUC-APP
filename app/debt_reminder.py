@@ -108,9 +108,11 @@ def due(session, now: datetime) -> bool:
 
 
 def run_once(session, now=None, sender=None) -> int:
-    from . import dispatch_alerts, zalo_bot
+    from . import dispatch_alerts, one_outbox, zalo_bot
     s = get_settings()
     if not s.debt_reminder or not s.zalo_bot_token.strip():
+        return 0
+    if one_outbox.one_decides():  # ONE quyết khách nào được nhắc nợ (Thu nợ), app không gửi danh sách riêng.
         return 0
     now = now or dashboard._now()
     if not due(session, now):

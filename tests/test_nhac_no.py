@@ -100,6 +100,13 @@ def test_sends_once_a_week_to_linked_accountant_only(db, people, monkeypatch):
     assert svc.run_once(db, now=AT + timedelta(days=14), sender=send) == 0
     _on(monkeypatch, zalo_bot_token='')
     assert svc.run_once(db, now=AT + timedelta(days=14), sender=send) == 0
+    # ONE quyết khách nhắc nợ (TUẤN 14/12/2026): app không gửi danh sách riêng; tắt lại thì gửi như cũ.
+    from app import one_outbox
+    _on(monkeypatch)
+    monkeypatch.setattr(one_outbox, 'one_decides', lambda: True)
+    assert svc.run_once(db, now=AT + timedelta(days=14), sender=send) == 0
+    monkeypatch.setattr(one_outbox, 'one_decides', lambda: False)
+    assert svc.run_once(db, now=AT + timedelta(days=14), sender=send) == 1
 
 
 def test_preview_and_test_send_director_only(db, people, client, monkeypatch):

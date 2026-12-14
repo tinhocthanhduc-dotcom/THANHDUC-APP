@@ -89,7 +89,9 @@ def run_once(session, now=None, sender=None) -> int:
             d = production_report.build(session, start, end, now)
             if d['orders']:
                 count += _send(session, people, f'bc-sx:{monday}', production_report.render_text(d, dispatch_alerts.base_url()), 'san_xuat', sender)
-    if s.ink_call_zalo and _due(session, now, s.ink_call_time):
+    from . import one_outbox
+    # ONE quyết khách nào được nhắc mực (TUẤN 14/12/2026): app thôi gửi danh sách riêng cho kinh doanh.
+    if s.ink_call_zalo and not one_outbox.one_decides() and _due(session, now, s.ink_call_time):
         people = [(u, c) for u, c in ink_recipients(session) if session.get(DispatchZaloSent, (f'nhac-muc:{monday}', u.id)) is None]
         if people:
             data = ink_rhythm.collect(session, today)

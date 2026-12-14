@@ -125,7 +125,8 @@ def batches(request: Request, user: User = Depends(web_user), session: Session =
     users = dict(session.execute(select(User.id, User.full_name)).all())
     return render(request, 'zns_dot.jinja', rows=rows, kinds=svc.KINDS, statuses=svc.BATCH_STATUS, tones=TONES, users=users,
                   counts=svc.counts, state=svc.state(cfg), states=STATES, director='director' in user.roles and user.active,
-                  ready={k: bool(getattr(cfg, svc.TEMPLATE_FIELD[k])) for k in svc.KINDS}, err=request.query_params.get('loi', ''))
+                  ready={k: bool(getattr(cfg, svc.TEMPLATE_FIELD[k])) for k in svc.KINDS},
+                  one_owned={k: svc.one_owned(k) for k in svc.KINDS}, err=request.query_params.get('loi', ''))
 
 
 @router.post(DOT + '/moi')
@@ -148,6 +149,7 @@ def batch_page(request: Request, batch_id: int, user: User = Depends(web_user), 
     return render(request, 'zns_dot_chi_tiet.jinja', batch=batch, kinds=svc.KINDS, statuses=svc.BATCH_STATUS, mstatuses=svc.MESSAGE_STATUS,
                   tones=TONES, names=names, users=users, n=svc.counts(batch), preview=svc.preview,
                   director='director' in user.roles and user.active, hours=svc.SEND_HOURS,
+                  one_stop=batch.status == 'TAM_DUNG' and svc.one_owned(batch.kind),
                   msg=request.query_params.get('ok', ''), err=request.query_params.get('loi', ''))
 
 

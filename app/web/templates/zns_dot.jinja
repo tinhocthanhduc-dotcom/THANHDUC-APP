@@ -6,8 +6,8 @@
 {% if err %}<p class="alert bad" role="alert">{{ err }}</p>{% endif %}
 <section class="card zns-new">
 {% for k, label in kinds.items() %}<form method="post" action="/zalo-oa/dot/moi"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="kind" value="{{ k }}">
-<button class="btn btn-new"{% if not ready[k] %} disabled{% endif %}>Lập đợt {{ label|lower }}</button>{% if not ready[k] %}<small class="hint"> Chưa có mẫu Zalo duyệt.</small>{% endif %}</form>{% endfor %}
-<p class="hint">Hỏi thăm: phiếu sửa xong 2–7 ngày trước. Nhắc mực: khách ở tab Cần gọi của Khách lâu chưa gọi mực. Mỗi khách tối đa 1 tin mỗi 7 ngày; khách đã báo không nhận thì không bao giờ lên danh sách.</p>
+<button class="btn btn-new"{% if not ready[k] or one_owned[k] %} disabled{% endif %}>Lập đợt {{ label|lower }}</button>{% if one_owned[k] %}<small class="hint"> Office AI ONE đang quyết khách nhắc mực và gửi qua Zalo.</small>{% elif not ready[k] %}<small class="hint"> Chưa có mẫu Zalo duyệt.</small>{% endif %}</form>{% endfor %}
+<p class="hint">Hỏi thăm: phiếu sửa xong 2–7 ngày trước. Nhắc mực: khách ở tab Cần gọi của Khách lâu chưa gọi mực. Mỗi khách tối đa 1 tin mỗi 7 ngày, tính cả tin Office AI ONE gửi; khách đã báo không nhận thì không bao giờ lên danh sách.</p>
 </section>
 <section class="card list-frame">
 {% if rows %}<div class="table-scroll"><table class="list-table lt-cards">
