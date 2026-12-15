@@ -32,7 +32,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from . import audit
+from . import audit, one_switches
 from .config import get_settings
 from .errors import BusinessError
 from .models import (Customer, CustomerMessage, CustomerPhone, OneOutbox, ServiceTicket, User, ZaloChat, ZaloOaConfig, ZnsBatch, ZnsBlock,
@@ -446,6 +446,16 @@ def one_owned(kind: str) -> bool:
 ONE_NOTE = 'Office AI ONE quyết nhắc mực, đợt này không gửi tiếp.'
 
 
+# Loại đợt ZNS của app → loại tin ở công tắc Tin gửi đi của ONE. Nhắc mực do ONE quyết (one_owned) nên không có ở đây.
+ONE_KIND = {'HOI_THAM': 'zns_followup'}
+
+
+def _log(logged: list, one_kind: str | None, msg: ZnsMessage, status: str, reason: str | None = None) -> None:
+    if one_kind:
+        logged.append(one_switches.item(f'zns-{msg.id}', one_kind, 'zns', status, customer_code=msg.customer_code,
+                                        reason=reason))
+
+
 def check_kind_allowed(kind: str) -> None:
     if one_owned(kind):
         raise BusinessError('ONE_DECIDES', 'Nhắc mực do Office AI ONE quyết khách và gửi qua Zalo, app không lập đợt riêng '
@@ -572,6 +582,11 @@ def send_batch(session: Session, batch_id: int, sender=None, now_fn=None) -> Zns
         session.commit()
     ids = list(session.scalars(select(ZnsMessage.id).where(ZnsMessage.batch_id == batch.id, ZnsMessage.status == 'CHO').order_by(ZnsMessage.id)))
     stop = ''
+    one_kind = ONE_KIND.get(batch.kind)
+    logged = []
+    if one_kind and ids and not one_switches.allowed(one_kind, now_fn()):
+        # Công tắc Tin gửi đi ở ONE đang tắt (hoặc không hỏi được ONE): tạm dừng đợt, tin giữ nguyên chờ Gửi tiếp.
+        ids, stop = [], one_switches.reason_off(one_kind)
     for mid in ids:
         if not in_hours(now_fn()):
             stop = f'Hết giờ gửi ({SEND_HOURS[1]}:00). Giám đốc bấm Gửi tiếp trong giờ.'
@@ -585,10 +600,12 @@ def send_batch(session: Session, batch_id: int, sender=None, now_fn=None) -> Zns
         if session.get(ZnsBlock, msg.phone) is not None:
             msg.status, msg.error = 'BO', 'Khách đã báo không nhận tin.'
             session.commit()
+            _log(logged, one_kind, msg, 'blocked', 'opt_out')
             continue
         if _one_recent(session, [msg.customer_code], now_fn()):  # khách vừa nhận tin ONE sau khi lập đợt
             msg.status, msg.error = 'BO', 'Khách vừa nhận tin Office AI ONE trong 7 ngày.'
             session.commit()
+            _log(logged, one_kind, msg, 'blocked', 'rule_7d')
             continue
         try:
             token = access_token(session)
@@ -600,6 +617,7 @@ def send_batch(session: Session, batch_id: int, sender=None, now_fn=None) -> Zns
         ok, info, code = sender(token, msg, batch.template_id)
         if ok:
             msg.status, msg.msg_id, msg.sent_at, msg.error = 'DA_GUI', info[:64], _now(), ''
+            _log(logged, one_kind, msg, 'sent')
         elif code in STOP_ERRORS:
             msg.status, msg.error = 'CHO', info  # gửi lại được sau khi sửa
             session.commit()
@@ -607,7 +625,9 @@ def send_batch(session: Session, batch_id: int, sender=None, now_fn=None) -> Zns
             break
         else:
             msg.status, msg.error = 'LOI', info
+            _log(logged, one_kind, msg, 'failed', 'zalo_error')
         session.commit()
+    one_switches.report(logged)
     session.refresh(batch)
     if stop:
         batch.status, batch.note = 'TAM_DUNG', stop[:500]

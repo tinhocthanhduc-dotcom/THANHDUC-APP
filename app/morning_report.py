@@ -382,8 +382,15 @@ def run_once(session, now=None, sender=None) -> int:
     use_one, one_text = _one_text(now)
     if use_one and one_text == '':
         return 0
+    # Công tắc Tin gửi đi ở ONE (TUẤN 15/12/2026): tắt bản tin sáng = sáng nay không gửi gì; tắt bản dự phòng = ONE
+    # chưa có bản tin thì thôi, không gửi bản của app.
+    from . import one_switches
+    kind = 'morning_brief' if one_text else 'morning_brief_backup'
+    if use_one and (not one_switches.allowed('morning_brief', now) or not one_switches.allowed(kind, now)):
+        return 0
     send = sender or zalo_bot.send_text
     count = 0
+    logged = []
     for user, chat in people:
         if one_text:
             body = one_text
@@ -399,6 +406,11 @@ def run_once(session, now=None, sender=None) -> int:
         row.message_id = getattr(msg, 'id', None)
         session.commit()
         count += 1
+        if use_one:
+            failed = getattr(msg, 'status', '') == 'LOI'
+            logged.append(one_switches.item(f'brief-{today.isoformat()}-{user.id}', kind, 'zalo',
+                                            'failed' if failed else 'sent', at=now, reason='zalo_error' if failed else None))
+    one_switches.report(logged)
     return count
 
 
