@@ -166,3 +166,16 @@ def test_goi_one_dung_khoa_va_duong(monkeypatch):
     assert seen[0][:3] == ('POST', 'http://one-api:8000/ext/v1/outbox/take', 'Bearer one_app_abc')
     assert seen[1][:2] == ('POST', f'http://one-api:8000/ext/v1/outbox/{ID1}/result')
     assert seen[1][3] == b'{"result": "sent", "app_ref": "12"}'
+
+
+def test_compose_passes_every_one_setting():
+    """Mọi biến TD_ONE_* trong deploy/env.example phải được compose truyền vào container api
+    (lỗi 15/12/2026: TD_ONE_QUYET_NHAC có trong .env nhưng container không thấy)."""
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).resolve().parents[1] / 'deploy'
+    keys = set(re.findall(r'^#?\s*(TD_ONE_[A-Z_]+)=', (root / 'env.example').read_text(), re.M))
+    compose = (root / 'docker-compose.yml').read_text()
+    assert 'TD_ONE_QUYET_NHAC' in keys
+    missing = [k for k in sorted(keys) if f'{k}: ${{{k}' not in compose]
+    assert missing == []

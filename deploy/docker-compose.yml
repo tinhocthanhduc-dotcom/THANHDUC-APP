@@ -40,10 +40,14 @@ services:
       TD_DOT_CLOCK_SKEW_SECONDS: ${TD_DOT_CLOCK_SKEW_SECONDS:-300}
       # Office AI ONE (docs/one-api.md): cổng chỉ đọc /one/v1. Mặc định tắt; bật bằng TD_ONE_API_ENABLED=true trong deploy/.env.
       TD_ONE_API_ENABLED: ${TD_ONE_API_ENABLED:-false}
+      TD_ONE_RATE_PER_MIN: ${TD_ONE_RATE_PER_MIN:-120}
+      TD_ONE_RATE_PER_DAY: ${TD_ONE_RATE_PER_DAY:-20000}
       # Gửi Zalo tin anh duyệt trong ONE (docs/one-gui-zalo.md). Trống thì không chạy; cần thêm deploy/docker-compose.one.yml.
       TD_ONE_URL: ${TD_ONE_URL:-}
       TD_ONE_OUTBOX_KEY: ${TD_ONE_OUTBOX_KEY:-}
       TD_ONE_ZALO_INQUIRIES: ${TD_ONE_ZALO_INQUIRIES:-true}
+      # ONE quyết, app chỉ gửi (#524/#525): tắt nhắc trùng, báo cáo sáng là bản tin ONE.
+      TD_ONE_QUYET_NHAC: ${TD_ONE_QUYET_NHAC:-false}
     networks:
       default:
       # Mạng riêng cho ONE: chỉ có api (tên thanhduc-api), không có db; ONE gọi http://thanhduc-api:8000/one/v1.
