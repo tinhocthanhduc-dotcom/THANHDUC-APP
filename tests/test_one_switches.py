@@ -25,7 +25,7 @@ def clean_cache():
 @pytest.fixture
 def one(monkeypatch):
     """ONE giả: công tắc trả về theo state['switches'] (Exception = không hỏi được), ghi lại các lần báo."""
-    state = dict(switches={}, calls=[], logs=[])
+    state = dict(switches={}, calls=[], logs=[], take=dict(paused=False, items=[]), results=[])
 
     def fake(method, path, body=None, timeout=15):
         state['calls'].append((method, path))
@@ -36,6 +36,11 @@ def one(monkeypatch):
         if path == '/ext/v1/sent-log':
             state['logs'].extend(body['items'])
             return {'stored': len(body['items']), 'repeated': 0}
+        if path == '/ext/v1/followups/take':
+            return state['take']
+        if path.startswith('/ext/v1/followups/') and path.endswith('/result'):
+            state['results'].append((path.split('/')[4], body['result']))
+            return {'ok': True}
         raise AssertionError(path)
     monkeypatch.setattr(one_outbox, '_request', fake)
     monkeypatch.setattr(one_outbox, 'one_decides', lambda: True)
@@ -71,10 +76,18 @@ def test_item_shape_has_no_text():
                   'at': '2026-12-15T03:00:00+00:00', 'customer_code': 'KTD-000001', 'reason': 'rule_7d'}
 
 
+REF = '0b8f2a8e-1111-4c5d-9e0f-123456789abc'
+
+
+def _hand(one, t, ref=REF):
+    """ONE giao app lượt hỏi thăm phiếu t (0130: ONE chọn khách khi one_decides)."""
+    one['take'] = dict(paused=False, items=[dict(id=ref, ticket_external_id=str(t.id), customer_code=t.customer_code)])
+
+
 def test_zns_paused_keeps_messages_then_sends_and_reports(db, zp, one):  # noqa: F811
     p = zp
     _connect(db)
-    _ticket(db, p, 'KTD-000001', 3)
+    _hand(one, _ticket(db, p, 'KTD-000001', 3))
     batch = zsvc.create_batch(db, p['sales'], 'HOI_THAM')
     zsvc.approve(db, p['director'], batch.id)
     one['switches'] = {'zns_followup': False}
@@ -100,7 +113,7 @@ def test_zns_paused_keeps_messages_then_sends_and_reports(db, zp, one):  # noqa:
 def test_zns_unreachable_one_does_not_send(db, zp, one):  # noqa: F811
     p = zp
     _connect(db)
-    _ticket(db, p, 'KTD-000001', 3)
+    _hand(one, _ticket(db, p, 'KTD-000001', 3))
     batch = zsvc.create_batch(db, p['sales'], 'HOI_THAM')
     zsvc.approve(db, p['director'], batch.id)
     one['switches'] = one_outbox.OneError('Không gọi được ONE: URLError')

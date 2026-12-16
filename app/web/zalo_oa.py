@@ -137,7 +137,7 @@ def auto_page(request: Request, user: User = Depends(web_user), session: Session
     session.commit()
     stats = auto.month_stats(session)
     return render(request, 'zns_tu_gui.jinja', cfg=cfg, state=svc.state(cfg), states=STATES, tabs=_tabs(session, AUTO), kinds=auto.KINDS,
-                  field=auto.TEMPLATE_FIELD, is_on=auto.is_on, price=auto.PRICE, when=auto.WHEN, stats=stats,
+                  field=auto.TEMPLATE_FIELD, is_on=auto.is_on, price=auto.PRICE, when=auto.when_labels(), one_on=svc.one_picks_followups(), stats=stats,
                   wallet=auto.wallet_left(session, cfg), today=auto.sent_today(session, auto._now()),
                   previews={k: auto.preview(k, auto.SAMPLE[k]) for k in auto.KINDS}, hours=svc.SEND_HOURS,
                   msg=request.query_params.get('ok', ''), err=request.query_params.get('loi', ''))

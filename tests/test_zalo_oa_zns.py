@@ -274,8 +274,12 @@ def test_one_decides_blocks_ink_batch_keeps_hoi_tham(client, db, zp, monkeypatch
     service_login(client, p['sales'])
     page = client.get('/zalo-oa/dot').text
     assert 'Office AI ONE đang quyết khách nhắc mực' in page
-    _ticket(db, p, 'KTD-000001', 3)
-    assert svc.create_batch(db, p['sales'], 'HOI_THAM').messages     # hỏi thăm sau sửa app vẫn làm
+    t = _ticket(db, p, 'KTD-000001', 3)
+    ref = '0b8f2a8e-1111-4c5d-9e0f-123456789abc'
+    monkeypatch.setattr(one_outbox, '_request', lambda method, path, body=None, timeout=15: dict(
+        paused=False, items=[dict(id=ref, ticket_external_id=str(t.id), customer_code='KTD-000001')]))
+    (msg,) = svc.create_batch(db, p['sales'], 'HOI_THAM').messages   # 0130: hỏi thăm vẫn lập đợt, khách do ONE chọn
+    assert msg.one_ref == ref and msg.ticket_id == t.id
 
 
 def test_one_message_counts_in_gap(db, zp):

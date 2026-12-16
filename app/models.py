@@ -2663,6 +2663,7 @@ class ZnsMessage(Base):
                       CheckConstraint('(batch_id is not null) or (kind is not null)', name='ck_zns_messages_batch_or_kind'),
                       CheckConstraint('kind is null or ' + _in('kind', ZNS_AUTO_KINDS), name='ck_zns_messages_kind'),
                       UniqueConstraint('tracking_id', name='uq_zns_messages_tracking'),
+                      UniqueConstraint('one_ref', name='uq_zns_messages_one_ref'),
                       Index('ix_zns_messages_customer', 'customer_code', 'created_at'),
                       Index('ix_zns_messages_ticket', 'ticket_id'),
                       Index('uq_zns_auto_order', 'kind', 'order_id', unique=True,
@@ -2685,6 +2686,8 @@ class ZnsMessage(Base):
     price: Mapped[int] = mapped_column(Integer, default=0, server_default='0')  # 0129 phí Zalo của tin đã gửi (VNĐ)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    one_ref: Mapped[str | None] = mapped_column(String(40))  # 0130 mã lượt hỏi thăm Office AI ONE chọn
+    one_reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 0130 đã báo ONE kết quả
     batch: Mapped[ZnsBatch | None] = relationship(back_populates='messages')
 
 

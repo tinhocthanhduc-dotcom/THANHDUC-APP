@@ -73,3 +73,22 @@ công tắc, mặc định tắt; chỉ gửi việc xảy ra **sau** lúc bật
   kết nối xong đổi lại.
 
 Quay lại: `alembic downgrade 0128` (xóa nhật ký tin tự gửi, bỏ cột mới; tin đã gửi vẫn ở phía Zalo).
+
+## Nối Office AI ONE (TUẤN 16/12/2026, migration 0130)
+
+Chỉ có hiệu lực khi app đã nối ONE và ONE quyết (`one_outbox.one_decides()`: `TD_ONE_QUYET_NHAC=true` + `TD_ONE_URL` + khóa).
+Chưa nối thì mọi thứ như mục trên.
+
+- **Hỏi thăm sau sửa: ONE chọn khách.** ONE (ONE-164, `review_asks` kênh zns) giữ luật: phiếu hoàn thành 2–7 ngày, mỗi khách
+  tối đa 1 lần/90 ngày, ≤30/ngày, không trùng khách nhân viên vừa xin đánh giá Google. App gọi `POST /ext/v1/followups/take`
+  (trong giờ gửi, khi công tắc Hỏi thăm ở app đang bật; đợt duyệt tay cũng lấy từ đây), lưu mã lượt vào `zns_messages.one_ref`,
+  gửi như thường, rồi báo `POST /ext/v1/followups/{id}/result`: `sent` / `failed` / `blocked` / `no_phone` / `dropped`.
+  Khách app không gửi được (không có di động, số chặn, đã có tin 7 ngày, phiếu không có) báo ONE ngay. ONE giao lại lượt đã xếp
+  thì app không gửi lần hai. Báo lỗi mạng thì vòng nền báo lại (`one_reported_at` trống). Tin trong đợt chờ duyệt chỉ báo khi
+  đợt xong hoặc bị bỏ.
+- **Công tắc Tin gửi đi của ONE cho cả 3 mẫu**: Xác nhận đơn = `zns_order_confirm`, Báo sửa xong = `zns_repair_done`, Hỏi thăm =
+  `zns_followup`. Tắt ở ONE → tin giữ Chờ (quá 3 ngày tự bỏ); không hỏi được ONE → không gửi tin cho khách. Gửi xong / lỗi báo
+  ONE qua `sent-log`.
+- Cần ONE bản có migration 089 (ONE-164) trước, nếu không ONE không biết `zns_order_confirm` → xác nhận đơn bị giữ.
+
+Quay lại: `alembic downgrade 0129` (bỏ `one_ref`, `one_reported_at`; lượt ONE chưa báo tự hết hạn bên ONE).
