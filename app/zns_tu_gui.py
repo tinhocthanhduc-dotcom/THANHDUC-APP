@@ -36,7 +36,7 @@ PARAMS = {'DON_HANG': ('customer_name', 'ma_don', 'san_pham', 'tong_tien'),
           'HOI_THAM': oa.PARAMS['HOI_THAM']}
 PRICE = {'DON_HANG': 300, 'SUA_XONG': 300, 'HOI_THAM': 800}  # đơn giá Zalo ghi ở danh sách mẫu 16/12/2026
 WHEN = {'DON_HANG': 'Chốt đơn bán', 'SUA_XONG': 'Sửa xong, chờ trả máy', 'HOI_THAM': '9:00, 2 ngày sau khi hoàn thành'}
-SAMPLE = {'DON_HANG': dict(customer_name='Anh Tuấn', ma_don='DB-26-00001', san_pham='Mực in thử và 1 mặt hàng khác', tong_tien='100000'),
+SAMPLE = {'DON_HANG': dict(customer_name='Anh Tuấn', ma_don='DB-26-00001', san_pham='Mực in thử và 1 mặt hàng khác', tong_tien=100000),
           'SUA_XONG': dict(customer_name='Anh Tuấn', ma_phieu='DV-26-00001', ten_may='Máy in thử', ngay_xong='16/12/2026'),
           'HOI_THAM': oa.SAMPLE['HOI_THAM']}
 ORDER_DONE = ('DA_CHOT', 'GIAO_MOT_PHAN', 'DA_GIAO')
@@ -218,7 +218,7 @@ def queue_orders(session: Session, cfg: ZaloOaConfig, now: datetime) -> int:
         customer = session.get(Customer, o.customer_code)
         phone = oa._phones(session, [o.customer_code]).get(o.customer_code)
         params = dict(customer_name=oa._name(customer) if customer else '', ma_don=o.number, san_pham=_products(session, o),
-                      tong_tien=str(int(o.total or 0)))
+                      tong_tien=int(o.total or 0))  # mẫu 684279: tong_tien kiểu số
         n += _add(session, 'DON_HANG', o.customer_code, phone, params, now, order_id=o.id) is not None
     return n
 
