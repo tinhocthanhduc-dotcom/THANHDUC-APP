@@ -3,18 +3,21 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import zalo_oa as svc
+from .. import zns_tu_gui as auto
 from ..db import get_session
 from ..errors import BusinessError
-from ..models import Customer, User, ZnsBatch
-from . import checked_form, nav, render, web_user
+from ..models import Customer, SalesOrder, ServiceTicket, User, ZnsBatch, ZnsMessage
+from . import checked_form, nav, paging, render, web_user
 
 router = APIRouter()
 PATH = '/zalo-oa'
 DOT = '/zalo-oa/dot'
+AUTO = '/zalo-oa/tu-gui'
+LOG = '/zalo-oa/nhat-ky'
 STATES = {'CHUA_CAI': ('Chưa cài app Zalo', 'nhap'), 'CHUA_KET_NOI': ('Chưa kết nối', 'cho'),
           'DA_KET_NOI': ('Đã kết nối', 'xong'), 'MAT': ('Mất kết nối, bấm Kết nối lại', 'huy')}
 TONES = {'CHO_DUYET': 'cho', 'DANG_GUI': 'cho', 'TAM_DUNG': 'huy', 'XONG': 'xong', 'DA_BO': 'nhap',
@@ -36,7 +39,8 @@ def settings_page(request: Request, user: User = Depends(web_user), session: Ses
     nav.check_access(user, PATH)
     cfg = svc.config(session)
     session.commit()
-    return render(request, 'zalo_oa.jinja', cfg=cfg, state=svc.state(cfg), states=STATES, kinds=svc.KINDS,
+    return render(request, 'zalo_oa.jinja', cfg=cfg, state=svc.state(cfg), states=STATES, kinds=svc.KINDS, tabs=_tabs(session, PATH),
+                  auto_params=auto.PARAMS, auto_kinds=auto.KINDS,
                   callback=svc.redirect_uri(_base(request)), params=svc.PARAMS, msg=request.query_params.get('ok', ''),
                   err=request.query_params.get('loi', ''))
 
@@ -47,7 +51,8 @@ def settings_save(form=Depends(checked_form), user: User = Depends(web_user), se
     try:
         svc.save_settings(session, user, app_id=str(form.get('app_id', '')), secret=str(form.get('secret', '')),
                           verify=str(form.get('verify', '')), template_hoi_tham=str(form.get('template_hoi_tham', '')),
-                          template_nhac_muc=str(form.get('template_nhac_muc', '')), version=form.get('version'))
+                          template_nhac_muc=str(form.get('template_nhac_muc', '')), version=form.get('version'),
+                          template_don_hang=form.get('template_don_hang'), template_sua_xong=form.get('template_sua_xong'))
     except BusinessError as exc:
         session.rollback()
         return _back(PATH, loi=exc.message)
@@ -83,8 +88,10 @@ def check_templates(form=Depends(checked_form), user: User = Depends(web_user), 
     cfg = svc.config(session)
     notes = []
     try:
-        for kind, label in svc.KINDS.items():
-            tid = getattr(cfg, svc.TEMPLATE_FIELD[kind])
+        checks = [(k, label, svc.TEMPLATE_FIELD[k], svc.PARAMS[k]) for k, label in svc.KINDS.items()]
+        checks += [(k, label, auto.TEMPLATE_FIELD[k], auto.PARAMS[k]) for k, label in auto.KINDS.items() if k != 'HOI_THAM']
+        for kind, label, field, params in checks:
+            tid = getattr(cfg, field)
             if not tid:
                 notes.append(f'{label}: chưa có Template ID.')
                 continue
@@ -92,8 +99,8 @@ def check_templates(form=Depends(checked_form), user: User = Depends(web_user), 
             if not info['ok']:
                 notes.append(f'{label}: Zalo báo {info["message"]}.')
                 continue
-            missing = [p for p in svc.PARAMS[kind] if p not in info['params']]
-            extra = [p for p in info['params'] if p not in svc.PARAMS[kind]]
+            missing = [p for p in params if p not in info['params']]
+            extra = [p for p in info['params'] if p not in params]
             line = f'{label}: {info["name"] or tid}, trạng thái {info["status"] or "?"}.'
             if missing or extra:
                 line += f' Lệch tham số (thiếu: {", ".join(missing) or "không"}; thừa: {", ".join(extra) or "không"}). Báo em sửa trước khi gửi.'
@@ -113,6 +120,97 @@ def send_test(form=Depends(checked_form), user: User = Depends(web_user), sessio
     except BusinessError as exc:
         return _back(PATH, loi=exc.message)
     return _back(PATH, ok='Zalo đã nhận tin gửi thử. Anh mở Zalo trên điện thoại xem tin.')
+
+
+# ---------- tin tự gửi (0129, TUẤN duyệt mẫu 16/12/2026) ----------
+
+def _tabs(session: Session, on: str) -> list[dict]:
+    n = session.query(ZnsMessage).count()
+    return [dict(label='Tin tự gửi', href=AUTO, on=on == AUTO), dict(label='Nhật ký tin', href=LOG, n=n, on=on == LOG),
+            dict(label='Kết nối', href=PATH, on=on == PATH)]
+
+
+@router.get(AUTO)
+def auto_page(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    nav.check_access(user, PATH)
+    cfg = svc.config(session)
+    session.commit()
+    stats = auto.month_stats(session)
+    return render(request, 'zns_tu_gui.jinja', cfg=cfg, state=svc.state(cfg), states=STATES, tabs=_tabs(session, AUTO), kinds=auto.KINDS,
+                  field=auto.TEMPLATE_FIELD, is_on=auto.is_on, price=auto.PRICE, when=auto.WHEN, stats=stats,
+                  wallet=auto.wallet_left(session, cfg), today=auto.sent_today(session, auto._now()),
+                  previews={k: auto.preview(k, auto.SAMPLE[k]) for k in auto.KINDS}, hours=svc.SEND_HOURS,
+                  msg=request.query_params.get('ok', ''), err=request.query_params.get('loi', ''))
+
+
+@router.post(AUTO + '/cong-tac')
+def auto_switch(form=Depends(checked_form), user: User = Depends(web_user), session: Session = Depends(get_session)):
+    nav.check_access(user, PATH)
+    kind, on = str(form.get('kind', '')), str(form.get('on', '')) == '1'
+    try:
+        auto.set_switch(session, user, kind, on, form.get('version'))
+    except BusinessError as exc:
+        session.rollback()
+        return _back(AUTO, loi=exc.message)
+    label = auto.KINDS.get(kind, '')
+    return _back(AUTO, ok=f'Đã {"bật" if on else "tắt"} tự gửi "{label}".')
+
+
+@router.post(AUTO + '/gioi-han')
+def auto_limits(form=Depends(checked_form), user: User = Depends(web_user), session: Session = Depends(get_session)):
+    nav.check_access(user, PATH)
+    try:
+        auto.save_limits(session, user, form.get('daily_max', ''), form.get('wallet', ''), form.get('version'))
+    except BusinessError as exc:
+        session.rollback()
+        return _back(AUTO, loi=exc.message)
+    return _back(AUTO, ok='Đã lưu.')
+
+
+@router.post(AUTO + '/gui-tiep')
+def auto_resume(form=Depends(checked_form), user: User = Depends(web_user), session: Session = Depends(get_session)):
+    nav.check_access(user, PATH)
+    auto.resume(session, user)
+    return _back(AUTO, ok='App gửi tiếp các tin đang chờ trong vòng 1 phút.')
+
+
+@router.post(AUTO + '/gui-thu')
+def auto_test(form=Depends(checked_form), user: User = Depends(web_user), session: Session = Depends(get_session)):
+    nav.check_access(user, PATH)
+    try:
+        auto.send_test(session, user, str(form.get('kind', '')), str(form.get('phone', '')))
+    except BusinessError as exc:
+        return _back(AUTO, loi=exc.message)
+    return _back(AUTO, ok='Zalo đã nhận tin gửi thử. Anh mở Zalo trên điện thoại xem tin.')
+
+
+LOG_FILTERS = {'': None, 'gui': ('DA_GUI',), 'cho': ('CHO', 'DANG'), 'bo': ('BO',), 'loi': ('LOI',)}
+
+
+@router.get(LOG)
+def log_page(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    nav.check_access(user, PATH)
+    qp = request.query_params
+    tt = qp.get('tt', '') if qp.get('tt', '') in LOG_FILTERS else ''
+    counts = dict(session.execute(select(ZnsMessage.status, func.count()).group_by(ZnsMessage.status)).all())
+    stmt = select(ZnsMessage)
+    if LOG_FILTERS[tt]:
+        stmt = stmt.where(ZnsMessage.status.in_(LOG_FILTERS[tt]))
+    total = session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    fee = session.scalar(select(func.coalesce(func.sum(ZnsMessage.price), 0)).where(ZnsMessage.status == 'DA_GUI',
+                                                                                   ZnsMessage.sent_at >= auto.month_start(auto._now()))) or 0
+    page = paging.build(qp.get('trang'), qp.get('so'), total, dict(tt=tt))
+    rows = list(session.scalars(stmt.order_by(ZnsMessage.id.desc()).offset(page['offset']).limit(page['size'])))
+    names = dict(session.execute(select(Customer.code, Customer.name).where(Customer.code.in_([m.customer_code for m in rows] or ['']))).all())
+    orders = dict(session.execute(select(SalesOrder.id, SalesOrder.number).where(SalesOrder.id.in_([m.order_id for m in rows if m.order_id] or [0]))).all())
+    tickets = dict(session.execute(select(ServiceTicket.id, ServiceTicket.number).where(ServiceTicket.id.in_([m.ticket_id for m in rows if m.ticket_id] or [0]))).all())
+    n = lambda *st: sum(counts.get(s, 0) for s in st)  # noqa: E731
+    tabs = [dict(label='Tất cả', n=sum(counts.values()), href=LOG, on=tt == ''), dict(label='Đã gửi', n=n('DA_GUI'), href=LOG + '?tt=gui', on=tt == 'gui'),
+            dict(label='Chờ gửi', n=n('CHO', 'DANG'), href=LOG + '?tt=cho', on=tt == 'cho'), dict(label='Bỏ qua', n=n('BO'), href=LOG + '?tt=bo', on=tt == 'bo'),
+            dict(label='Lỗi', n=n('LOI'), href=LOG + '?tt=loi', on=tt == 'loi')]
+    return render(request, 'zns_nhat_ky.jinja', rows=rows, names=names, orders=orders, tickets=tickets, page=page, ltabs=tabs,
+                  tabs=_tabs(session, LOG), mstatuses=svc.MESSAGE_STATUS, tones=TONES, label=auto.label, fee=fee,
+                  in_hours=svc.in_hours(auto._now()))
 
 
 # ---------- đợt tin ----------

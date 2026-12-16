@@ -1,0 +1,41 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}Tin ZNS tự gửi{% endblock %}
+{% block main %}<div class="page-wide zoa-page zta-page">
+{# ZNS tự gửi (TUẤN duyệt mẫu 16/12/2026): mỗi mẫu một công tắc, mặc định tắt; chỉ giám đốc. #}
+{% call ui.page_head('Zalo OA', sub='App tự gửi tin Zalo theo số điện thoại khách. Lỗi Zalo không bao giờ chặn chốt đơn hay phiếu.', badge_label=states[state][0], badge_tone=states[state][1]) %}<a class="btn btn-ghost" href="/zalo-oa/dot">Đợt tin ZNS ›</a>{% endcall %}
+{{ ui.hub_tabs(tabs, 'Zalo OA') }}
+{% if err %}<p class="alert bad" role="alert">{{ err }}</p>{% endif %}
+{% if msg %}<p class="alert ok" role="status">{{ msg }}</p>{% endif %}
+{% if cfg.auto_paused %}<section class="card zta-paused" role="alert"><b>Tự gửi đang dừng:</b> {{ cfg.auto_paused }}
+<form method="post" action="/zalo-oa/tu-gui/gui-tiep"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><button class="btn btn-ok">Gửi tiếp</button></form></section>{% endif %}
+{% if state != 'DA_KET_NOI' %}<p class="alert bad">Zalo OA chưa kết nối. Vào tab <a href="/zalo-oa">Kết nối</a> trước rồi mới bật tự gửi.</p>{% endif %}
+
+<div class="zta-kpi">
+<div class="card"><small>Đã gửi tháng này</small><strong>{{ stats.n }} tin</strong></div>
+<div class="card"><small>Phí tháng này</small><strong>{{ stats.fee|money }}đ</strong></div>
+<div class="card"><small>Ví ZNS ước còn</small><strong>{% if wallet is none %}—{% else %}{{ wallet|money }}đ{% endif %}</strong></div>
+</div>
+
+<div class="zta-cards">
+{% for k, label in kinds.items() %}{% set on = is_on(cfg, k) %}{% set got = stats.by.get(k, {'n': 0, 'fee': 0}) %}
+<section class="card zta-card" id="mau-{{ k|lower }}">
+<div class="zta-head"><div><h2>{{ label }}</h2>{{ ui.badge('Đang bật' if on else 'Đang tắt', 'xong' if on else 'nhap') }}</div>
+<form method="post" action="/zalo-oa/tu-gui/cong-tac"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ cfg.version }}"><input type="hidden" name="kind" value="{{ k }}"><input type="hidden" name="on" value="{{ '0' if on else '1' }}">
+<button class="zta-sw{{ ' on' if on }}" role="switch" aria-checked="{{ 'true' if on else 'false' }}" aria-label="{{ 'Tắt' if on else 'Bật' }} tự gửi {{ label }}"><span></span></button></form></div>
+<dl class="zta-kv"><dt>Mẫu Zalo</dt><dd>{{ cfg[field[k]] or 'Chưa có Template ID' }}</dd><dt>Gửi khi</dt><dd>{{ when[k] }}</dd><dt>Đơn giá</dt><dd>{{ price[k]|money }}đ</dd><dt>Tháng này</dt><dd>{{ got.n }} tin · {{ got.fee|money }}đ</dd></dl>
+<details class="zta-more"><summary>Xem mẫu tin và gửi thử</summary>
+<p class="zta-prev">{{ previews[k] }}</p>
+<form method="post" action="/zalo-oa/tu-gui/gui-thu" class="zta-test"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="kind" value="{{ k }}">
+<input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="15" placeholder="Số Zalo của anh" aria-label="Số Zalo nhận tin thử" required><button class="btn">Gửi thử</button></form>
+<p class="hint">Tin thử dùng dữ liệu mẫu, tốn phí như tin thật.</p></details>
+</section>{% endfor %}
+</div>
+
+<section class="card zta-limits">
+<form method="post" action="/zalo-oa/tu-gui/gioi-han" class="zta-lim-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ cfg.version }}">
+<label><b>Giới hạn tin tự gửi mỗi ngày</b><input name="daily_max" value="{{ cfg.auto_daily_max }}" inputmode="numeric" maxlength="3" required></label>
+<label><b>Số dư ví ZNS lúc nạp</b> <small>{% if cfg.wallet_since %}(ghi {{ cfg.wallet_since|vn_date }}){% endif %}</small><input name="wallet" value="{{ cfg.wallet_amount|money if cfg.wallet_amount else '' }}" inputmode="numeric" data-money placeholder="100.000"></label>
+<button class="btn btn-ok">Lưu</button></form>
+<p class="hint">Hôm nay đã tự gửi {{ today }}/{{ cfg.auto_daily_max }} tin. Giờ gửi {{ hours[0] }}:00–{{ hours[1] }}:00, chốt đơn ngoài giờ thì sáng hôm sau gửi. Tắt công tắc thì tin đang chờ của mẫu đó cũng không gửi. Khách thử, ngừng dùng, không có số di động, đã chặn hoặc đã nhắn ngừng nhận thì app bỏ qua. Ví ước còn = số dư lúc nạp trừ phí các tin đã gửi từ lúc đó.</p>
+</section>
+</div>{% endblock %}

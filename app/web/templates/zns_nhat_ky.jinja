@@ -1,0 +1,22 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}Nhật ký tin ZNS{% endblock %}
+{% block main %}<div class="page-wide list-page zoa-page">
+{# Nhật ký mọi tin ZNS (tự gửi + đợt) kèm phí, 0129. #}
+{% call ui.page_head('Zalo OA', sub='Mọi tin ZNS app đã xếp: tự gửi và theo đợt, kèm phí Zalo của tin đã gửi.') %}{% endcall %}
+{{ ui.hub_tabs(tabs, 'Zalo OA') }}
+{{ ui.list_tabs(ltabs) }}
+<section class="card list-frame">
+{% if rows %}<div class="table-scroll"><table class="list-table lt-cards">
+<thead><tr><th>Lúc</th><th>Loại</th><th>Khách</th><th>Đơn / phiếu</th><th>Trạng thái</th><th class="num">Phí</th></tr></thead><tbody>
+{% for m in rows %}<tr>
+<td class="lt-first">{{ (m.sent_at or m.created_at)|vn_date }} {{ (m.sent_at or m.created_at)|vn_time }}</td>
+<td>{{ label(m) }}</td>
+<td><b>{{ names.get(m.customer_code, '') }}</b><span class="lt-sub">{{ m.customer_code }}</span></td>
+<td>{% if m.order_id %}<a href="/don-ban/{{ m.order_id }}">{{ orders.get(m.order_id, '') }}</a>{% elif m.ticket_id %}<a href="/dich-vu/{{ m.ticket_id }}">{{ tickets.get(m.ticket_id, '') }}</a>{% elif m.batch_id %}<a href="/zalo-oa/dot/{{ m.batch_id }}">Đợt {{ m.batch_id }}</a>{% endif %}</td>
+<td>{% if m.status == 'CHO' and not in_hours %}{{ ui.badge('Chờ 8:00', 'cho') }}{% else %}{{ ui.badge(mstatuses[m.status], tones[m.status]) }}{% endif %}{% if m.error %}<span class="lt-sub">{{ m.error }}</span>{% endif %}</td>
+<td class="num">{% if m.status == 'DA_GUI' %}{{ m.price|money }}đ{% else %}0đ{% endif %}</td>
+</tr>{% endfor %}</tbody></table></div>
+{% else %}{{ ui.empty('Chưa có tin ZNS nào.') }}{% endif %}
+{% call ui.list_foot(page, 'tin') %}Phí tin đã gửi tháng này: <b>{{ fee|money }}đ</b>{% endcall %}
+</section>
+</div>{% endblock %}

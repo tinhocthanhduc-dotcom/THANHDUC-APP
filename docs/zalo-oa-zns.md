@@ -48,3 +48,28 @@ Tin không bao giờ chứa giá. Mọi tạo/duyệt/bỏ/chặn ghi `audit_log
 
 `zalo_oa_config` (1 dòng), `zns_batches`, `zns_messages` (`tracking_id` duy nhất), `zns_blocks`.
 Quay lại: `alembic downgrade 0124` xóa 4 bảng; tin đã gửi vẫn ở phía Zalo.
+
+## Tin tự gửi (TUẤN duyệt mẫu 16/12/2026, migration 0129)
+
+Trang **Zalo OA › Tin tự gửi** (`/zalo-oa/tu-gui`, giám đốc). 3 mẫu đã duyệt trong app Zalo "Thanh Duc Marketing", mỗi mẫu một
+công tắc, mặc định tắt; chỉ gửi việc xảy ra **sau** lúc bật:
+
+| Mẫu | Template ID | Gửi khi | Tham số | Phí |
+| --- | --- | --- | --- | --- |
+| Xác nhận đơn hàng | 684279 | Đơn bán chốt (`confirmed_at`) | `customer_name, ma_don, san_pham, tong_tien` (tổng gồm VAT) | 300đ |
+| Báo sửa xong máy in | 684280 | Phiếu chuyển "Sửa xong, chờ trả máy" | `customer_name, ma_phieu, ten_may, ngay_xong` | 300đ |
+| Hỏi thăm sau sửa | 684281 | Từ 9:00, phiếu (trừ Mực định kỳ) hoàn thành 2–3 ngày trước | như đợt Hỏi thăm | 800đ |
+
+- `app/zns_tu_gui.py`: vòng nền mỗi phút (khóa pg 7_301_032) chỉ ĐỌC đơn/phiếu đã lưu rồi xếp tin vào `zns_messages`
+  (`batch_id` trống, `kind`, `order_id`/`ticket_id`, chỉ mục duy nhất mỗi việc một tin mỗi loại). Không móc vào luồng chốt đơn hay
+  phiếu, nên Zalo lỗi không chặn gì.
+- Khách thử / ngừng dùng / không có di động / số chặn / "ngừng nhận" → tin **Bỏ qua** kèm lý do. Hỏi thăm giữ luật 1 tin/7 ngày
+  (tính cả đợt duyệt tay và tin ONE) và công tắc Tin gửi đi của ONE.
+- Gửi 8:00–20:00; giới hạn tin/ngày (mặc định 50, quá thì nhắn giám đốc một lần/ngày). Tin chờ quá 3 ngày thì bỏ.
+- Lỗi token / ví / mẫu → dừng tự gửi (`auto_paused`), nhắn giám đốc qua Zalo Bot một lần; giám đốc bấm **Gửi tiếp** (kết nối lại
+  OA cũng tự gửi tiếp). Tắt công tắc thì tin đang chờ của mẫu đó thành Bỏ qua.
+- **Nhật ký tin** (`/zalo-oa/nhat-ky`): mọi tin ZNS (tự gửi + đợt) kèm phí; "Ví ước còn" = số dư anh ghi lúc nạp − phí từ lúc đó.
+- Callback URL của app Zalo đang trỏ app marketing: lúc bấm Kết nối, đổi tạm sang `https://quanlythanhduc.com/zalo-oa/callback`,
+  kết nối xong đổi lại.
+
+Quay lại: `alembic downgrade 0128` (xóa nhật ký tin tự gửi, bỏ cột mới; tin đã gửi vẫn ở phía Zalo).

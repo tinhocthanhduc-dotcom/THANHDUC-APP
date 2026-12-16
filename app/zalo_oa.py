@@ -56,6 +56,7 @@ BATCH_STATUS = {'CHO_DUYET': 'Chờ duyệt', 'DANG_GUI': 'Đang gửi', 'TAM_DU
 MESSAGE_STATUS = {'CHO': 'Sẽ gửi', 'BO': 'Không gửi', 'DANG': 'Đang gửi', 'DA_GUI': 'Đã gửi', 'LOI': 'Lỗi'}
 MAKERS = ('sales', 'director')
 HOI_THAM_MIN, HOI_THAM_MAX = 2, 7
+PRICE = {'HOI_THAM': 800}  # 0129: phí Zalo mẫu hỏi thăm 684281; nhắc mực chưa có mẫu duyệt
 GAP_DAYS = 7          # một khách tối đa 1 tin ZNS mỗi 7 ngày, mọi loại
 BATCH_MAX = 200
 SEND_HOURS = (8, 20)  # gửi từ 8:00 tới trước 20:00 giờ Việt Nam
@@ -140,7 +141,8 @@ def _version(row, version) -> None:
 
 
 def save_settings(session: Session, user: User, *, app_id: str, secret: str, verify: str, template_hoi_tham: str,
-                  template_nhac_muc: str, version=None) -> ZaloOaConfig:
+                  template_nhac_muc: str, version=None, template_don_hang: str | None = None,
+                  template_sua_xong: str | None = None) -> ZaloOaConfig:
     check_director(user)
     cfg = config(session)
     _version(cfg, version)
@@ -148,7 +150,9 @@ def save_settings(session: Session, user: User, *, app_id: str, secret: str, ver
     if app_id and not app_id.isdigit():
         raise BusinessError('BAD_APP_ID', 'App ID của Zalo chỉ gồm chữ số.')
     templates = {}
-    for field, raw in (('template_hoi_tham', template_hoi_tham), ('template_nhac_muc', template_nhac_muc)):
+    fields = [('template_hoi_tham', template_hoi_tham), ('template_nhac_muc', template_nhac_muc)]
+    fields += [(f, v) for f, v in (('template_don_hang', template_don_hang), ('template_sua_xong', template_sua_xong)) if v is not None]
+    for field, raw in fields:
         raw = (raw or '').strip()
         if raw and not raw.isdigit():
             raise BusinessError('BAD_TEMPLATE', 'Template ID là dãy số Zalo cấp khi duyệt mẫu.')
@@ -164,6 +168,9 @@ def save_settings(session: Session, user: User, *, app_id: str, secret: str, ver
     cfg.verify_code = code
     for k, v in templates.items():
         setattr(cfg, k, v)
+    for kind in ('don_hang', 'sua_xong', 'hoi_tham'):  # 0129: xóa Template ID thì tắt luôn tự gửi mẫu đó
+        if not getattr(cfg, f'template_{kind}'):
+            setattr(cfg, f'auto_{kind}_since', None)
     cfg.version += 1
     after = dict(app_id=cfg.app_id, verify=cfg.verify_code, secret_changed=bool(secret and secret.strip()), **templates)
     audit.record(session, user, 'zalo_oa.settings', 'zalo_oa_config', '1', before, after)
@@ -251,6 +258,7 @@ def finish_connect(session: Session, user: User, base: str, code: str, got_state
         raise BusinessError('CONNECT_FAILED', f'Zalo không cho kết nối: {cfg.last_error}')
     cfg.oa_id = (oa_id or '')[:40]
     cfg.connected_at, cfg.connected_by = _now(), user.id
+    cfg.auto_paused = ''  # kết nối lại xong thì tin tự gửi chạy tiếp
     cfg.version += 1
     audit.record(session, user, 'zalo_oa.connect', 'zalo_oa_config', '1', None, dict(oa_id=cfg.oa_id))
     session.commit()
@@ -321,7 +329,10 @@ def _recent(session: Session, codes: list[str], now: datetime) -> set:
     since = now - timedelta(days=GAP_DAYS)
     stmt = select(ZnsMessage.customer_code).join(ZnsBatch).where(ZnsMessage.customer_code.in_(codes), ZnsMessage.status.in_(('CHO', 'DANG', 'DA_GUI')),
                                                                   (ZnsMessage.created_at >= since) | ZnsBatch.status.in_(('CHO_DUYET', 'DANG_GUI', 'TAM_DUNG')))
-    return set(session.scalars(stmt)) | _one_recent(session, codes, now)
+    # 0129: tin Hỏi thăm tự gửi (không đợt) cũng tính; tin giao dịch (đơn hàng, sửa xong) không tính.
+    auto = select(ZnsMessage.customer_code).where(ZnsMessage.batch_id.is_(None), ZnsMessage.kind == 'HOI_THAM', ZnsMessage.customer_code.in_(codes),
+                                                  ZnsMessage.status.in_(('CHO', 'DANG', 'DA_GUI')), ZnsMessage.created_at >= since)
+    return set(session.scalars(stmt)) | set(session.scalars(auto)) | _one_recent(session, codes, now)
 
 
 def _one_recent(session: Session, codes: list[str], now: datetime) -> set:
@@ -352,7 +363,9 @@ def candidates_hoi_tham(session: Session, today: date, now: datetime) -> list[di
         .order_by(ServiceTicket.id)))
     if not tickets:
         return []
-    done_ids = set(session.scalars(select(ZnsMessage.ticket_id).where(ZnsMessage.ticket_id.in_([t.id for t in tickets]), ZnsMessage.status != 'BO')))
+    # Tin Báo sửa xong (0129) cùng phiếu không tính là đã hỏi thăm.
+    done_ids = set(session.scalars(select(ZnsMessage.ticket_id).where(ZnsMessage.ticket_id.in_([t.id for t in tickets]), ZnsMessage.status != 'BO',
+                                                                     ZnsMessage.kind.is_(None) | (ZnsMessage.kind == 'HOI_THAM'))))
     asked = set(session.scalars(select(CustomerMessage.ref_id).where(CustomerMessage.kind == 'HOI_THAM', CustomerMessage.ref_type == 'service_ticket',
                                                                       CustomerMessage.status == 'DA_GUI', CustomerMessage.ref_id.in_([t.id for t in tickets]))))
     codes = sorted({t.customer_code for t in tickets})
@@ -376,7 +389,7 @@ def candidates_hoi_tham(session: Session, today: date, now: datetime) -> list[di
             continue
         seen.add(code)
         machine = _machine(session, t) or 'Máy in'
-        out.append(dict(customer_code=code, ticket_id=t.id, phone=phone,
+        out.append(dict(customer_code=code, ticket_id=t.id, phone=phone, done=day,
                         params=dict(customer_name=_name(customers[code]), ma_phieu=t.number, ten_may=machine[:80], ngay_xong=_d(day))))
     return out
 
@@ -473,7 +486,7 @@ def toggle(session: Session, user: User, message_id: int, send: bool) -> ZnsMess
     if not (user.active and has_role(user, *MAKERS)):
         raise BusinessError('FORBIDDEN', 'Chỉ kinh doanh hoặc giám đốc sửa danh sách gửi.', status=403)
     msg = session.get(ZnsMessage, message_id)
-    if msg is None:
+    if msg is None or msg.batch is None:
         raise BusinessError('NOT_FOUND', 'Không có tin này.', status=404)
     if msg.batch.status != 'CHO_DUYET' or msg.status not in ('CHO', 'BO'):
         raise BusinessError('BAD_STATUS', 'Đợt đã duyệt, không sửa danh sách được nữa.', status=409)
@@ -491,7 +504,7 @@ def block(session: Session, user: User, message_id: int, note: str = '') -> ZnsB
     if not (user.active and has_role(user, *MAKERS)):
         raise BusinessError('FORBIDDEN', 'Chỉ kinh doanh hoặc giám đốc ghi khách không nhận tin.', status=403)
     msg = session.get(ZnsMessage, message_id)
-    if msg is None:
+    if msg is None or msg.batch is None:
         raise BusinessError('NOT_FOUND', 'Không có tin này.', status=404)
     row = session.get(ZnsBlock, msg.phone)
     if row is None:
@@ -617,6 +630,7 @@ def send_batch(session: Session, batch_id: int, sender=None, now_fn=None) -> Zns
         ok, info, code = sender(token, msg, batch.template_id)
         if ok:
             msg.status, msg.msg_id, msg.sent_at, msg.error = 'DA_GUI', info[:64], _now(), ''
+            msg.price = PRICE.get(batch.kind, 0)
             _log(logged, one_kind, msg, 'sent')
         elif code in STOP_ERRORS:
             msg.status, msg.error = 'CHO', info  # gửi lại được sau khi sửa

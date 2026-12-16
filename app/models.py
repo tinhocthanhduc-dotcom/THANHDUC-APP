@@ -2593,6 +2593,7 @@ class CustomerInkCall(Base):
 
 
 ZNS_KINDS = ('HOI_THAM', 'NHAC_MUC')
+ZNS_AUTO_KINDS = ('DON_HANG', 'SUA_XONG', 'HOI_THAM')  # 0129 tin tự gửi theo sự kiện
 ZNS_BATCH_STATUSES = ('CHO_DUYET', 'DANG_GUI', 'TAM_DUNG', 'XONG', 'DA_BO')
 ZNS_MESSAGE_STATUSES = ('CHO', 'BO', 'DANG', 'DA_GUI', 'LOI')
 
@@ -2619,6 +2620,16 @@ class ZaloOaConfig(Base):
     verify_code: Mapped[str] = mapped_column(String(120), default='', server_default='')  # xác thực domain với Zalo
     template_hoi_tham: Mapped[str] = mapped_column(String(20), default='', server_default='')
     template_nhac_muc: Mapped[str] = mapped_column(String(20), default='', server_default='')
+    # 0129 ZNS tự gửi (TUẤN 16/12/2026): mẫu giao dịch + công tắc từng mẫu. *_since có giá trị = đang bật, chỉ gửi việc từ lúc bật.
+    template_don_hang: Mapped[str] = mapped_column(String(20), default='', server_default='')
+    template_sua_xong: Mapped[str] = mapped_column(String(20), default='', server_default='')
+    auto_don_hang_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    auto_sua_xong_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    auto_hoi_tham_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    auto_daily_max: Mapped[int] = mapped_column(Integer, default=50, server_default='50')
+    auto_paused: Mapped[str] = mapped_column(Text, default='', server_default='')  # lý do dừng tự gửi (lỗi token, hết ví…)
+    wallet_amount: Mapped[int] = mapped_column(BigInteger, default=0, server_default='0')  # tiền ví ZNS anh nạp (VNĐ)
+    wallet_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # lúc nạp/ghi số dư
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
 
@@ -2645,25 +2656,36 @@ class ZnsBatch(Base):
 
 
 class ZnsMessage(Base):
-    """0125: một tin ZNS trong đợt. ref = phiếu dịch vụ (hỏi thăm) hoặc khách (nhắc mực); tracking_id duy nhất chống gửi trùng."""
+    """0125: một tin ZNS trong đợt. ref = phiếu dịch vụ (hỏi thăm) hoặc khách (nhắc mực); tracking_id duy nhất chống gửi trùng.
+    0129: tin tự gửi không có đợt (batch_id trống) và có kind + order_id/ticket_id; mỗi việc một tin mỗi loại."""
     __tablename__ = 'zns_messages'
     __table_args__ = (CheckConstraint(_in('status', ZNS_MESSAGE_STATUSES), name='ck_zns_messages_status'),
+                      CheckConstraint('(batch_id is not null) or (kind is not null)', name='ck_zns_messages_batch_or_kind'),
+                      CheckConstraint('kind is null or ' + _in('kind', ZNS_AUTO_KINDS), name='ck_zns_messages_kind'),
                       UniqueConstraint('tracking_id', name='uq_zns_messages_tracking'),
                       Index('ix_zns_messages_customer', 'customer_code', 'created_at'),
-                      Index('ix_zns_messages_ticket', 'ticket_id'))
+                      Index('ix_zns_messages_ticket', 'ticket_id'),
+                      Index('uq_zns_auto_order', 'kind', 'order_id', unique=True,
+                            postgresql_where=text('batch_id is null and order_id is not null')),
+                      Index('uq_zns_auto_ticket', 'kind', 'ticket_id', unique=True,
+                            postgresql_where=text('batch_id is null and ticket_id is not null')),
+                      Index('ix_zns_auto_queue', 'status', 'id', postgresql_where=text('batch_id is null')))
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    batch_id: Mapped[int] = mapped_column(ForeignKey('zns_batches.id'), index=True)
+    batch_id: Mapped[int | None] = mapped_column(ForeignKey('zns_batches.id'), index=True)
+    kind: Mapped[str | None] = mapped_column(String(10))
     customer_code: Mapped[str] = mapped_column(ForeignKey('customers.code'))
     ticket_id: Mapped[int | None] = mapped_column(ForeignKey('service_tickets.id'))
+    order_id: Mapped[int | None] = mapped_column(ForeignKey('sales_orders.id'))
     phone: Mapped[str] = mapped_column(String(11))
     params: Mapped[dict] = mapped_column(JSONB, default=dict, server_default='{}')
     status: Mapped[str] = mapped_column(String(8), default='CHO', server_default='CHO')
     tracking_id: Mapped[str] = mapped_column(String(48))
     msg_id: Mapped[str] = mapped_column(String(64), default='', server_default='')
     error: Mapped[str] = mapped_column(Text, default='', server_default='')
+    price: Mapped[int] = mapped_column(Integer, default=0, server_default='0')  # 0129 phí Zalo của tin đã gửi (VNĐ)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    batch: Mapped[ZnsBatch] = relationship(back_populates='messages')
+    batch: Mapped[ZnsBatch | None] = relationship(back_populates='messages')
 
 
 class ZnsBlock(Base):
