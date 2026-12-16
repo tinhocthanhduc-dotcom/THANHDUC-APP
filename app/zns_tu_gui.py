@@ -180,17 +180,19 @@ def _skip_reason(session: Session, customer: Customer | None, phone: str | None,
 
 
 def _add(session: Session, kind: str, customer_code: str, phone: str | None, params: dict, now: datetime, *, order_id=None,
-         ticket_id=None) -> ZnsMessage | None:
+         ticket_id=None, one_ref=None) -> ZnsMessage | None:
     customer = session.get(Customer, customer_code)
     reason = _skip_reason(session, customer, phone, kind, now)
     msg = ZnsMessage(kind=kind, customer_code=customer_code, order_id=order_id, ticket_id=ticket_id,
                      phone=(phone or '')[:11], params=params, status='BO' if reason else 'CHO', error=reason,
-                     tracking_id=f'td-{kind.lower()}-{secrets.token_hex(8)}')
+                     tracking_id=f'td-{kind.lower()}-{secrets.token_hex(8)}', one_ref=one_ref)
     try:
         with session.begin_nested():
             session.add(msg)
             session.flush()
-    except IntegrityError:  # luồng khác vừa xếp đúng việc này
+    except IntegrityError:  # luồng khác vừa xếp đúng việc này (hoặc phiếu đã có tin hỏi thăm)
+        if one_ref:
+            oa._one_report(one_ref, 'dropped')  # ONE khỏi chờ lượt này
         return None
     return msg
 
@@ -247,6 +249,15 @@ def queue_followups(session: Session, cfg: ZaloOaConfig, now: datetime) -> int:
     local = now.astimezone(TZ)
     if local.hour < HOI_THAM_HOUR:
         return 0
+    if oa.one_picks_followups():
+        if not oa.in_hours(now):
+            return 0  # chỉ nhận khách từ ONE khi gửi được ngay, khỏi giữ lượt của ONE qua đêm
+        # 0130: Office AI ONE chọn khách (đã tính ngày hoàn thành, 90 ngày/khách, không trùng nhân viên xin đánh giá).
+        n = 0
+        for r in oa.candidates_hoi_tham_one(session, local.date(), now, raise_paused=False):
+            n += _add(session, 'HOI_THAM', r['customer_code'], r['phone'], r['params'], now, ticket_id=r['ticket_id'],
+                      one_ref=r['one_ref']) is not None
+        return n
     since_day = cfg.auto_hoi_tham_since.astimezone(TZ).date()
     n = 0
     for r in oa.candidates_hoi_tham(session, local.date(), now):
@@ -311,8 +322,8 @@ def send_queue(session: Session, cfg: ZaloOaConfig, now_fn, sender, notify) -> i
             msg.status, msg.error = 'BO', 'Đã tắt tự gửi mẫu này.'
             session.commit()
             continue
-        if msg.kind == 'HOI_THAM' and not one_switches.allowed(oa.ONE_KIND['HOI_THAM'], now):
-            continue  # công tắc Tin gửi đi của ONE đang tắt: giữ CHO, quá 3 ngày tự bỏ
+        if not one_switches.allowed(oa.ONE_KIND[msg.kind], now):
+            continue  # công tắc Tin gửi đi của ONE đang tắt loại này: giữ CHO, quá 3 ngày tự bỏ
         claimed = session.execute(update(ZnsMessage).where(ZnsMessage.id == mid, ZnsMessage.status == 'CHO').values(status='DANG')).rowcount
         session.commit()
         if not claimed:
@@ -334,8 +345,7 @@ def send_queue(session: Session, cfg: ZaloOaConfig, now_fn, sender, notify) -> i
         if ok:
             msg.status, msg.msg_id, msg.sent_at, msg.error, msg.price = 'DA_GUI', info[:64], oa._now(), '', PRICE[msg.kind]
             sent += 1
-            if msg.kind == 'HOI_THAM':
-                oa._log(logged, oa.ONE_KIND['HOI_THAM'], msg, 'sent')
+            oa._log(logged, oa.ONE_KIND[msg.kind], msg, 'sent')
         elif code in oa.STOP_ERRORS:
             msg.status, msg.error = 'CHO', info
             session.commit()
@@ -343,6 +353,7 @@ def send_queue(session: Session, cfg: ZaloOaConfig, now_fn, sender, notify) -> i
             break
         else:
             msg.status, msg.error = 'LOI', info
+            oa._log(logged, oa.ONE_KIND[msg.kind], msg, 'failed', 'zalo_error')
         session.commit()
     one_switches.report(logged)
     return sent
@@ -357,6 +368,7 @@ def run_once(session: Session, now_fn=None, sender=None, notify=None) -> dict:
     session.commit()
     out = dict(queued=0, sent=0)
     if not any_on(cfg) and not session.scalar(select(ZnsMessage.id).where(ZnsMessage.batch_id.is_(None), ZnsMessage.status == 'CHO').limit(1)):
+        _report_one(session, out)
         return out
     now = now_fn()
     for kind, fn in QUEUERS.items():
@@ -368,7 +380,19 @@ def run_once(session: Session, now_fn=None, sender=None, notify=None) -> dict:
                 session.rollback()
                 log.exception('zns auto queue %s', kind)
     out['sent'] = send_queue(session, cfg, now_fn, sender, notify)
+    _report_one(session, out)
     return out
+
+
+def _report_one(session: Session, out: dict) -> None:
+    """0130: báo Office AI ONE kết quả các lượt hỏi thăm ONE chọn (tin tự gửi và tin trong đợt)."""
+    try:
+        n = oa.report_one(session)
+        if n:
+            out['reported'] = n
+    except Exception:  # noqa: BLE001 - báo ONE là việc phụ, lượt sau báo lại
+        session.rollback()
+        log.exception('zns báo ONE')
 
 
 def _loop():

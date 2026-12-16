@@ -436,7 +436,11 @@ def create_batch(session: Session, user: User, kind: str, today: date | None = N
         raise BusinessError('OPEN_BATCH', f'Đang có một đợt "{KINDS[kind]}" chưa xong. Duyệt hoặc bỏ đợt đó trước.', status=409)
     now = now or _now()
     today = today or now.astimezone(TZ).date()
-    rows = (candidates_hoi_tham if kind == 'HOI_THAM' else candidates_nhac_muc)(session, today, now)[:BATCH_MAX]
+    if kind == 'HOI_THAM':
+        pick = candidates_hoi_tham_one if one_picks_followups() else candidates_hoi_tham
+    else:
+        pick = candidates_nhac_muc
+    rows = pick(session, today, now)[:BATCH_MAX]
     if not rows:
         raise BusinessError('EMPTY', f'Hôm nay không có khách nào cần tin "{KINDS[kind]}".')
     batch = ZnsBatch(kind=kind, template_id=template, created_by=user.id)
@@ -444,7 +448,7 @@ def create_batch(session: Session, user: User, kind: str, today: date | None = N
     session.flush()
     for r in rows:
         session.add(ZnsMessage(batch_id=batch.id, customer_code=r['customer_code'], ticket_id=r['ticket_id'], phone=r['phone'],
-                               params=r['params'], tracking_id=f'td-{batch.id}-{secrets.token_hex(8)}'))
+                               params=r['params'], tracking_id=f'td-{batch.id}-{secrets.token_hex(8)}', one_ref=r.get('one_ref')))
     audit.record(session, user, 'zns.batch_create', 'zns_batch', str(batch.id), None, dict(kind=kind, count=len(rows), template_id=template))
     session.commit()
     return batch
@@ -459,8 +463,121 @@ def one_owned(kind: str) -> bool:
 ONE_NOTE = 'Office AI ONE quyết nhắc mực, đợt này không gửi tiếp.'
 
 
-# Loại đợt ZNS của app → loại tin ở công tắc Tin gửi đi của ONE. Nhắc mực do ONE quyết (one_owned) nên không có ở đây.
-ONE_KIND = {'HOI_THAM': 'zns_followup'}
+# Loại tin ZNS của app → loại tin ở công tắc Tin gửi đi của ONE. Nhắc mực do ONE quyết (one_owned) nên không có ở đây.
+# DON_HANG/SUA_XONG là tin tự gửi (zns_tu_gui, 0129); ONE có sẵn công tắc zns_order_confirm (ONE-164) và zns_repair_done.
+ONE_KIND = {'HOI_THAM': 'zns_followup', 'DON_HANG': 'zns_order_confirm', 'SUA_XONG': 'zns_repair_done'}
+
+# ---------- hỏi thăm do Office AI ONE chọn khách (0130, TUẤN 16/12/2026) ----------
+# ONE (review_asks ONE-164) giữ luật ai được hỏi thăm + mời đánh giá Google: không hỏi trùng khách vừa được nhân viên xin
+# đánh giá, mỗi khách tối đa 1 lần/90 ngày, ≤30/ngày. App lấy danh sách qua POST /ext/v1/followups/take, gửi ZNS, rồi báo
+# kết quả từng lượt (POST /ext/v1/followups/{id}/result). Chưa nối ONE thì app tự chọn như cũ (candidates_hoi_tham).
+ONE_REF = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+BLOCKED_ERRORS = ('Khách đã báo không nhận tin.', 'Khách đã nhắn ngừng nhận.', 'Khách vừa nhận tin Office AI ONE trong 7 ngày.',
+                  'Khách đã có tin chăm sóc trong 7 ngày.')
+NO_PHONE_ERRORS = ('Không có số di động.',)
+
+
+def one_picks_followups() -> bool:
+    from . import one_outbox
+    return one_outbox.one_decides()
+
+
+def _one_report(ref: str, result: str) -> bool:
+    """Báo ONE kết quả một lượt hỏi thăm. True khi ONE đã ghi (kể cả ONE không còn chờ lượt này)."""
+    from . import one_outbox
+    try:
+        one_outbox._request('POST', f'/ext/v1/followups/{ref}/result', {'result': result}, timeout=10)
+    except one_outbox.OneError as exc:
+        if exc.status in (404, 409):
+            return True  # ONE đã đóng / hết hạn lượt này: không báo lại nữa
+        log.warning('ONE báo hỏi thăm: %s', exc)
+        return False
+    return True
+
+
+def candidates_hoi_tham_one(session: Session, today: date, now: datetime, *, raise_paused: bool = True) -> list[dict]:
+    """Khách Office AI ONE chọn để hỏi thăm + mời đánh giá. Khách app không gửi được thì báo ONE ngay.
+    ONE tạm dừng: raise_paused → lỗi cho người lập đợt; không thì trả [] (vòng tự gửi)."""
+    from . import one_outbox, service_warranty
+    from .tin_gui_khach import _machine
+    try:
+        data = one_outbox._request('POST', '/ext/v1/followups/take', {}, timeout=15)
+    except one_outbox.OneError as exc:
+        if not raise_paused:
+            log.warning('ONE lấy khách hỏi thăm: %s', exc)
+            return []
+        raise BusinessError('ONE_ERROR', f'Không lấy được danh sách khách từ Office AI ONE ({exc}). Thử lại sau.', status=503) from None
+    if not isinstance(data, dict) or data.get('paused'):
+        if not raise_paused:
+            return []
+        raise BusinessError('ONE_PAUSED', 'Anh đang tạm dừng "Hỏi thăm + mời đánh giá" ở Office AI ONE (Khách hàng › Tin gửi đi).',
+                            status=409)
+    items = [i for i in data.get('items') or [] if isinstance(i, dict) and ONE_REF.match(str(i.get('id', '')))]
+    ticket_ids = {int(i['ticket_external_id']) for i in items if str(i.get('ticket_external_id', '')).isdigit()}
+    tickets = {t.id: t for t in session.scalars(select(ServiceTicket).where(ServiceTicket.id.in_(ticket_ids)))} if ticket_ids else {}
+    codes = sorted({t.customer_code for t in tickets.values()})
+    customers = {c.code: c for c in session.scalars(select(Customer).where(Customer.code.in_(codes), Customer.is_test.is_(False),
+                                                                            Customer.status == 'DANG_DUNG'))}
+    phones = _phones(session, codes)
+    blocked, opted = _blocked(session, codes)
+    recent = _recent(session, codes, now)
+    taken = set(session.scalars(select(ZnsMessage.one_ref).where(ZnsMessage.one_ref.in_([str(i['id']) for i in items])))) if items else set()
+    out, seen = [], set()
+    for item in items:
+        ref = str(item['id'])
+        if ref in taken:
+            continue  # ONE giao lại lượt app đã xếp (báo kết quả chưa tới): giữ tin cũ, không gửi lần hai
+        raw = str(item.get('ticket_external_id', ''))
+        t = tickets.get(int(raw)) if raw.isdigit() else None
+        if t is None or t.customer_code != item.get('customer_code') or t.customer_code not in customers or t.customer_code in seen:
+            _one_report(ref, 'dropped')
+            continue
+        code = t.customer_code
+        phone = phones.get(code)
+        if not phone:
+            _one_report(ref, 'no_phone')
+            continue
+        if zalo_phone(phone) in blocked or phone in blocked or code in opted or code in recent:
+            _one_report(ref, 'blocked')
+            continue
+        stamp, _ = service_warranty.completion(session, t)
+        day = stamp.astimezone(TZ).date() if stamp is not None else today
+        seen.add(code)
+        machine = _machine(session, t) or 'Máy in'
+        out.append(dict(customer_code=code, ticket_id=t.id, phone=phone, one_ref=ref, done=day,
+                        params=dict(customer_name=_name(customers[code]), ma_phieu=t.number, ten_may=machine[:80], ngay_xong=_d(day))))
+    return out
+
+
+def report_one(session: Session, limit: int = 200) -> int:
+    """Báo ONE kết quả các tin hỏi thăm ONE chọn đã xong: đã gửi / lỗi / bị chặn / bỏ. Tin trong đợt còn mở (có thể gửi tiếp)
+    chưa báo. Lỗi mạng thì để lượt sau. Trả số tin đã báo."""
+    from . import one_outbox
+    if not one_outbox.configured():
+        return 0
+    finished = ZnsMessage.status.in_(('DA_GUI', 'LOI')) | (
+        ZnsMessage.status == 'BO') & (ZnsMessage.batch_id.is_(None) | ZnsBatch.status.in_(('XONG', 'DA_BO'))) | (
+        ZnsMessage.status == 'CHO') & ZnsBatch.status.in_(('XONG', 'DA_BO'))
+    rows = list(session.scalars(select(ZnsMessage).outerjoin(ZnsBatch, ZnsMessage.batch_id == ZnsBatch.id).where(
+        ZnsMessage.one_ref.is_not(None), ZnsMessage.one_reported_at.is_(None), finished).order_by(ZnsMessage.id).limit(limit)))
+    done = 0
+    for msg in rows:
+        if msg.status == 'DA_GUI':
+            result = 'sent'
+        elif msg.status == 'LOI':
+            result = 'failed'
+        elif msg.error in BLOCKED_ERRORS or session.get(ZnsBlock, msg.phone) is not None:
+            result = 'blocked'
+        elif msg.error in NO_PHONE_ERRORS:
+            result = 'no_phone'
+        else:
+            result = 'dropped'
+        if not _one_report(msg.one_ref, result):
+            break
+        msg.one_reported_at = _now()
+        session.commit()
+        done += 1
+    return done
 
 
 def _log(logged: list, one_kind: str | None, msg: ZnsMessage, status: str, reason: str | None = None) -> None:
@@ -649,6 +766,7 @@ def send_batch(session: Session, batch_id: int, sender=None, now_fn=None) -> Zns
         batch.status, batch.done_at = 'XONG', _now()
     batch.version += 1
     session.commit()
+    report_one(session)
     return batch
 
 

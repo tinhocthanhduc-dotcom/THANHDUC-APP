@@ -218,3 +218,138 @@ def test_run_does_nothing_when_all_off(db, zp):
     _order(db, p, 'KTD-000001', NOW, 'DB-26-00301')
     assert _run(db, p) == dict(queued=0, sent=0)
     assert db.query(ZnsMessage).count() == 0
+
+
+# ---------- 0130: nối Office AI ONE (TUẤN 16/12/2026: giữ tự gửi, ONE chọn khách hỏi thăm + công tắc từng loại) ----------
+
+REF1 = '0b8f2a8e-1111-4c5d-9e0f-123456789ab1'
+REF2 = '0b8f2a8e-1111-4c5d-9e0f-123456789ab2'
+REF3 = '0b8f2a8e-1111-4c5d-9e0f-123456789ab3'
+
+
+@pytest.fixture
+def one(monkeypatch):
+    """ONE giả: công tắc, danh sách hỏi thăm giao app, ghi lại kết quả và nhật ký đã gửi."""
+    from app import one_outbox, one_switches
+    one_switches._cache.update(at=None, value=None)
+    state = dict(switches={'zns_followup': True, 'zns_order_confirm': True, 'zns_repair_done': True},
+                 take=dict(paused=False, items=[]), takes=0, results=[], logs=[], down=False)
+
+    def fake(method, path, body=None, timeout=15):
+        if path == '/ext/v1/send-switches':
+            return {'switches': state['switches']}
+        if path == '/ext/v1/sent-log':
+            state['logs'].extend(body['items'])
+            return {'stored': len(body['items'])}
+        if path == '/ext/v1/followups/take':
+            state['takes'] += 1
+            return state['take']
+        if path.endswith('/result'):
+            if state['down']:
+                raise one_outbox.OneError('Không gọi được ONE: URLError')
+            state['results'].append((path.split('/')[4], body['result']))
+            return {'ok': True}
+        raise AssertionError(path)
+    monkeypatch.setattr(one_outbox, '_request', fake)
+    monkeypatch.setattr(one_outbox, 'one_decides', lambda: True)
+    monkeypatch.setattr(one_outbox, 'configured', lambda: True)
+    yield state
+    one_switches._cache.update(at=None, value=None)
+
+
+def _done_ticket(db, p, code, number, days_ago=3):
+    t = _ticket(db, p, code, number, status='DA_DONG', hold='')
+    t.priced_at, t.total = NOW - timedelta(days=days_ago), 0
+    db.commit()
+    return t
+
+
+def test_one_picks_followups_and_gets_results(db, zp, one):
+    p = zp
+    auto.set_switch(db, p['director'], 'HOI_THAM', True)
+    t1 = _done_ticket(db, p, 'KTD-000001', 'DV-26-00011')
+    t2 = _done_ticket(db, p, 'KTD-000002', 'DV-26-00012')              # chỉ có số bàn
+    one['take'] = dict(paused=False, items=[
+        dict(id=REF1, ticket_external_id=str(t1.id), customer_code='KTD-000001'),
+        dict(id=REF2, ticket_external_id=str(t2.id), customer_code='KTD-000002'),
+        dict(id=REF3, ticket_external_id='999999', customer_code='KTD-000001'),   # phiếu app không có
+        dict(id='khong-phai-uuid', ticket_external_id=str(t1.id), customer_code='KTD-000001')])
+    sender = Sender()
+    out = _run(db, p, sender)
+    assert out['queued'] == 1 and out['sent'] == 1 and out['reported'] == 1
+    msg = db.query(ZnsMessage).filter_by(kind='HOI_THAM').one()
+    assert msg.one_ref == REF1 and msg.ticket_id == t1.id and msg.one_reported_at is not None and sender.calls[0][0] == '684281'
+    assert sorted(one['results']) == sorted([(REF2, 'no_phone'), (REF3, 'dropped'), (REF1, 'sent')])
+    assert [(i['kind'], i['status']) for i in one['logs']] == [('zns_followup', 'sent')]
+    # ONE giao lại đúng lượt đã xếp: không gửi lần hai, không báo lại.
+    one['take'] = dict(paused=False, items=[dict(id=REF1, ticket_external_id=str(t1.id), customer_code='KTD-000001')])
+    assert _run(db, p, sender) == dict(queued=0, sent=0)
+    assert len(sender.calls) == 1 and len(one['results']) == 3
+    # Ngoài giờ gửi không lấy khách từ ONE.
+    takes = one['takes']
+    p['clock']['now'] = NOW.replace(hour=21)
+    _run(db, p, sender)
+    assert one['takes'] == takes
+
+
+def test_one_paused_or_tick_skipped_followup_reported(db, zp, one):
+    p = zp
+    auto.set_switch(db, p['director'], 'HOI_THAM', True)
+    t1 = _done_ticket(db, p, 'KTD-000001', 'DV-26-00021')
+    one['take'] = dict(paused=True, items=[])
+    assert _run(db, p)['queued'] == 0
+    # Khách đã nhận tin chăm sóc trong 7 ngày → app bỏ, báo ONE "blocked"; ONE lỗi mạng thì lượt sau báo lại.
+    db.add(ZnsMessage(kind='HOI_THAM', customer_code='KTD-000001', phone='0912345678', status='DA_GUI', tracking_id='td-cu-1',
+                      sent_at=NOW - timedelta(days=1)))
+    db.commit()
+    one['take'] = dict(paused=False, items=[dict(id=REF1, ticket_external_id=str(t1.id), customer_code='KTD-000001')])
+    _run(db, p)
+    assert one['results'] == [(REF1, 'blocked')] and not db.query(ZnsMessage).filter_by(one_ref=REF1).count()
+
+
+def test_one_followup_dropped_when_queue_expires_reports_after_outage(db, zp, one):
+    p = zp
+    auto.set_switch(db, p['director'], 'HOI_THAM', True)
+    t1 = _done_ticket(db, p, 'KTD-000001', 'DV-26-00031')
+    one['take'] = dict(paused=False, items=[dict(id=REF1, ticket_external_id=str(t1.id), customer_code='KTD-000001')])
+    one['switches'] = {'zns_followup': False, 'zns_order_confirm': True, 'zns_repair_done': True}
+    assert _run(db, p)['sent'] == 0
+    msg = db.query(ZnsMessage).filter_by(one_ref=REF1).one()
+    assert msg.status == 'CHO' and one['results'] == []                # đang tạm dừng ở ONE: giữ chờ, chưa báo
+    one['take'] = dict(paused=False, items=[])
+    one['down'] = True
+    p['clock']['now'] = NOW + timedelta(days=4)
+    _run(db, p)
+    db.refresh(msg)
+    assert msg.status == 'BO' and msg.one_reported_at is None          # quá 3 ngày bỏ; ONE lỗi → chưa đánh dấu
+    one['down'] = False
+    _run(db, p)
+    db.refresh(msg)
+    assert one['results'] == [(REF1, 'dropped')] and msg.one_reported_at is not None
+
+
+def test_order_confirm_obeys_one_switch_and_logs(db, zp, one):
+    p = zp
+    auto.set_switch(db, p['director'], 'DON_HANG', True)
+    _order(db, p, 'KTD-000001', NOW + timedelta(minutes=1), 'DB-26-00401')
+    one['switches'] = {'zns_followup': True, 'zns_order_confirm': False, 'zns_repair_done': True}
+    p['clock']['now'] = NOW + timedelta(minutes=2)
+    sender = Sender()
+    assert _run(db, p, sender) == dict(queued=1, sent=0)
+    assert db.query(ZnsMessage).filter_by(kind='DON_HANG').one().status == 'CHO' and sender.calls == []
+    from app import one_switches
+    one_switches._cache.update(at=None, value=None)
+    one['switches']['zns_order_confirm'] = True
+    assert _run(db, p, sender) == dict(queued=0, sent=1)
+    assert [(i['kind'], i['status'], i['customer_code']) for i in one['logs']] == [('zns_order_confirm', 'sent', 'KTD-000001')]
+
+
+def test_one_followup_in_manual_batch_reported_when_dropped(db, zp, one):
+    p = zp
+    t1 = _done_ticket(db, p, 'KTD-000001', 'DV-26-00041')
+    one['take'] = dict(paused=False, items=[dict(id=REF1, ticket_external_id=str(t1.id), customer_code='KTD-000001')])
+    batch = oa.create_batch(db, p['sales'], 'HOI_THAM')
+    assert [m.one_ref for m in batch.messages] == [REF1]
+    assert oa.report_one(db) == 0                                       # đợt chờ duyệt: chưa báo
+    oa.drop_batch(db, p['director'], batch.id)
+    assert _run(db, p).get('reported') == 1 and one['results'] == [(REF1, 'dropped')]
