@@ -36,6 +36,14 @@ PARAMS = {'DON_HANG': ('customer_name', 'ma_don', 'san_pham', 'tong_tien'),
           'HOI_THAM': oa.PARAMS['HOI_THAM']}
 PRICE = {'DON_HANG': 300, 'SUA_XONG': 300, 'HOI_THAM': 800}  # đơn giá Zalo ghi ở danh sách mẫu 16/12/2026
 WHEN = {'DON_HANG': 'Chốt đơn bán', 'SUA_XONG': 'Sửa xong, chờ trả máy', 'HOI_THAM': '9:00, 2 ngày sau khi hoàn thành'}
+# 0130: app đã nối Office AI ONE thì ONE chọn khách hỏi thăm (luật xin đánh giá Google ở ONE).
+WHEN_ONE = 'Office AI ONE chọn khách: phiếu xong 2–7 ngày, mỗi khách 1 lần/90 ngày, không trùng khách nhân viên vừa xin đánh giá'
+
+
+def when_labels() -> dict:
+    return {**WHEN, 'HOI_THAM': WHEN_ONE} if oa.one_picks_followups() else WHEN
+
+
 SAMPLE = {'DON_HANG': dict(customer_name='Anh Tuấn', ma_don='DB-26-00001', san_pham='Mực in thử và 1 mặt hàng khác', tong_tien='100000'),
           'SUA_XONG': dict(customer_name='Anh Tuấn', ma_phieu='DV-26-00001', ten_may='Máy in thử', ngay_xong='16/12/2026'),
           'HOI_THAM': oa.SAMPLE['HOI_THAM']}

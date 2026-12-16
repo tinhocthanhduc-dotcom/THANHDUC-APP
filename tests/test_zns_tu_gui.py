@@ -353,3 +353,9 @@ def test_one_followup_in_manual_batch_reported_when_dropped(db, zp, one):
     assert oa.report_one(db) == 0                                       # đợt chờ duyệt: chưa báo
     oa.drop_batch(db, p['director'], batch.id)
     assert _run(db, p).get('reported') == 1 and one['results'] == [(REF1, 'dropped')]
+
+
+def test_page_says_one_picks_followups(client, db, zp, one):
+    service_login(client, zp['director'])
+    html = client.get('/zalo-oa/tu-gui').text
+    assert 'Office AI ONE chọn khách' in html and '9:00, 2 ngày sau' not in html and 'Tin gửi đi' in html

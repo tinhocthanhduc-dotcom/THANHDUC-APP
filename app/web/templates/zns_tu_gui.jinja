@@ -36,6 +36,6 @@
 <label><b>Giới hạn tin tự gửi mỗi ngày</b><input name="daily_max" value="{{ cfg.auto_daily_max }}" inputmode="numeric" maxlength="3" required></label>
 <label><b>Số dư ví ZNS lúc nạp</b> <small>{% if cfg.wallet_since %}(ghi {{ cfg.wallet_since|vn_date }}){% endif %}</small><input name="wallet" value="{{ cfg.wallet_amount|money if cfg.wallet_amount else '' }}" inputmode="numeric" data-money placeholder="100.000"></label>
 <button class="btn btn-ok">Lưu</button></form>
-<p class="hint">Hôm nay đã tự gửi {{ today }}/{{ cfg.auto_daily_max }} tin. Giờ gửi {{ hours[0] }}:00–{{ hours[1] }}:00, chốt đơn ngoài giờ thì sáng hôm sau gửi. Tắt công tắc thì tin đang chờ của mẫu đó cũng không gửi. Khách thử, ngừng dùng, không có số di động, đã chặn hoặc đã nhắn ngừng nhận thì app bỏ qua. Ví ước còn = số dư lúc nạp trừ phí các tin đã gửi từ lúc đó.</p>
+<p class="hint">Hôm nay đã tự gửi {{ today }}/{{ cfg.auto_daily_max }} tin. Giờ gửi {{ hours[0] }}:00–{{ hours[1] }}:00, chốt đơn ngoài giờ thì sáng hôm sau gửi. Tắt công tắc thì tin đang chờ của mẫu đó cũng không gửi. Khách thử, ngừng dùng, không có số di động, đã chặn hoặc đã nhắn ngừng nhận thì app bỏ qua. Ví ước còn = số dư lúc nạp trừ phí các tin đã gửi từ lúc đó.{% if one_on %} Đã nối Office AI ONE: tắt từng loại tin ở ONE (Khách hàng › Tin gửi đi) thì app giữ tin chờ, không gửi; không hỏi được ONE thì cũng chưa gửi.{% endif %}</p>
 </section>
 </div>{% endblock %}
