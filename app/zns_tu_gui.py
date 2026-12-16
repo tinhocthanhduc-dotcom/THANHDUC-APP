@@ -44,7 +44,7 @@ def when_labels() -> dict:
     return {**WHEN, 'HOI_THAM': WHEN_ONE} if oa.one_picks_followups() else WHEN
 
 
-SAMPLE = {'DON_HANG': dict(customer_name='Anh Tuấn', ma_don='DB-26-00001', san_pham='Mực in thử và 1 mặt hàng khác', tong_tien='100000'),
+SAMPLE = {'DON_HANG': dict(customer_name='Anh Tuấn', ma_don='DB-26-00001', san_pham='Mực in thử và 1 mặt hàng khác', tong_tien=100000),
           'SUA_XONG': dict(customer_name='Anh Tuấn', ma_phieu='DV-26-00001', ten_may='Máy in thử', ngay_xong='16/12/2026'),
           'HOI_THAM': oa.SAMPLE['HOI_THAM']}
 ORDER_DONE = ('DA_CHOT', 'GIAO_MOT_PHAN', 'DA_GIAO')
@@ -228,7 +228,7 @@ def queue_orders(session: Session, cfg: ZaloOaConfig, now: datetime) -> int:
         customer = session.get(Customer, o.customer_code)
         phone = oa._phones(session, [o.customer_code]).get(o.customer_code)
         params = dict(customer_name=oa._name(customer) if customer else '', ma_don=o.number, san_pham=_products(session, o),
-                      tong_tien=str(int(o.total or 0)))
+                      tong_tien=int(o.total or 0))  # mẫu 684279: tong_tien kiểu số
         n += _add(session, 'DON_HANG', o.customer_code, phone, params, now, order_id=o.id) is not None
     return n
 
@@ -337,6 +337,12 @@ def send_queue(session: Session, cfg: ZaloOaConfig, now_fn, sender, notify) -> i
         if not claimed:
             continue
         session.refresh(msg)
+        if msg.kind == 'DON_HANG' and msg.order_id is not None:
+            order = session.get(SalesOrder, msg.order_id)
+            if order is None or order.status not in ORDER_DONE:  # review #531: đơn hủy/về nháp trong lúc tin chờ thì thôi
+                msg.status, msg.error = 'BO', 'Đơn không còn ở trạng thái đã chốt.'
+                session.commit()
+                continue
         if session.get(ZnsBlock, oa.zalo_phone(msg.phone) or msg.phone) is not None or session.get(ZnsBlock, msg.phone) is not None:
             msg.status, msg.error = 'BO', 'Khách đã báo không nhận tin.'
             session.commit()

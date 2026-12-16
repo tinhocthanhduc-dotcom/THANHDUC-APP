@@ -686,7 +686,7 @@ def approve(session: Session, user: User, batch_id: int, version=None, now: date
 
 def send_one(token: str, msg: ZnsMessage, template_id: str) -> tuple[bool, str, int]:
     data = _post_json(f'{API}/message/template', dict(phone=zalo_phone(msg.phone), template_id=template_id,
-                                                         template_data={k: str(v) for k, v in msg.params.items()}, tracking_id=msg.tracking_id),
+                                                         template_data={k: v if isinstance(v, int) and not isinstance(v, bool) else str(v) for k, v in msg.params.items()}, tracking_id=msg.tracking_id),
                       {'access_token': token})
     code = data.get('error')
     if code == 0:
