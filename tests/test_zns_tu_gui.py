@@ -113,7 +113,7 @@ def test_order_confirm_queues_once_skips_and_sends_in_hours(db, zp):
     assert set(msgs) == {'DB-26-00002', 'DB-26-00003', 'DB-26-00004'}
     sent = msgs['DB-26-00002']
     assert sent.status == 'DA_GUI' and sent.price == 300 and sent.batch_id is None
-    assert sent.params == dict(customer_name='Anh Minh', ma_don='DB-26-00002', san_pham='Mực HP 107A và 2 mặt hàng khác', tong_tien='1250000')
+    assert sent.params == dict(customer_name='Anh Minh', ma_don='DB-26-00002', san_pham='Mực HP 107A và 2 mặt hàng khác', tong_tien=1250000)
     assert sender.calls[0][0] == '684279'
     assert msgs['DB-26-00003'].status == 'BO' and 'di động' in msgs['DB-26-00003'].error
     assert msgs['DB-26-00004'].status == 'BO' and 'thử' in msgs['DB-26-00004'].error
@@ -218,3 +218,13 @@ def test_run_does_nothing_when_all_off(db, zp):
     _order(db, p, 'KTD-000001', NOW, 'DB-26-00301')
     assert _run(db, p) == dict(queued=0, sent=0)
     assert db.query(ZnsMessage).count() == 0
+
+
+def test_send_one_keeps_number_params(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(oa, '_post_json', lambda url, body, headers, timeout=20: seen.update(body) or dict(error=0, data=dict(msg_id='m')))
+    msg = ZnsMessage(phone='0912345678', params=dict(customer_name='Anh Minh', ma_don='DB-26-00001', san_pham='Mực', tong_tien=1250000),
+                     tracking_id='t-1')
+    assert oa.send_one('tok', msg, '684279') == (True, 'm', 0)
+    assert seen['template_data'] == dict(customer_name='Anh Minh', ma_don='DB-26-00001', san_pham='Mực', tong_tien=1250000)
+    assert seen['phone'] == '84912345678' and seen['template_id'] == '684279'
