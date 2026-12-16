@@ -122,6 +122,8 @@ def start_push():
         dispatch_alerts.start()
         morning_report.start()
         debt_reminder.start()
+        from . import zns_tu_gui
+        zns_tu_gui.start()
 
 
 @app.get("/sw.js", include_in_schema=False)

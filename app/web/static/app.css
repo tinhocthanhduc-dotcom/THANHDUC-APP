@@ -6113,3 +6113,29 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .zns-new form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .zns-act { display: flex; flex-wrap: wrap; gap: 6px; }
 .zns-page .next-box form { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 4px 8px 4px 0; }
+/* ZNS tự gửi (0129, mẫu duyệt 16/12/2026) */
+.zta-kpi { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.zta-kpi .card { padding: 10px 12px; }
+.zta-kpi small { display: block; color: var(--muted); font-weight: 700; font-size: 13px; }
+.zta-kpi strong { font-size: 1.3rem; }
+.zta-cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-bottom: 12px; }
+.zta-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.zta-head h2 { font-size: 1.05rem; margin: 0 0 4px; }
+.zta-sw { width: 56px; min-height: 32px; height: 32px; padding: 0; border-radius: 99px; background: var(--line); border: 0; position: relative; flex: none; }
+.zta-sw span { position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #0004; transition: left .15s; }
+.zta-sw.on { background: var(--ok-solid); }
+.zta-sw.on span { left: 28px; }
+@media (prefers-reduced-motion: reduce) { .zta-sw span { transition: none; } }
+.zta-kv { display: grid; grid-template-columns: 7em 1fr; gap: 3px 8px; font-size: 14px; margin: 10px 0 0; }
+.zta-kv dt { color: var(--muted); font-weight: 700; }
+.zta-kv dd { margin: 0; }
+.zta-more { margin-top: 10px; }
+.zta-more summary { cursor: pointer; color: var(--accent); font-weight: 600; min-height: 32px; }
+.zta-prev { background: var(--tag); border-radius: 10px; padding: 8px 10px; font-size: 14px; }
+.zta-test { display: flex; gap: 8px; }
+.zta-test input { font-size: 16px; }
+.zta-test .btn { flex: none; }
+.zta-paused { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; background: var(--bad-bg); color: var(--bad); margin-bottom: 12px; }
+.zta-lim-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.zta-lim-form label { display: grid; gap: 4px; flex: 1 1 200px; }
+.zta-lim-form input { font-size: 16px; }
