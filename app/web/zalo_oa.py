@@ -36,7 +36,7 @@ def settings_page(request: Request, user: User = Depends(web_user), session: Ses
     nav.check_access(user, PATH)
     cfg = svc.config(session)
     session.commit()
-    return render(request, 'zalo_oa.jinja', cfg=cfg, state=svc.state(cfg), states=STATES, kinds=svc.KINDS,
+    return render(request, 'zalo_oa.jinja', cfg=cfg, state=svc.state(cfg), states=STATES, kinds=svc.TEMPLATES,
                   callback=svc.redirect_uri(_base(request)), params=svc.PARAMS, msg=request.query_params.get('ok', ''),
                   err=request.query_params.get('loi', ''))
 
@@ -47,7 +47,8 @@ def settings_save(form=Depends(checked_form), user: User = Depends(web_user), se
     try:
         svc.save_settings(session, user, app_id=str(form.get('app_id', '')), secret=str(form.get('secret', '')),
                           verify=str(form.get('verify', '')), template_hoi_tham=str(form.get('template_hoi_tham', '')),
-                          template_nhac_muc=str(form.get('template_nhac_muc', '')), version=form.get('version'))
+                          template_nhac_muc=str(form.get('template_nhac_muc', '')), version=form.get('version'),
+                          template_don_hang=str(form.get('template_don_hang', '')))
     except BusinessError as exc:
         session.rollback()
         return _back(PATH, loi=exc.message)
@@ -83,7 +84,7 @@ def check_templates(form=Depends(checked_form), user: User = Depends(web_user), 
     cfg = svc.config(session)
     notes = []
     try:
-        for kind, label in svc.KINDS.items():
+        for kind, label in svc.TEMPLATES.items():
             tid = getattr(cfg, svc.TEMPLATE_FIELD[kind])
             if not tid:
                 notes.append(f'{label}: chưa có Template ID.')
@@ -92,11 +93,10 @@ def check_templates(form=Depends(checked_form), user: User = Depends(web_user), 
             if not info['ok']:
                 notes.append(f'{label}: Zalo báo {info["message"]}.')
                 continue
-            missing = [p for p in svc.PARAMS[kind] if p not in info['params']]
-            extra = [p for p in info['params'] if p not in svc.PARAMS[kind]]
-            line = f'{label}: {info["name"] or tid}, trạng thái {info["status"] or "?"}.'
-            if missing or extra:
-                line += f' Lệch tham số (thiếu: {", ".join(missing) or "không"}; thừa: {", ".join(extra) or "không"}). Báo em sửa trước khi gửi.'
+            missing = svc.check_params(kind, info['params'])
+            line = f'{label}: {info["name"] or tid}, trạng thái {info["status"] or "?"}, tham số {", ".join(info["params"]) or "?"}.'
+            if missing:
+                line += f' App chưa có giá trị cho: {", ".join(missing)}. Báo em sửa trước khi gửi.'
             else:
                 line += ' Tham số khớp.'
             notes.append(line)

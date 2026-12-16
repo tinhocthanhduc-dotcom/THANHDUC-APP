@@ -98,6 +98,9 @@ class Settings(BaseSettings):
     # và báo cáo sáng gửi giám đốc là bản tin sáng của ONE (TUẤN chọn "Chỉ giữ bản ONE", app/morning_report.py).
     # Khách nào được nhắc do ONE quyết và gửi qua one_outbox. Mặc định tắt: chưa nối ONE thì giữ nguyên như cũ.
     one_quyet_nhac: bool = False
+    # ZNS "Xác nhận tạo đơn hàng thành công" (TUẤN 16/12/2026, app/zns_don_hang.py): gửi cả đơn bán tại quầy (khách đang
+    # đứng ở cửa hàng)? Mặc định không, chỉ đơn khách lấy sau / thợ giao / vận chuyển.
+    zns_don_tai_quay: bool = False
 
     # Tin nhắn Zalo Bot (TUẤN 05/11/2026). Trống thì webhook từ chối mọi yêu cầu.
     zalo_bot_token: str = ''

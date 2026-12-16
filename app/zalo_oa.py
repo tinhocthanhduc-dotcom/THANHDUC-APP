@@ -12,6 +12,14 @@ Danh sách lấy từ nguồn có sẵn, không viết lại:
 Luật Zalo (11/2026): Tag 2 (chăm sóc) gửi 7h–22h; app chỉ gửi SEND_HOURS. ZNS chỉ gửi khách đã giao dịch, nên chỉ lấy khách
 có phiếu/đơn thật. Số trong zns_blocks và khách đã nhắn bot "ngừng nhận" (zalo_chats.opt_out_at) không bao giờ lên danh sách.
 
+TUẤN 16/12/2026 (2 mẫu Zalo đã duyệt):
+- Hỏi thăm sau sửa khi ONE quyết (one_outbox.one_decides): danh sách lấy từ Office AI ONE (POST /ext/v1/followups/take,
+  ONE chọn khách sau sửa 2–7 ngày, mỗi khách tối đa 1 lần/90 ngày); vẫn lập đợt, giám đốc duyệt như cũ. Gửi xong (hoặc
+  bỏ đợt) app báo từng tin về ONE (report_one), lỗi mạng thì vòng nền báo lại.
+- Tên tham số mẫu có thể khác tên app dùng: trước khi gửi app đọc tham số mẫu từ Zalo và lấy giá trị theo tên đồng nghĩa
+  (ALIASES). Mẫu cần tham số app không có thì dừng đợt, không gửi thiếu.
+- Mẫu "Xác nhận tạo đơn hàng thành công": app/zns_don_hang.py (tự gửi khi đơn chốt).
+
 Khóa bí mật app Zalo và token mã hóa AES-GCM bằng khóa suy từ TD_SECRET_KEY; đổi TD_SECRET_KEY thì phải kết nối lại.
 """
 import base64
@@ -32,6 +40,8 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from types import SimpleNamespace
+
 from . import audit, one_switches
 from .config import get_settings
 from .errors import BusinessError
@@ -48,10 +58,25 @@ API = 'https://business.openapi.zalo.me'
 CALLBACK_PATH = '/zalo-oa/callback'
 
 KINDS = {'HOI_THAM': 'Hỏi thăm sau sửa', 'NHAC_MUC': 'Nhắc kiểm tra mực'}
-TEMPLATE_FIELD = {'HOI_THAM': 'template_hoi_tham', 'NHAC_MUC': 'template_nhac_muc'}
+TEMPLATE_FIELD = {'HOI_THAM': 'template_hoi_tham', 'NHAC_MUC': 'template_nhac_muc', 'DON_HANG': 'template_don_hang'}
+# Mẫu ở trang cài đặt (kiểm mẫu, gửi thử): 2 loại đợt + xác nhận đơn (app tự gửi, không lập đợt).
+TEMPLATES = {**KINDS, 'DON_HANG': 'Xác nhận đơn hàng'}
 # Tham số phải khớp đúng mẫu anh đăng ký trên Zalo (hướng dẫn 11/12/2026).
 PARAMS = {'HOI_THAM': ('customer_name', 'ma_phieu', 'ten_may', 'ngay_xong'),
-          'NHAC_MUC': ('customer_name', 'ma_khach', 'so_ngay', 'ngay_lan_truoc')}
+          'NHAC_MUC': ('customer_name', 'ma_khach', 'so_ngay', 'ngay_lan_truoc'),
+          'DON_HANG': ('customer_name', 'ma_don', 'ngay_dat', 'tong_tien')}
+# Tên khác cùng nghĩa mà mẫu Zalo có thể dùng (mẫu 684279/684281 duyệt 15/12/2026 đặt tên tham số riêng).
+ALIASES = {
+    'customer_name': ('ten_khach', 'ten_khach_hang', 'khach_hang', 'customer', 'name', 'ho_ten', 'ten'),
+    'ma_phieu': ('ticket_code', 'so_phieu', 'ma_phieu_dich_vu', 'ma_dich_vu', 'ma_yeu_cau', 'ma_don', 'order_code'),
+    'ten_may': ('product_name', 'ten_san_pham', 'san_pham', 'may', 'ten_thiet_bi', 'thiet_bi', 'model'),
+    'ngay_xong': ('ngay_hoan_thanh', 'ngay_sua', 'completed_date', 'ngay', 'date', 'thoi_gian'),
+    'ma_khach': ('customer_code', 'ma_khach_hang', 'customer_id'),
+    'ma_don': ('order_code', 'ma_don_hang', 'so_don', 'ma_dh', 'order_id'),
+    'ngay_dat': ('order_date', 'ngay_dat_hang', 'ngay_tao', 'created_date', 'ngay', 'date', 'thoi_gian'),
+    'tong_tien': ('total', 'order_total', 'so_tien', 'thanh_tien', 'tong_gia_tri', 'gia_tri', 'amount', 'price'),
+}
+TEMPLATE_CACHE = timedelta(hours=6)
 BATCH_STATUS = {'CHO_DUYET': 'Chờ duyệt', 'DANG_GUI': 'Đang gửi', 'TAM_DUNG': 'Tạm dừng', 'XONG': 'Đã gửi xong', 'DA_BO': 'Đã bỏ'}
 MESSAGE_STATUS = {'CHO': 'Sẽ gửi', 'BO': 'Không gửi', 'DANG': 'Đang gửi', 'DA_GUI': 'Đã gửi', 'LOI': 'Lỗi'}
 MAKERS = ('sales', 'director')
@@ -62,9 +87,14 @@ SEND_HOURS = (8, 20)  # gửi từ 8:00 tới trước 20:00 giờ Việt Nam
 NAME_MAX = 30         # Zalo giới hạn tham số tên khách 30 ký tự
 REFRESH_DAYS = 90     # refresh token Zalo sống 3 tháng, dùng một lần
 SAMPLE = {'HOI_THAM': dict(customer_name='Anh Tuấn', ma_phieu='DV-26-00001', ten_may='Máy in thử', ngay_xong='10/12/2026'),
-          'NHAC_MUC': dict(customer_name='Anh Tuấn', ma_khach='KTD-000001', so_ngay='45', ngay_lan_truoc='25/10/2026')}
+          'NHAC_MUC': dict(customer_name='Anh Tuấn', ma_khach='KTD-000001', so_ngay='45', ngay_lan_truoc='25/10/2026'),
+          'DON_HANG': dict(customer_name='Anh Tuấn', ma_don='DB-26-00001', ngay_dat='16/12/2026', tong_tien='1250000')}
 # Lỗi dừng cả đợt (token hỏng, hết hạn mức/hết tiền ví, mẫu chưa duyệt): gửi tiếp cũng hỏng y như vậy.
 STOP_ERRORS = {-216, -124, -14014, -223, -224, -227, -1}
+ONE_REF = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+# Lý do bỏ tin hỏi thăm do ONE chọn → kết quả báo ONE (còn lại: dropped = người làm bỏ / bỏ đợt).
+BLOCKED_ERRORS = ('Khách đã báo không nhận tin.', 'Khách vừa nhận tin Office AI ONE trong 7 ngày.')
+_templates: dict = {}
 _VERIFY = re.compile(r'zalo_verifier([A-Za-z0-9_-]{6,100})|content=["\']([A-Za-z0-9_-]{6,100})["\']|^([A-Za-z0-9_-]{6,100})$')
 
 
@@ -140,7 +170,7 @@ def _version(row, version) -> None:
 
 
 def save_settings(session: Session, user: User, *, app_id: str, secret: str, verify: str, template_hoi_tham: str,
-                  template_nhac_muc: str, version=None) -> ZaloOaConfig:
+                  template_nhac_muc: str, version=None, template_don_hang: str | None = None) -> ZaloOaConfig:
     check_director(user)
     cfg = config(session)
     _version(cfg, version)
@@ -148,7 +178,10 @@ def save_settings(session: Session, user: User, *, app_id: str, secret: str, ver
     if app_id and not app_id.isdigit():
         raise BusinessError('BAD_APP_ID', 'App ID của Zalo chỉ gồm chữ số.')
     templates = {}
-    for field, raw in (('template_hoi_tham', template_hoi_tham), ('template_nhac_muc', template_nhac_muc)):
+    fields = [('template_hoi_tham', template_hoi_tham), ('template_nhac_muc', template_nhac_muc)]
+    if template_don_hang is not None:
+        fields.append(('template_don_hang', template_don_hang))
+    for field, raw in fields:
         raw = (raw or '').strip()
         if raw and not raw.isdigit():
             raise BusinessError('BAD_TEMPLATE', 'Template ID là dãy số Zalo cấp khi duyệt mẫu.')
@@ -287,6 +320,43 @@ def template_info(session: Session, template_id: str) -> dict:
                 params=[str(p.get('name')) for p in info.get('listParams') or [] if isinstance(p, dict)])
 
 
+def template_params(session: Session, template_id: str) -> list[str] | None:
+    """Tên tham số của mẫu (nhớ TEMPLATE_CACHE). None khi không đọc được (mạng, token): khi đó gửi theo tên PARAMS."""
+    now = _now()
+    hit = _templates.get(template_id)
+    if hit and now - hit[1] < TEMPLATE_CACHE:
+        return hit[0]
+    try:
+        info = template_info(session, template_id)
+    except Exception as exc:  # noqa: BLE001 - đọc mẫu là việc phụ, không làm hỏng việc gửi
+        log.warning('zns template info: %s', type(exc).__name__)
+        return None
+    if not info['ok'] or not info['params']:
+        return None
+    _templates[template_id] = (info['params'], now)
+    return info['params']
+
+
+def fit_params(want: list[str], params: dict) -> tuple[dict, list[str]]:
+    """Giá trị cho đúng các tham số mẫu cần, lấy theo tên app hoặc tên đồng nghĩa. Trả (dữ liệu, tham số thiếu)."""
+    out, missing = {}, []
+    for name in want:
+        if name in params:
+            out[name] = str(params[name])
+            continue
+        same = next((k for k in params if name in ALIASES.get(k, ())), None)
+        if same is None:
+            missing.append(name)
+        else:
+            out[name] = str(params[same])
+    return out, missing
+
+
+def check_params(kind: str, want: list[str]) -> list[str]:
+    """Tham số mẫu cần mà app không có giá trị (trang Kiểm mẫu)."""
+    return fit_params(want, {k: '' for k in PARAMS[kind]})[1]
+
+
 # ---------- số điện thoại ----------
 
 def zalo_phone(phone: str) -> str | None:
@@ -381,6 +451,64 @@ def candidates_hoi_tham(session: Session, today: date, now: datetime) -> list[di
     return out
 
 
+def _one_report(ref: str, result: str) -> bool:
+    """Báo ONE kết quả một lượt hỏi thăm ONE chọn. True khi ONE đã ghi (kể cả đã ghi trước đó / không còn lượt này)."""
+    from . import one_outbox
+    try:
+        one_outbox._request('POST', f'/ext/v1/followups/{ref}/result', {'result': result}, timeout=10)
+    except one_outbox.OneError as exc:
+        if exc.status in (404, 409):
+            return True  # ONE không còn chờ kết quả này (đã đóng / hết hạn): không báo lại nữa
+        log.warning('ONE báo hỏi thăm: %s', exc)
+        return False
+    return True
+
+
+def candidates_hoi_tham_one(session: Session, today: date, now: datetime) -> list[dict]:
+    """Khách Office AI ONE chọn để hỏi thăm + mời đánh giá (ONE quyết). Khách app không gửi được thì báo ONE ngay."""
+    from . import one_outbox, service_warranty
+    from .tin_gui_khach import _machine
+    try:
+        data = one_outbox._request('POST', '/ext/v1/followups/take', {}, timeout=15)
+    except one_outbox.OneError as exc:
+        raise BusinessError('ONE_ERROR', f'Không lấy được danh sách khách từ Office AI ONE ({exc}). Thử lại sau.', status=503) from None
+    if not isinstance(data, dict) or data.get('paused'):
+        raise BusinessError('ONE_PAUSED', 'Anh đang tạm dừng "Hỏi thăm + mời đánh giá" ở Office AI ONE (Khách hàng › Tin gửi đi).',
+                            status=409)
+    items = [i for i in data.get('items') or [] if isinstance(i, dict) and ONE_REF.match(str(i.get('id', '')))]
+    ticket_ids = {int(i['ticket_external_id']) for i in items if str(i.get('ticket_external_id', '')).isdigit()}
+    tickets = {t.id: t for t in session.scalars(select(ServiceTicket).where(ServiceTicket.id.in_(ticket_ids)))} if ticket_ids else {}
+    codes = sorted({t.customer_code for t in tickets.values()})
+    customers = {c.code: c for c in session.scalars(select(Customer).where(Customer.code.in_(codes), Customer.is_test.is_(False),
+                                                                            Customer.status == 'DANG_DUNG'))}
+    phones = _phones(session, codes)
+    blocked, opted = _blocked(session, codes)
+    recent = _recent(session, codes, now)
+    out, seen = [], set()
+    for item in items:
+        ref = str(item['id'])
+        raw = str(item.get('ticket_external_id', ''))
+        t = tickets.get(int(raw)) if raw.isdigit() else None
+        if t is None or t.customer_code != item.get('customer_code') or t.customer_code not in customers or t.customer_code in seen:
+            _one_report(ref, 'dropped')
+            continue
+        code = t.customer_code
+        phone = phones.get(code)
+        if not phone:
+            _one_report(ref, 'no_phone')
+            continue
+        if zalo_phone(phone) in blocked or phone in blocked or code in opted or code in recent:
+            _one_report(ref, 'blocked')
+            continue
+        stamp, _ = service_warranty.completion(session, t)
+        day = stamp.astimezone(TZ).date() if stamp is not None else today
+        seen.add(code)
+        machine = _machine(session, t) or 'Máy in'
+        out.append(dict(customer_code=code, ticket_id=t.id, phone=phone, one_ref=ref,
+                        params=dict(customer_name=_name(customers[code]), ma_phieu=t.number, ten_may=machine[:80], ngay_xong=_d(day))))
+    return out
+
+
 def candidates_nhac_muc(session: Session, today: date, now: datetime) -> list[dict]:
     from . import ink_rhythm
     items = ink_rhythm.collect(session, today)['goi']
@@ -423,7 +551,11 @@ def create_batch(session: Session, user: User, kind: str, today: date | None = N
         raise BusinessError('OPEN_BATCH', f'Đang có một đợt "{KINDS[kind]}" chưa xong. Duyệt hoặc bỏ đợt đó trước.', status=409)
     now = now or _now()
     today = today or now.astimezone(TZ).date()
-    rows = (candidates_hoi_tham if kind == 'HOI_THAM' else candidates_nhac_muc)(session, today, now)[:BATCH_MAX]
+    if kind == 'HOI_THAM':
+        pick = candidates_hoi_tham_one if one_outbox_decides() else candidates_hoi_tham
+    else:
+        pick = candidates_nhac_muc
+    rows = pick(session, today, now)[:BATCH_MAX]
     if not rows:
         raise BusinessError('EMPTY', f'Hôm nay không có khách nào cần tin "{KINDS[kind]}".')
     batch = ZnsBatch(kind=kind, template_id=template, created_by=user.id)
@@ -431,10 +563,15 @@ def create_batch(session: Session, user: User, kind: str, today: date | None = N
     session.flush()
     for r in rows:
         session.add(ZnsMessage(batch_id=batch.id, customer_code=r['customer_code'], ticket_id=r['ticket_id'], phone=r['phone'],
-                               params=r['params'], tracking_id=f'td-{batch.id}-{secrets.token_hex(8)}'))
+                               params=r['params'], tracking_id=f'td-{batch.id}-{secrets.token_hex(8)}', one_ref=r.get('one_ref')))
     audit.record(session, user, 'zns.batch_create', 'zns_batch', str(batch.id), None, dict(kind=kind, count=len(rows), template_id=template))
     session.commit()
     return batch
+
+
+def one_outbox_decides() -> bool:
+    from . import one_outbox
+    return one_outbox.one_decides()
 
 
 def one_owned(kind: str) -> bool:
@@ -523,6 +660,7 @@ def drop_batch(session: Session, user: User, batch_id: int, version=None) -> Zns
                     .values(status='BO', error=ONE_NOTE if stop_paused else ''))
     audit.record(session, user, 'zns.batch_drop', 'zns_batch', str(batch.id), None, None)
     session.commit()
+    report_one(session)
     return batch
 
 
@@ -584,6 +722,7 @@ def send_batch(session: Session, batch_id: int, sender=None, now_fn=None) -> Zns
     stop = ''
     one_kind = ONE_KIND.get(batch.kind)
     logged = []
+    want = (template_params(session, batch.template_id) or list(PARAMS[batch.kind])) if ids else []
     if one_kind and ids and not one_switches.allowed(one_kind, now_fn()):
         # Công tắc Tin gửi đi ở ONE đang tắt (hoặc không hỏi được ONE): tạm dừng đợt, tin giữ nguyên chờ Gửi tiếp.
         ids, stop = [], one_switches.reason_off(one_kind)
@@ -614,7 +753,15 @@ def send_batch(session: Session, batch_id: int, sender=None, now_fn=None) -> Zns
             session.commit()
             stop = exc.message
             break
-        ok, info, code = sender(token, msg, batch.template_id)
+        data, missing = fit_params(want, msg.params)
+        if missing:
+            msg.status = 'CHO'
+            session.commit()
+            stop = (f'Mẫu Zalo cần tham số {", ".join(missing)} mà app chưa có giá trị. Đã dừng đợt, chưa gửi tin nào thiếu; '
+                    'báo người làm app thêm tên tham số rồi bấm Gửi tiếp.')
+            break
+        out = SimpleNamespace(id=msg.id, phone=msg.phone, params=data, tracking_id=msg.tracking_id, customer_code=msg.customer_code)
+        ok, info, code = sender(token, out, batch.template_id)
         if ok:
             msg.status, msg.msg_id, msg.sent_at, msg.error = 'DA_GUI', info[:64], _now(), ''
             _log(logged, one_kind, msg, 'sent')
@@ -635,7 +782,43 @@ def send_batch(session: Session, batch_id: int, sender=None, now_fn=None) -> Zns
         batch.status, batch.done_at = 'XONG', _now()
     batch.version += 1
     session.commit()
+    report_one(session)
     return batch
+
+
+def report_one(session: Session, limit: int = 200) -> int:
+    """Báo Office AI ONE kết quả các tin hỏi thăm ONE chọn đã xong: đã gửi / lỗi / bị chặn / bỏ (khỏi đợt hoặc bỏ đợt).
+    Tin còn trong đợt chờ duyệt (có thể bật lại) chưa báo. Lỗi mạng thì để lượt sau. Trả số tin đã báo."""
+    from . import one_outbox
+    if not one_outbox.configured():
+        return 0
+    rows = list(session.scalars(select(ZnsMessage).join(ZnsBatch).where(
+        ZnsMessage.one_ref.is_not(None), ZnsMessage.one_reported_at.is_(None),
+        ZnsMessage.status.in_(('DA_GUI', 'LOI')) | (ZnsMessage.status.in_(('BO', 'CHO')) & ZnsBatch.status.in_(('XONG', 'DA_BO'))))
+        .order_by(ZnsMessage.id).limit(limit)))
+    done = 0
+    for msg in rows:
+        if msg.status == 'DA_GUI':
+            result = 'sent'
+        elif msg.status == 'LOI':
+            result = 'failed'
+        elif msg.error in BLOCKED_ERRORS or session.get(ZnsBlock, msg.phone) is not None:
+            result = 'blocked'
+        else:
+            result = 'dropped'
+        if not _one_report(msg.one_ref, result):
+            break
+        msg.one_reported_at = _now()
+        session.commit()
+        done += 1
+    return done
+
+
+def run_once(session: Session) -> int:
+    """Vòng nền (dispatch_alerts): báo lại ONE các kết quả hỏi thăm chưa báo được (ONE từng lỗi mạng)."""
+    if not one_outbox_decides():
+        return 0
+    return report_one(session)
 
 
 def _run(batch_id: int) -> None:
@@ -664,14 +847,20 @@ def start_send(batch_id: int) -> None:
 def send_test(session: Session, user: User, kind: str, phone: str) -> str:
     """Giám đốc gửi 1 tin mẫu tới số của mình (dữ liệu mẫu, không phải khách). Trả msg_id."""
     check_director(user)
-    if kind not in KINDS:
+    if kind not in TEMPLATES:
         raise BusinessError('BAD_KIND', 'Chọn mẫu gửi thử.')
     if not zalo_phone(phone):
         raise BusinessError('BAD_PHONE', 'Số di động Việt Nam 10 số, ví dụ 0912345678.')
     template = getattr(config(session), TEMPLATE_FIELD[kind])
     if not template:
         raise BusinessError('NO_TEMPLATE', 'Chưa có Template ID cho mẫu này.')
-    fake = ZnsMessage(phone=re.sub(r'\D', '', phone), params=SAMPLE[kind], tracking_id=f'td-thu-{secrets.token_hex(8)}')
+    data = SAMPLE[kind]
+    want = template_params(session, template)
+    if want:
+        data, missing = fit_params(want, data)
+        if missing:
+            raise BusinessError('BAD_PARAMS', f'Mẫu Zalo cần tham số {", ".join(missing)} mà app chưa có giá trị. Báo người làm app thêm.')
+    fake = SimpleNamespace(phone=re.sub(r'\D', '', phone), params=data, tracking_id=f'td-thu-{secrets.token_hex(8)}')
     ok, info, _ = send_one(access_token(session), fake, template)
     audit.record(session, user, 'zns.test', 'zalo_oa_config', '1', None, dict(kind=kind, ok=ok, info=info))
     session.commit()

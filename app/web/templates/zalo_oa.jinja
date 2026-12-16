@@ -17,6 +17,7 @@
 <label><b>Xác thực domain</b> <small>(nếu Zalo yêu cầu)</small><input name="verify" value="{{ cfg.verify_code }}" autocomplete="off" maxlength="400" placeholder="Dán nguyên thẻ meta hoặc tên file zalo_verifier…html"></label>
 <label><b>Template ID mẫu Hỏi thăm sau sửa</b><input name="template_hoi_tham" value="{{ cfg.template_hoi_tham }}" inputmode="numeric" autocomplete="off" maxlength="20"></label>
 <label><b>Template ID mẫu Nhắc kiểm tra mực</b> <small>(để trống nếu Zalo không duyệt)</small><input name="template_nhac_muc" value="{{ cfg.template_nhac_muc }}" inputmode="numeric" autocomplete="off" maxlength="20"></label>
+<label><b>Template ID mẫu Xác nhận đơn hàng</b> <small>(app tự gửi khi đơn chốt; để trống = không gửi)</small><input name="template_don_hang" value="{{ cfg.template_don_hang }}" inputmode="numeric" autocomplete="off" maxlength="20"></label>
 <button class="btn btn-ok">Lưu</button>
 </form>
 {% if cfg.verify_code %}<p class="hint">Zalo kiểm được: <code>{{ callback.rsplit('/zalo-oa', 1)[0] }}/zalo_verifier{{ cfg.verify_code }}.html</code> và thẻ meta ở trang chủ.</p>{% endif %}

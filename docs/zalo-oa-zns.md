@@ -10,6 +10,23 @@ Gửi tin Zalo theo số điện thoại khách (ZBS Template Message, quen gọ
 Tin "nhắc mua lại" Zalo xếp Tag 3, OA mới chưa gửi được (cần sản lượng Tag 1/2 lớn). Nếu Zalo không duyệt mẫu nhắc mực ở Tag 2,
 để trống Template ID nhắc mực; nhắc mực tiếp tục bằng gọi điện / Zalo cá nhân ở màn Khách lâu chưa gọi mực.
 
+## Cập nhật 16/12/2026 (2 mẫu Zalo đã duyệt: 684279, 684281)
+
+| Loại | Ai chọn khách | Duyệt | Công tắc ONE (Tin gửi đi) |
+| --- | --- | --- | --- |
+| Hỏi thăm sau sửa + mời đánh giá (`template_hoi_tham`) | Office AI ONE khi `TD_ONE_QUYET_NHAC` bật (`POST /ext/v1/followups/take`); chưa nối ONE thì app tự chọn như cũ | Giám đốc duyệt đợt trong app | `zns_followup` |
+| Xác nhận đơn hàng (`template_don_hang`, `app/zns_don_hang.py`) | App, khi đơn chốt (trong 24 giờ, trừ đơn tại quầy nếu `TD_ZNS_DON_TAI_QUAY` không bật) | Không duyệt từng tin (tin giao dịch) | `zns_order_confirm` |
+
+- Tên tham số: trước khi gửi app đọc tham số mẫu từ Zalo (`template/info/v2`, nhớ 6 giờ) và điền theo tên app hoặc tên đồng nghĩa
+  (`zalo_oa.ALIASES`). Mẫu cần tham số app không có giá trị → dừng (đợt Tạm dừng / tin xác nhận đơn chờ), không gửi thiếu.
+  Nút **Kiểm mẫu với Zalo** liệt kê tham số của từng mẫu và tham số app chưa có.
+- Hỏi thăm do ONE chọn: khách app không gửi được (không số di động, đã chặn, vừa nhận tin trong 7 ngày, phiếu không khớp)
+  báo ONE ngay; tin trong đợt báo ONE khi đã gửi / lỗi / bỏ (`zns_messages.one_ref`, `one_reported_at`); ONE lỗi mạng thì
+  vòng nền báo lại.
+- Xác nhận đơn: mỗi đơn tối đa 1 tin (`zns_order_confirms`), giành CHO→DANG trước khi gửi; tin xác nhận đơn không tính vào luật
+  7 ngày của tin chăm sóc. Tin có tổng tiền đơn (gồm VAT) vì là tin giao dịch.
+- Migration 0129; quay lại: `alembic downgrade 0128`.
+
 ## Luồng
 
 1. Kinh doanh (hoặc giám đốc) vào **Bán hàng › Tin ZNS khách** (`/zalo-oa/dot`), bấm **Lập đợt**.

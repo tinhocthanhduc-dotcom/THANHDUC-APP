@@ -2619,6 +2619,8 @@ class ZaloOaConfig(Base):
     verify_code: Mapped[str] = mapped_column(String(120), default='', server_default='')  # xác thực domain với Zalo
     template_hoi_tham: Mapped[str] = mapped_column(String(20), default='', server_default='')
     template_nhac_muc: Mapped[str] = mapped_column(String(20), default='', server_default='')
+    # 0129 (TUẤN 16/12/2026): mẫu "Xác nhận tạo đơn hàng thành công", app tự gửi khi đơn chốt (app/zns_don_hang.py).
+    template_don_hang: Mapped[str] = mapped_column(String(20), default='', server_default='')
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
 
@@ -2663,7 +2665,30 @@ class ZnsMessage(Base):
     error: Mapped[str] = mapped_column(Text, default='', server_default='')
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 0129: tin hỏi thăm do Office AI ONE chọn khách (id lượt xin đánh giá ở ONE) và lúc đã báo kết quả về ONE.
+    one_ref: Mapped[str | None] = mapped_column(String(36), unique=True)
+    one_reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     batch: Mapped[ZnsBatch] = relationship(back_populates='messages')
+
+
+class ZnsOrderConfirm(Base):
+    """0129 (TUẤN 16/12/2026): tin ZNS "Xác nhận tạo đơn hàng thành công", mỗi đơn tối đa 1 tin, app tự gửi khi đơn chốt.
+    CHO → DANG (đã giành, đang gửi) → DA_GUI | LOI; BO = không gửi (khách không có số di động / chặn / ngừng nhận)."""
+    __tablename__ = 'zns_order_confirms'
+    __table_args__ = (CheckConstraint("status in ('CHO','DANG','DA_GUI','LOI','BO')", name='ck_zns_order_confirms_status'),
+                      UniqueConstraint('order_id', name='uq_zns_order_confirms_order'),
+                      UniqueConstraint('tracking_id', name='uq_zns_order_confirms_tracking'))
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey('sales_orders.id'))
+    customer_code: Mapped[str] = mapped_column(ForeignKey('customers.code'), index=True)
+    phone: Mapped[str] = mapped_column(String(11), default='', server_default='')
+    params: Mapped[dict] = mapped_column(JSONB, default=dict, server_default='{}')
+    status: Mapped[str] = mapped_column(String(8), default='CHO', server_default='CHO')
+    tracking_id: Mapped[str] = mapped_column(String(48))
+    msg_id: Mapped[str] = mapped_column(String(64), default='', server_default='')
+    error: Mapped[str] = mapped_column(Text, default='', server_default='')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ZnsBlock(Base):

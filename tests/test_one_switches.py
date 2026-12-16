@@ -25,7 +25,7 @@ def clean_cache():
 @pytest.fixture
 def one(monkeypatch):
     """ONE giả: công tắc trả về theo state['switches'] (Exception = không hỏi được), ghi lại các lần báo."""
-    state = dict(switches={}, calls=[], logs=[])
+    state = dict(switches={}, calls=[], logs=[], followups=[], results=[])
 
     def fake(method, path, body=None, timeout=15):
         state['calls'].append((method, path))
@@ -36,9 +36,15 @@ def one(monkeypatch):
         if path == '/ext/v1/sent-log':
             state['logs'].extend(body['items'])
             return {'stored': len(body['items']), 'repeated': 0}
+        if path == '/ext/v1/followups/take':  # TUẤN 16/12: khách hỏi thăm do ONE chọn
+            return {'paused': False, 'items': state['followups']}
+        if path.startswith('/ext/v1/followups/') and path.endswith('/result'):
+            state['results'].append((path.split('/')[4], body['result']))
+            return {'status': 'asked'}
         raise AssertionError(path)
     monkeypatch.setattr(one_outbox, '_request', fake)
     monkeypatch.setattr(one_outbox, 'one_decides', lambda: True)
+    monkeypatch.setattr(one_outbox, 'configured', lambda: True)
     return state
 
 
@@ -71,10 +77,17 @@ def test_item_shape_has_no_text():
                   'at': '2026-12-15T03:00:00+00:00', 'customer_code': 'KTD-000001', 'reason': 'rule_7d'}
 
 
+REF = '11111111-2222-4333-8444-555555555555'
+
+
+def _pick(one, t, ref=REF):
+    one['followups'] = [dict(id=ref, customer_code=t.customer_code, ticket_external_id=str(t.id), completed_at='x')]
+
+
 def test_zns_paused_keeps_messages_then_sends_and_reports(db, zp, one):  # noqa: F811
     p = zp
     _connect(db)
-    _ticket(db, p, 'KTD-000001', 3)
+    _pick(one, _ticket(db, p, 'KTD-000001', 3))
     batch = zsvc.create_batch(db, p['sales'], 'HOI_THAM')
     zsvc.approve(db, p['director'], batch.id)
     one['switches'] = {'zns_followup': False}
@@ -95,12 +108,13 @@ def test_zns_paused_keeps_messages_then_sends_and_reports(db, zp, one):  # noqa:
     assert [(i['kind'], i['channel'], i['status'], i['customer_code'], i['id']) for i in one['logs']] == [
         ('zns_followup', 'zns', 'sent', 'KTD-000001', f'zns-{msg.id}')]
     assert 'text' not in one['logs'][0] and db.get(ZnsMessage, msg.id).status == 'DA_GUI'
+    assert one['results'] == [(REF, 'sent')] and db.get(ZnsMessage, msg.id).one_reported_at is not None
 
 
 def test_zns_unreachable_one_does_not_send(db, zp, one):  # noqa: F811
     p = zp
     _connect(db)
-    _ticket(db, p, 'KTD-000001', 3)
+    _pick(one, _ticket(db, p, 'KTD-000001', 3))
     batch = zsvc.create_batch(db, p['sales'], 'HOI_THAM')
     zsvc.approve(db, p['director'], batch.id)
     one['switches'] = one_outbox.OneError('Không gọi được ONE: URLError')
