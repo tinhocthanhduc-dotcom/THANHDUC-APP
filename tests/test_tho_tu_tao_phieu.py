@@ -233,3 +233,67 @@ def test_web_ink_blank_new_machine_is_no_machine(client, db, people):
     assert r.status_code == 303, r.text
     t = db.scalar(select(ServiceTicket).where(ServiceTicket.customer_code == 'KTD-090001'))
     assert t.kind == 'MUC_DINH_KY' and t.serial is None
+
+
+def _walk_in(db, p, **kw):
+    data = dict(customer_code='KTD-090001', kind='MANG_VE', symptom='Kẹt giấy')
+    data.update(kw)
+    return tech.create_walk_in(db, p['technician'], ServiceTicketIn(**data), ['DAY_NGUON'], '', 'Vỏ trầy nhẹ', photo())
+
+
+def test_walk_in_goes_to_workshop_like_counter(db, people):
+    """Khách mang máy tới cửa hàng, thợ nhận bằng phiếu phát sinh (TUẤN 17/12/2026): như nhận tại quầy."""
+    from app.models import EquipmentCustody
+    p = people
+    db.add(Equipment(serial='SN-KT1', customer_code='KTD-090001', model_name='HP M404', search_text='sn-kt1', created_by=p['dispatcher'].id))
+    db.commit()
+    t = _walk_in(db, p, serial='SN-KT1')
+    db.expire_all(); t = db.get(ServiceTicket, t.id)
+    assert t.kind == 'MANG_VE' and t.status == 'TAM_DUNG' and t.hold_reason == 'CHO_SUA_XUONG' and t.counter_intake
+    assert t.assignee_id == p['technician'].id and t.tech_created and t.confirmed_by == p['technician'].id and t.created_by == p['technician'].id
+    eq = db.get(Equipment, 'SN-KT1')
+    assert eq.custody_location == 'KHO_KY_THUAT' and eq.custody_ticket_id == t.id
+    row = db.scalar(select(EquipmentCustody).where(EquipmentCustody.ticket_id == t.id))
+    assert row.condition_note == 'Vỏ trầy nhẹ' and row.status == 'DA_NHAN'
+    shots = list(db.scalars(select(Attachment).where(Attachment.entity == 'service_ticket', Attachment.entity_id == str(t.id))))
+    assert [a.tag for a in shots] == ['NHAN_MAY']
+    steps = [s.action for s in db.scalars(select(ServiceStep).where(ServiceStep.ticket_id == t.id).order_by(ServiceStep.id))]
+    assert steps == ['create', 'counter_intake']
+    # Cùng máy đang có phiếu mở: không nhận lần nữa.
+    with pytest.raises(BusinessError) as e:
+        _walk_in(db, p, serial='SN-KT1')
+    assert e.value.code == 'DUPLICATE_OPEN'
+
+
+def test_walk_in_rules(db, people):
+    p = people
+    with pytest.raises(BusinessError) as e:
+        tech.create_walk_in(db, p['dispatcher'], ServiceTicketIn(customer_code='KTD-090001', kind='MANG_VE', symptom='Kẹt giấy', serial='A'),
+                            ['DAY_NGUON'], '', 'Vỏ', photo())
+    assert e.value.code == 'FORBIDDEN'
+    with pytest.raises(BusinessError) as e:
+        tech.create_walk_in(db, p['technician'], ServiceTicketIn(customer_code='KTD-090001', kind='MANG_VE', symptom='Kẹt giấy', serial='A'),
+                            ['DAY_NGUON'], '', 'Vỏ', None)
+    assert e.value.code == 'PHOTO_REQUIRED'
+    assert db.scalar(select(ServiceTicket.id)) is None
+
+
+def test_web_walk_in_new_machine_no_serial(client, db, people):
+    p = people
+    service_login(client, p['technician'])
+    page = client.get('/tho/phieu-moi')
+    assert 'Khách mang tới' in page.text and 'data-tpm-walkin' in page.text
+    base = dict(csrf=csrf_of(page.text), form_key=_key(page.text, '/tho/phieu-moi'), customer_code='KTD-090001', serial='__MOI__',
+                new_model='Canon 2900', no_serial='1', kind='KHACH_TOI', fault=['In mờ'], condition_note='')
+    r = client.post('/tho/phieu-moi', data=dict(base, accessories=['KHONG_CO']), files={'photo': ('may.png', d5_image(), 'image/png')})
+    assert r.status_code == 400 and 'tình trạng' in r.text and 'Tình trạng khi nhận' in r.text
+    assert db.scalar(select(ServiceTicket.id)) is None
+    page = client.get('/tho/phieu-moi')
+    form = dict(base, csrf=csrf_of(page.text), form_key=_key(page.text, '/tho/phieu-moi'), accessories=['KHONG_CO'], condition_note='Mặt trước trầy')
+    r = client.post('/tho/phieu-moi', data=form, files={'photo': ('may.png', d5_image(), 'image/png')}, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    t = db.scalar(select(ServiceTicket).where(ServiceTicket.customer_code == 'KTD-090001'))
+    assert t.counter_intake and t.tech_created and t.serial.startswith('MT-') and t.symptom == 'In mờ' and t.hold_reason == 'CHO_SUA_XUONG'
+    assert r.headers['location'] == f'/tho?khach_toi={t.number}'
+    home = client.get(r.headers['location'])
+    assert 'data-khach-toi' in home.text and t.number in home.text

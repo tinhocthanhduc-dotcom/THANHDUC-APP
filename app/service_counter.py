@@ -47,9 +47,15 @@ def load(session, user, ticket_id):
     return t
 
 
-def intake(session, user, body: ServiceTicketIn, accessories, accessories_note, condition_note, photo, expected_on: date | None = None, extra_photos=()):
-    """Một transaction: phiếu + ảnh nhận máy + dòng giữ máy Kho kỹ thuật. Khóa máy và kiểm Tại khách thay cho phiên bản máy."""
-    _require(user)
+def intake(session, user, body: ServiceTicketIn, accessories, accessories_note, condition_note, photo, expected_on: date | None = None, extra_photos=(),
+           _technician=False, _before=None, _mark=None, _note=''):
+    """Một transaction: phiếu + ảnh nhận máy + dòng giữ máy Kho kỹ thuật. Khóa máy và kiểm Tại khách thay cho phiên bản máy.
+
+    _technician: thợ đang ở cửa hàng nhận máy khách mang tới bằng phiếu phát sinh (service_tech_create kiểm quyền thợ trước).
+    _before(body) -> body: chạy đầu transaction (cấp mã tạm máy mất tem). _mark(t): chạy ngay sau khi tạo phiếu (đánh dấu phiếu thợ tự tạo); _note thay ghi chú bước nhận máy.
+    """
+    if not _technician:
+        _require(user)
     if body.appointment_at is not None or body.appointment_slot is not None:
         raise BusinessError('BAD_APPOINTMENT', 'Khách mang máy tới không hẹn thợ.')
     if expected_on is not None and (isinstance(expected_on, datetime) or expected_on < tickets._now().astimezone(service_sla.TZ).date()):
@@ -61,7 +67,11 @@ def intake(session, user, body: ServiceTicketIn, accessories, accessories_note, 
         raise BusinessError('CONDITION_REQUIRED', 'Phải ghi tình trạng máy khi nhận.')
     values = custody._accessories(accessories, accessories_note)
     with _transaction(session):
-        t = tickets.create_in_tx(session, user, body.model_copy(update={'kind': 'MANG_VE'}), _counter=True)
+        if _before is not None:
+            body = _before(body)
+        t = tickets.create_in_tx(session, user, body.model_copy(update={'kind': 'MANG_VE'}), _counter=not _technician, _technician=_technician)
+        if _mark is not None:
+            _mark(t)
         eq = custody._machine(session, t.serial, lock=True)
         if eq.custody_location != 'TAI_KHACH':
             raise BusinessError('MACHINE_HELD', 'Máy đang được giữ theo phiếu khác; trả máy theo phiếu đó trước.', {'ticket_id': eq.custody_ticket_id}, status=409)
@@ -71,7 +81,7 @@ def intake(session, user, body: ServiceTicketIn, accessories, accessories_note, 
         t.promised_return_on = expected_on
         t.due_at = service_sla.due_at(t.status, t.priority, tickets._now(), None, None)
         t.version += 1
-        tickets._record(session, user, t, 'counter_intake', before, from_status, 'Khách mang máy tới, nhận tại quầy')
+        tickets._record(session, user, t, 'counter_intake', before, from_status, _note or 'Khách mang máy tới, nhận tại quầy')
         attachments.add(session, user, 'service_ticket', str(t.id), 'NHAN_MAY', photo[0], photo[1], _in_tx=True)
         for name, data in extra_photos:  # ảnh tem chụp ở ô Chụp tem (06/11/2026), tính 1 trong 2 ảnh nhận máy
             attachments.add(session, user, 'service_ticket', str(t.id), 'NHAN_MAY', name, data, _in_tx=True)

@@ -114,12 +114,19 @@
     var blankNew = !$('[name=new_model]').value.trim() && !$('[name=new_serial]').value.trim();
     var machineOk = serial ? (serial.value !== '__MOI__' || newOk || (ink && blankNew)) : ink;
     $('[data-tpm-machine-opt]').hidden = !ink;
+    // Khách mang tới (TUẤN 17/12/2026): ghi phụ kiện + tình trạng như nhận tại quầy, không hỏi khách đến từ.
+    var walkIn = !!(kind && kind.value === 'KHACH_TOI');
+    $('[data-tpm-walkin]').hidden = !walkIn;
+    $('[data-tpm-source]').hidden = walkIn;
+    document.querySelector('#tpm-checks [data-label="khách đến từ"]').hidden = walkIn;
+    document.querySelector('#tpm-checks [data-label="tình trạng"]').hidden = !walkIn;
     var states = {
       'khách': !!code.value,
       'máy': !!machineOk,
       'loại việc': has('input[name=kind]:checked'),
       'lỗi': has('input[name=fault]:checked') || $('[data-tpm-note]').value.trim().length >= 3,
-      'khách đến từ': has('input[name=lead_source]:checked'),
+      'khách đến từ': walkIn || has('input[name=lead_source]:checked'),
+      'tình trạng': !walkIn || (has('input[name=accessories]:checked') && $('[data-tpm-cond]').value.trim().length > 0),
       'ảnh': !!(photo.files && photo.files.length)
     };
     var all = true;
