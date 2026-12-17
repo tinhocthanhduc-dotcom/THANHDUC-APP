@@ -10,6 +10,7 @@
         var parts=value.split(':'), day=parts[1].split('-');
         text=(parts[0]==='SANG'?'Sáng ':'Chiều ')+day[2]+'/'+day[1];
       } else if (value==='GIO' && time.value) text=time.value.replace('T',' ');
+      else if (selected && selected.dataset.appointmentLabel) text=selected.dataset.appointmentLabel;
       if (collapse && text) { summary.hidden=false;options.hidden=true;summary.querySelector('strong').textContent=text; }
     }
     picker.addEventListener('change',function(){update(true);});

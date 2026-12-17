@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     punch_early_minutes: int = Field(default=30, ge=0, le=180)  # nút Vào ca hiện trước ca bấy nhiêu phút
     auto_out_time: time = time(19, 0)  # quên bấm Ra ca: trễ nhất app tự ghi Ra ca lúc này (TUẤN 27/10/2026)
     work_days: tuple[int, ...] = (0, 1, 2, 3, 4, 5)  # TD_WORK_DAYS='[0,1,2,3,4,5]', Monday=0
+    # Tự điền giờ hẹn khi nhận đơn dịch vụ không chọn hẹn (TUẤN 17/12/2026): trước 10:00 hẹn sau giờ lên đơn
+    # 30 phút; từ 10:00 hẹn đầu giờ chiều (lunch_end); từ 16:00 hẹn đầu giờ sáng ngày làm việc kế tiếp.
+    auto_appointment_minutes: int = Field(default=30, ge=0, le=240)
+    auto_appointment_afternoon_from: time = time(10, 0)
+    auto_appointment_next_day_from: time = time(16, 0)
     late_grace_minutes: int = Field(default=10, ge=0, le=120)
     off_hours_start: time = time(6, 0)
     off_hours_end: time = time(21, 0)

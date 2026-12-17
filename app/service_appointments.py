@@ -41,8 +41,50 @@ def choices(now, returning=False):
     return result
 
 
+AUTO = 'TU_DONG'
+
+
+def auto(session, now):
+    """Giờ hẹn tự điền khi nhận đơn dịch vụ không chọn hẹn (TUẤN 17/12/2026).
+
+    Trước 10:00: giờ lên đơn + 30 phút (không sớm hơn đầu ca sáng).
+    Từ 10:00 đến trước 16:00: đầu giờ chiều 13:30; đơn đã qua 13:00 thì giờ lên đơn + 30 phút.
+    Từ 16:00, hoặc lên đơn ngày nghỉ: đầu ca sáng ngày làm việc kế tiếp (bỏ Chủ nhật và ngày lễ).
+    Mốc giờ đọc từ cấu hình, không cố định trong code."""
+    from .models import AttendanceHoliday
+    cfg = get_settings()
+    local = now.astimezone(TZ)
+    if local.second or local.microsecond:
+        local = local.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    def working(day):
+        return day.weekday() in cfg.work_days and session.get(AttendanceHoliday, day) is None
+    def next_morning(day):
+        for _ in range(60):
+            if working(day):
+                return datetime.combine(day, cfg.work_start, TZ), 'GIO'
+            day += timedelta(days=1)
+        raise BusinessError('BAD_APPOINTMENT', 'Không tìm được ngày làm việc để tự hẹn, chọn hẹn khách bằng tay.')
+    day, clock = local.date(), local.time()
+    if not working(day):
+        return next_morning(day)
+    if clock >= cfg.auto_appointment_next_day_from:
+        return next_morning(day + timedelta(days=1))
+    later = local + timedelta(minutes=cfg.auto_appointment_minutes)
+    floor = cfg.work_start if clock < cfg.auto_appointment_afternoon_from else cfg.lunch_end
+    return max(later, datetime.combine(day, floor, TZ)), 'GIO'
+
+
+def auto_rule():
+    cfg = get_settings(); hm = lambda t: t.strftime('%H:%M')
+    return (f'Trước {hm(cfg.auto_appointment_afternoon_from)}: sau giờ lên đơn {cfg.auto_appointment_minutes} phút; '
+            f'từ {hm(cfg.auto_appointment_afternoon_from)}: đầu giờ chiều {hm(cfg.lunch_end)}; '
+            f'từ {hm(cfg.auto_appointment_next_day_from)}: sáng hôm sau {hm(cfg.work_start)} (bỏ Chủ nhật, ngày lễ).')
+
+
 def parse(form, now, required=True):
     choice = str(form.get('appointment_choice', ''))
+    if choice == AUTO and not required:
+        return None, None
     slot = str(form.get('appointment_slot', '')) or None
     raw = str(form.get('appointment_at', '')).strip()
     if choice and choice != 'GIO':
