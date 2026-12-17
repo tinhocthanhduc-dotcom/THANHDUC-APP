@@ -7,6 +7,10 @@ xác nhận: phiếu ghi xác nhận luôn lúc tạo, hoa hồng tính như phi
 Quy tắc TUẤN chốt: không giới hạn số phiếu mỗi ngày, bật cho mọi thợ (TD_THO_TAO_PHIEU), được Miễn phí (lý do
 bắt buộc như phiếu thường, điều phối soát khi xác nhận). Thợ không chọn Bảo hành, Khẩn; cùng máy đang có phiếu
 mở thì không tạo phiếu mới.
+
+Khách mang máy tới (TUẤN 17/12/2026): thợ đang ở cửa hàng nhận máy khách mang tới bằng chính phiếu phát sinh. Đi đúng luồng
+nhận máy tại quầy (service_counter.intake): phiếu Mang về, ảnh nhận máy, máy vào Kho kỹ thuật, phiếu chờ sửa ở xưởng; báo giá,
+khách đồng ý, giao thợ sửa vẫn do điều phối như máy nhận tại quầy.
 """
 from datetime import timedelta
 
@@ -24,6 +28,7 @@ KINDS = ('SUA_TAI_CHO', 'MANG_VE', 'MUC_DINH_KY')
 SOURCES = {'GOI_THO': 'Gọi thẳng thợ', 'TAI_CHO': 'Đang ở chỗ khách', 'GIOI_THIEU': 'Người quen giới thiệu'}
 FAULTS = ('Kẹt giấy', 'In mờ', 'Hết mực', 'Lỗi nguồn', 'Báo lỗi', 'Vệ sinh máy', 'Cài đặt máy in')
 SAME_CUSTOMER_DAYS = 7
+WALK_IN = 'KHACH_TOI'  # loại việc trên form thợ, lưu thành phiếu Mang về nhận tại quầy
 
 
 def enabled() -> bool:
@@ -34,12 +39,61 @@ def can_create(user: User) -> bool:
     return enabled() and svc.TECHNICIAN in user.roles and bool(user.active)
 
 
-def create(session, user: User, body: ServiceTicketIn, lead_source: str, photo: tuple[str, bytes] | None,
-           gps: str = '') -> ServiceTicket:
+def _require(user: User):
     if not enabled():
         raise BusinessError('DISABLED', 'Giám đốc đang tắt chức năng thợ tự tạo phiếu.', status=403)
     if svc.TECHNICIAN not in user.roles or not user.active:
         raise BusinessError('FORBIDDEN', 'Chỉ kỹ thuật viên được tự tạo phiếu phát sinh.', status=403)
+
+
+def _temp_serial(session, body: ServiceTicketIn) -> ServiceTicketIn:
+    m = body.new_machine
+    if m is not None and m.serial.strip() == svc.TEMP_SERIAL:
+        # Máy mất tem: app cấp mã tạm MT-yy-nnnnn như màn nhận đơn (TUẤN 13/11/2026).
+        from .doc_numbers import next_number
+        m = m.model_copy(update={'serial': next_number(session, 'MT', svc._now().astimezone(service_sla.TZ).date()),
+                                 'note': (m.note + '\n' if m.note else '') + 'Máy mất tem, mã tạm do app cấp.'})
+        body = body.model_copy(update={'new_machine': m})
+    return body
+
+
+def create_walk_in(session, user: User, body: ServiceTicketIn, accessories, accessories_note: str, condition_note: str,
+                   photo: tuple[str, bytes] | None, gps: str = '') -> ServiceTicket:
+    """Khách mang máy tới cửa hàng, thợ nhận: như nhận tại quầy, phiếu ghi thợ tự tạo, đứng tên thợ nhận (điều phối đổi thợ sửa được)."""
+    from . import service_counter
+    _require(user)
+    if body.priority != 'THUONG' or body.warranty_of_id is not None or body.appointment_at is not None:
+        raise BusinessError('BAD_FORM', 'Phiếu thợ tự tạo không chọn ưu tiên, bảo hành hay lịch hẹn.')
+    if not photo or not photo[1]:
+        raise BusinessError('PHOTO_REQUIRED', 'Chụp 1 ảnh máy trước khi tạo phiếu.')
+    if not body.serial and body.new_machine is None:
+        raise BusinessError('MACHINE_REQUIRED', 'Chọn máy của khách hoặc Máy mới.')
+
+    def prepare(b):
+        serial = svc._serial(b.serial)
+        if serial:
+            dup = session.scalar(select(ServiceTicket.number).where(ServiceTicket.serial == serial, ServiceTicket.status.in_(svc.OPEN)))
+            if dup:
+                raise BusinessError('DUPLICATE_OPEN', f'Máy này đang có phiếu mở {dup}. Làm tiếp trên phiếu đó, không tạo phiếu mới.',
+                                    {'number': dup}, status=409)
+        return _temp_serial(session, b)
+
+    def mark(t):
+        # Ghi trước bước "Nhận máy tại quầy" để nhật ký của bước đó có luôn cờ thợ tự tạo. Thợ nhận máy đứng tên phiếu
+        # như máy thợ mang về xưởng; điều phối đổi thợ sửa ở Bảng xưởng nếu người khác sửa.
+        t.assignee_id = user.id
+        t.tech_created, t.lead_source = True, ''
+        t.confirmed_at, t.confirmed_by = svc._now(), user.id
+
+    return service_counter.intake(session, user, body.model_copy(update={'kind': 'MANG_VE'}), accessories, accessories_note,
+                                  condition_note, photo, _technician=True,
+                                  _before=prepare, _mark=mark,
+                                  _note=NOTE + ' · khách mang máy tới cửa hàng' + (f' · GPS {gps}' if gps else ''))
+
+
+def create(session, user: User, body: ServiceTicketIn, lead_source: str, photo: tuple[str, bytes] | None,
+           gps: str = '') -> ServiceTicket:
+    _require(user)
     if body.kind not in KINDS:
         raise BusinessError('BAD_KIND', 'Chọn loại việc: Sửa tại chỗ, Mang về hoặc Mực định kỳ.')
     if body.priority != 'THUONG' or body.warranty_of_id is not None or body.appointment_at is not None:
@@ -58,13 +112,7 @@ def create(session, user: User, body: ServiceTicketIn, lead_source: str, photo: 
             if dup:
                 raise BusinessError('DUPLICATE_OPEN', f'Máy này đang có phiếu mở {dup}. Làm tiếp trên phiếu đó, không tạo phiếu mới.',
                                     {'number': dup}, status=409)
-        m = body.new_machine
-        if m is not None and m.serial.strip() == svc.TEMP_SERIAL:
-            # Máy mất tem: app cấp mã tạm MT-yy-nnnnn như màn nhận đơn (TUẤN 13/11/2026).
-            from .doc_numbers import next_number
-            m = m.model_copy(update={'serial': next_number(session, 'MT', svc._now().astimezone(service_sla.TZ).date()),
-                                     'note': (m.note + '\n' if m.note else '') + 'Máy mất tem, mã tạm do app cấp.'})
-            body = body.model_copy(update={'new_machine': m})
+        body = _temp_serial(session, body)
         t = svc.create_in_tx(session, user, body, _technician=True)
         t.tech_created, t.lead_source = True, lead_source
         before, from_status = svc.snapshot(t), t.status

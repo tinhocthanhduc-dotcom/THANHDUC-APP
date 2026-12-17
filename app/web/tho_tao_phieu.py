@@ -40,13 +40,16 @@ def _customer_row(c: Customer) -> dict:
 def _form_page(request, session, user, form=None, error='', error_code='', status=200):
     form = form or {}
     customer = session.get(Customer, str(form.get('customer_code', ''))[:16]) if form.get('customer_code') else None
+    from ..equipment_custody import ACCESSORIES
     return render(request, 'tho_phieu_moi.jinja', kinds={k: v for k, v in _kind_labels().items()}, sources=tech_create.SOURCES,
+                  accessories=ACCESSORIES,
                   faults=tech_create.FAULTS, f=form, picked=_customer_row(customer) if customer and customer.status == 'DANG_DUNG' else None,
                   error=error, error_code=error_code, status=status)
 
 
 def _kind_labels():
-    return {'SUA_TAI_CHO': 'Sửa tại chỗ', 'MANG_VE': 'Mang về', 'MUC_DINH_KY': 'Mực định kỳ'}
+    # Khách mang tới (TUẤN 17/12/2026): thợ đang ở cửa hàng nhận máy khách mang tới, máy vào Kho kỹ thuật như nhận tại quầy.
+    return {'SUA_TAI_CHO': 'Sửa tại chỗ', 'MANG_VE': 'Mang về', 'MUC_DINH_KY': 'Mực định kỳ', tech_create.WALK_IN: 'Khách mang tới'}
 
 
 @router.get('/tho/phieu-moi')
@@ -105,9 +108,12 @@ def _photo(form):
 @router.post('/tho/phieu-moi')
 async def create(request: Request, form=Depends(checked_form), user: User = Depends(_creator), session: Session = Depends(get_session)):
     data = {k: str(form.get(k, '') or '').strip() for k in ('customer_code', 'site_id', 'serial', 'kind', 'lead_source', 'note',
-                                                             'new_model', 'new_serial', 'no_serial', 'gps_lat', 'gps_lng', 'gps_accuracy')}
+                                                             'new_model', 'new_serial', 'no_serial', 'gps_lat', 'gps_lng', 'gps_accuracy',
+                                                             'accessories_note', 'condition_note')}
     faults = [str(x).strip()[:60] for x in form.getlist('fault') if str(x).strip()][:10]
     data['faults'] = faults
+    data['accessories'] = [str(v) for v in form.getlist('accessories')][:10]
+    walk_in = data['kind'] == tech_create.WALK_IN
     try:
         upload = _photo(form)
         photo = None
@@ -137,15 +143,23 @@ async def create(request: Request, form=Depends(checked_form), user: User = Depe
             raise BusinessError('SYMPTOM_REQUIRED', 'Chọn lỗi hoặc ghi yêu cầu của khách.')
         body = ServiceTicketIn(customer_code=data['customer_code'], site_id=int(data['site_id']) if data['site_id'].isdigit() else None,
                                serial=None if new_machine else (data['serial'] or None), new_machine=new_machine,
-                               kind=data['kind'] or None, priority='THUONG', symptom=symptom[:4000])
+                               kind='MANG_VE' if walk_in else (data['kind'] or None), priority='THUONG', symptom=symptom[:4000])
         gps = f"{data['gps_lat']},{data['gps_lng']} ±{data['gps_accuracy'] or '?'}m" if data['gps_lat'] and data['gps_lng'] else ''
-        t = tech_create.create(session, user, body, data['lead_source'], photo, gps[:80])
+        if walk_in:
+            from .custody import _accessory_values
+            t = tech_create.create_walk_in(session, user, body, _accessory_values(form), data['accessories_note'],
+                                           data['condition_note'], photo, gps[:80])
+        else:
+            t = tech_create.create(session, user, body, data['lead_source'], photo, gps[:80])
     except (BusinessError, ValidationError) as exc:
         session.rollback()
         session.refresh(user)
         if isinstance(exc, ValidationError):
             return _form_page(request, session, user, data, _error_text(exc), 'BAD_FORM', 422)
         return _form_page(request, session, user, data, exc.message, exc.code, exc.status)
+    if walk_in:
+        # Máy khách mang tới vào Kho kỹ thuật chờ sửa ở xưởng, chưa giao thợ: về màn Hôm nay kèm số phiếu.
+        return RedirectResponse(f'/tho?khach_toi={t.number}', status_code=303)
     # Tạo xong vào thẳng phiếu vừa tạo, mọi loại việc (TUẤN 12/12/2026).
     return RedirectResponse(f'/tho/phieu/{t.id}?da_luu=1', status_code=303)
 
