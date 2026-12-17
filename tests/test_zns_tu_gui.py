@@ -326,6 +326,8 @@ def test_one_followup_dropped_when_queue_expires_reports_after_outage(db, zp, on
     assert _run(db, p)['sent'] == 0
     msg = db.query(ZnsMessage).filter_by(one_ref=REF1).one()
     assert msg.status == 'CHO' and one['results'] == []                # đang tạm dừng ở ONE: giữ chờ, chưa báo
+    msg.created_at = NOW                                                # created_at mặc định là giờ thật của máy chạy test
+    db.commit()
     one['take'] = dict(paused=False, items=[])
     one['down'] = True
     p['clock']['now'] = NOW + timedelta(days=4)

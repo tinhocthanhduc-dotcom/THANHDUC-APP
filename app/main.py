@@ -97,6 +97,8 @@ from .web.quick_quotes import public_router as quick_quote_public  # noqa: E402
 app.include_router(quick_quote_public)  # /hg/<mã>: link báo giá nhanh (Hỏi giá sửa) cho khách, không đăng nhập
 from .web.zalo_hop_thu import public_router as zalo_file_public  # noqa: E402
 app.include_router(zalo_file_public)  # /zt/<mã>/<chữ ký>: ảnh/PDF đã gửi khách qua Zalo Bot, không đăng nhập
+from .web.danh_gia import public_router as review_public  # noqa: E402
+app.include_router(review_public)  # /danh-gia: nút đánh giá Google trong tin ZNS hỏi thăm, không đăng nhập
 app.include_router(web.router)
 app.mount("/static", web.static, name="static")
 app.add_exception_handler(web.LoginRequired, web.login_required_handler)

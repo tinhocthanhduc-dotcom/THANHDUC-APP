@@ -166,6 +166,9 @@ class Settings(BaseSettings):
     company_tax_code: str = '0313015734'
     company_website: str = 'www.thanhduc.vn'
     company_email: str = 'info@thanhduc.vn'
+    # Trang /danh-gia (TUẤN 17/12/2026): link viết đánh giá Google Maps của cửa hàng (vd https://g.page/r/.../review).
+    # Nút "Đánh giá" trong mẫu ZNS hỏi thăm trỏ về https://<tên miền>/danh-gia; trống thì trang báo chưa cài.
+    google_review_url: str = ''
 
 
 @lru_cache

@@ -44,6 +44,7 @@ services:
       TD_ONE_RATE_PER_DAY: ${TD_ONE_RATE_PER_DAY:-20000}
       # Gửi Zalo tin anh duyệt trong ONE (docs/one-gui-zalo.md). Trống thì không chạy; cần thêm deploy/docker-compose.one.yml.
       TD_ONE_URL: ${TD_ONE_URL:-}
+      TD_GOOGLE_REVIEW_URL: ${TD_GOOGLE_REVIEW_URL:-}
       TD_ONE_OUTBOX_KEY: ${TD_ONE_OUTBOX_KEY:-}
       TD_ONE_ZALO_INQUIRIES: ${TD_ONE_ZALO_INQUIRIES:-true}
       # ONE quyết, app chỉ gửi (#524/#525): tắt nhắc trùng, báo cáo sáng là bản tin ONE.
