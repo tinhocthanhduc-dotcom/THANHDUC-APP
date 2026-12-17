@@ -260,7 +260,7 @@
       if (event.touches.length > 1 && event.cancelable) event.preventDefault();
       begin('t' + t.identifier, t.clientX, t.clientY, null);
     }, { passive: false });
-    box.addEventListener('touchmove', function (event) {
+    document.addEventListener('touchmove', function (event) {
       var t = ours(event);
       if (!t) return;
       if (!drag.dir) {
@@ -272,11 +272,25 @@
       }
       if (event.cancelable) event.preventDefault();
       moveTo(t.clientX);
-    }, { passive: false });
-    box.addEventListener('touchend', function (event) {
+    }, { capture: true, passive: false });
+    document.addEventListener('touchend', function (event) {
       if (ours(event)) { if (event.cancelable) event.preventDefault(); finish(true); }
-    }, { passive: false });
-    box.addEventListener('touchcancel', function (event) { if (ours(event)) finish(false); });
+    }, { capture: true, passive: false });
+    document.addEventListener('touchcancel', function (event) { if (ours(event)) finish(false); }, true);
+    // Lỗi TUẤN 17/12 (giao DB-26-00418, iPhone): "Ảnh sẵn sàng", nút tròn xanh mà vuốt không qua, thanh cũng không báo gì.
+    // Thanh nằm trong khung cố định ở đáy màn hình; sau máy ảnh/bàn phím, Safari iPhone có lúc vẽ khung đúng chỗ nhưng
+    // chạm vào lại rơi xuống phần trang phía sau (lỗi WebKit với khung cố định), nên thanh vuốt không nhận được ngón nào.
+    // Nay nghe chạm ở cả trang: ngón đặt trong khung thanh vuốt mà trình duyệt giao cho phần tử khác thì thanh vẫn nhận.
+    // Các sự kiện kéo/nhấc ngón cũng nghe ở cả trang (theo mã ngón), vì chúng đi theo phần tử đã nhận lúc chạm.
+    document.addEventListener('touchstart', function (event) {
+      var t = event.changedTouches[0];
+      if (!t || box.contains(event.target) || (drag && drag.id === 't' + t.identifier)) return;
+      if (!box.offsetParent) return;  // thanh đang ẩn (vd. trong mục đóng)
+      var r = box.getBoundingClientRect();
+      if (t.clientX < r.left || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom) return;
+      if (event.cancelable) event.preventDefault();  // không để phần tử phía sau nhận bấm
+      begin('t' + t.identifier, t.clientX, t.clientY, null);
+    }, { capture: true, passive: false });
     button.addEventListener('click', function (event) {
       // detail === 0: bấm bằng bàn phím hoặc trình đọc màn hình.
       if (event.detail === 0 && Date.now() > quietClickUntil && window.confirm(button.textContent.trim() + '?')) {

@@ -256,8 +256,10 @@ def test_swipe_uses_native_touch_so_ghost_finger_cannot_cancel():
     js = (Path(__file__).resolve().parents[1] / 'app' / 'web' / 'static' / 'ui.js').read_text()
     swipe = js[js.index('function bindSwipe'):js.index("window.bindSwipe = bindSwipe")]
     assert "TOUCH && event.pointerType === 'touch'" in swipe  # pointer chỉ còn cho chuột/bút
+    # TUẤN 17/12: kéo/nhấc ngón nghe ở cả trang theo mã ngón (chạm có thể rơi vào phần tử khác trên iPhone).
+    assert "box.addEventListener('touchstart'" in swipe
     for ev in ('touchstart', 'touchmove', 'touchend', 'touchcancel'):
-        assert "box.addEventListener('%s'" % ev in swipe
+        assert "document.addEventListener('%s'" % ev in swipe
     assert "{ passive: false }" in swipe and "event.preventDefault()" in swipe
     assert "event.touches.length > 1" in swipe  # có ngón ma thì không cho thành cử chỉ hai ngón
     assert "'t' + event.changedTouches[i].identifier" in swipe  # theo đúng ngón đang kéo
