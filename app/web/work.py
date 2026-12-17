@@ -33,7 +33,7 @@ HINTS = dict(supplier_debts_due='NCC còn nợ, cũ nhất lên đầu', receipt
 # Đợt 6: gom nhóm việc theo phân hệ, mỗi phân hệ một khung có vạch màu riêng (chỉ trình bày).
 AREAS = (('sv', 'Dịch vụ', 'Phiếu sửa máy, giao thợ, máy khách'), ('sa', 'Bán hàng', 'Báo giá, đơn bán, tiền khách'),
     ('kh', 'Kho · mua hàng', 'Giao hàng, nhận hàng, linh kiện, tồn thấp'), ('tc', 'Tài chính', 'Xác nhận tiền, hoàn tiền, trả NCC'))
-AREA_OF = dict(device_reports='sv', zalo_ticket_drafts='sv', zalo_inbox='sa', customer_messages_waiting='sa', customer_message_replies='sa', supplier_debts_due='tc', refunds_pending='tc', receipts_pending='tc',
+AREA_OF = dict(invoices_pending='tc', device_reports='sv', zalo_ticket_drafts='sv', zalo_inbox='sa', customer_messages_waiting='sa', customer_message_replies='sa', supplier_debts_due='tc', refunds_pending='tc', receipts_pending='tc',
     quotes_open='sa', quotes_accepted='sa', orders_cancel_requested='sa', orders_draft='sa', orders_unreported='sa', orders_deposit='sa',
     receipts_rejected='sa', orders_pickup_late='sa', technician_deliveries='sa',
     delivery_unclaimed='sv', delivery_handover='kh', parts_pending='kh', technician_returns='kh', purchases_waiting='kh', stock_low='kh', machines_warehouse='kh',
@@ -61,7 +61,7 @@ URGENT = ('zalo_inbox', 'service_appointment_overdue', 'service_goods_short', 's
     'orders_pickup_late', 'orders_cancel_requested', 'technician_deliveries', 'delivery_handover', 'delivery_unclaimed', 'orders_waiting',
     'parts_pending', 'machines_pending', 'machines_warehouse')
 # Tiền · làm sau: báo thu, xác nhận thu, trả NCC; gập sẵn khi còn việc gấp.
-MONEY = ('orders_unreported', 'service_unreported', 'receipts_pending', 'expenses_pending', 'expenses_unpaid', 'supplier_debts_due')
+MONEY = ('orders_unreported', 'service_unreported', 'receipts_pending', 'expenses_pending', 'expenses_unpaid', 'invoices_pending', 'supplier_debts_due')
 WHY = dict(zalo_inbox='Khách nhắn Zalo', service_appointment_overdue='Hẹn ngày trước', service_today='Hẹn hôm nay', service_unassigned='Chưa giao thợ',
     service_assigned='Chờ nhận việc', service_return_ready='Khách chờ máy', orders_pickup_late='Hẹn lấy quá ngày',
     orders_cancel_requested='Đề nghị hủy', technician_deliveries='Cần giao', delivery_handover='Bàn giao thợ', delivery_unclaimed='Chưa ai nhận',

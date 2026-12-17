@@ -5,7 +5,7 @@
 <label>Lý do<textarea name="reason" rows="2" required minlength="3" maxlength="2000">{{ photo_form.get('reason', '') if photo_form.get('attachment_id') == file.id else '' }}</textarea></label><button class="btn-danger">Xóa ảnh</button></form></details>{% endif %}{% endmacro %}
 {# TUẤN 24/10: ô ảnh chuẩn như Ảnh nhận máy, mỗi ô tối đa 2 ảnh; ô Tệp khác để giấy tờ (có thể PDF). #}
 <section id="anh" class="service-action photo-slots">
-{% for tag, label in [('TRUOC','Ảnh trước sửa'), ('SAU','Ảnh nghiệm thu'), ('KHAC','Tệp khác'), ('BIEN_BAN','Biên bản'), ('NHAN_MAY','Ảnh nhận máy'), ('TRA_MAY','Ảnh trả máy')] %}
+{% for tag, label in [('TRUOC','Ảnh trước sửa'), ('SAU','Ảnh nghiệm thu'), ('KHAC','Tệp khác'), ('BIEN_BAN','Biên bản'), ('NHAN_MAY','Ảnh nhận máy'), ('TRA_MAY','Ảnh trả máy'), ('HOA_DON','Thông tin xuất hóa đơn')] %}
 {% set group = files|selectattr('tag', 'equalto', tag)|list %}
 {% set upload = can_upload and tag in ['TRUOC','SAU','KHAC'] and not (technician_view and tag=='KHAC') %}
 {% if upload or group %}{{ anh.saved(label, group, '/dich-vu/' ~ t.id ~ '/anh/tai', up_hidden(tag), upload, hide_form, 'image/*,application/pdf' if tag=='KHAC' else 'image/*', 0 if tag=='KHAC' else 2, 'photo-' ~ tag ~ '-form') }}{% endif %}

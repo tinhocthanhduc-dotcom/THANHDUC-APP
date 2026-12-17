@@ -5,7 +5,7 @@ from decimal import Decimal
 from datetime import datetime, time
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -463,8 +463,22 @@ def _ink_check(session, ticket_id, shown):
     return f"{shown['note']}. {tag}" if shown['note'].strip() else tag
 
 
+def _invoice(form):
+    """Nhắc xuất hóa đơn (TUẤN duyệt 17/12/2026): tích thì trả ghi chú (có thể rỗng), không tích trả None."""
+    if form.get('need_invoice')!='1':return None
+    from ..invoice_requests import clean_note
+    return clean_note(form.get('invoice_note',''))
+
+
+def _notify_invoice(background, session, ticket_id):
+    from .. import invoice_requests
+    from ..models import InvoiceRequest
+    ident=session.scalar(select(InvoiceRequest.id).where(InvoiceRequest.ticket_id==ticket_id,InvoiceRequest.notified_at.is_(None)))
+    if ident:background.add_task(invoice_requests.notify,ident)
+
+
 @router.post('/tho/phieu/{ticket_id}/hoan-thanh')
-def complete(request: Request, ticket_id: int, form=Depends(checked_form),
+def complete(request: Request, ticket_id: int, background: BackgroundTasks, form=Depends(checked_form),
              user: User = Depends(technician_user), session: Session = Depends(get_session)):
     from pydantic import ValidationError
     from .. import service_completion
@@ -476,7 +490,7 @@ def complete(request: Request, ticket_id: int, form=Depends(checked_form),
     request.state.technician_return = True
     from .. import technician_work
     if service_charges.return_locked(session.get(ServiceTicket,ticket_id)):
-        shown={key:str(form.get(key,'')) for key in ('customer_amount','collection_mode','partial_amount','method','note')}
+        shown={key:str(form.get(key,'')) for key in ('customer_amount','collection_mode','partial_amount','method','note','need_invoice','invoice_note')}
         shown['materials']=[dict(product_code=str(code),qty=str(qty)) for code,qty in zip(form.getlist('material_product'),form.getlist('material_qty'))]
         try:
             from .custody import _accessory_values
@@ -487,14 +501,15 @@ def complete(request: Request, ticket_id: int, form=Depends(checked_form),
             version=_version(form)
             # TUẤN 24/10: trả máy là một màn; vuốt Hoàn thành ghi luôn Đã đến khách (vị trí lúc đến) rồi trả và thu, cùng một transaction.
             arrive=dict(note='Đến khách trả máy',lat=form.get('gps_lat'),lng=form.get('gps_lng'),accuracy=form.get('gps_accuracy'))
-            technician_work.complete(session,user,ticket_id,version,shown['customer_amount'],shown['collection_mode'],str(form.get('free_reason','')),[],shown['partial_amount'],shown['method'],shown['note'],return_machine=body,arrive=arrive)
+            technician_work.complete(session,user,ticket_id,version,shown['customer_amount'],shown['collection_mode'],str(form.get('free_reason','')),[],shown['partial_amount'],shown['method'],shown['note'],return_machine=body,arrive=arrive,invoice=_invoice(form))
         except (BusinessError,ValidationError) as exc:
             message,code,status=_message(exc)
             return _detail(request,session,user,ticket_id,form=form,error=message,error_code=code,status=status,completion_form=shown,technician_view=True)
+        _notify_invoice(background,session,ticket_id)
         return after_post(request,session,user,ticket_id,'/tho')
     if 'customer_amount' in form:
         from .. import technician_work
-        shown={key:str(form.get(key,'')) for key in ('customer_amount','collection_mode','free_reason','partial_amount','method','note','fault_found','fix_done','warranty_months')}
+        shown={key:str(form.get(key,'')) for key in ('customer_amount','collection_mode','free_reason','partial_amount','method','note','fault_found','fix_done','warranty_months','need_invoice','invoice_note')}
         shown['materials']=[dict(product_code=str(code),qty=str(qty)) for code,qty in zip(form.getlist('material_product'),form.getlist('material_qty'))]
         try:
             shown['fault_found'],shown['fix_done'],report=report_fields(form);shown.update(report)
@@ -505,10 +520,11 @@ def complete(request: Request, ticket_id: int, form=Depends(checked_form),
             shown['note']=_ink_check(session,ticket_id,shown)
             months=shown['warranty_months']
             if months and not (months.isascii() and months.isdigit() and len(months)<=2):raise BusinessError('WARRANTY_REQUIRED','Chọn số tháng bảo hành: 0, 1, 2, 3, 6 hoặc 12.')
-            technician_work.complete(session,user,ticket_id,_version(form),shown['customer_amount'],shown['collection_mode'],shown['free_reason'],shown['materials'],shown['partial_amount'],shown['method'],shown['note'],shown['fault_found'],shown['fix_done'],warranty_months=int(months) if months else None)
+            technician_work.complete(session,user,ticket_id,_version(form),shown['customer_amount'],shown['collection_mode'],shown['free_reason'],shown['materials'],shown['partial_amount'],shown['method'],shown['note'],shown['fault_found'],shown['fix_done'],warranty_months=int(months) if months else None,invoice=_invoice(form))
         except (BusinessError,ValidationError) as exc:
             message,code,status=_message(exc)
             return _detail(request,session,user,ticket_id,error=message,error_code=code,status=status,completion_form=shown,technician_view=True)
+        _notify_invoice(background,session,ticket_id)
         # TUẤN 13/11/2026: nhiều máy cùng chỗ, chọn Chưa thu thì sang Thu chung cả chỗ để thu một lần.
         if shown['collection_mode']=='' and len(service_tickets.family(session,session.get(ServiceTicket,ticket_id)))>1:
             return RedirectResponse(f'/tho/phieu/{ticket_id}/thu-chung',status_code=303)
@@ -679,7 +695,7 @@ async def upload_photo(request:Request,ticket_id:int,form=Depends(checked_form),
     t=owned(session,user,ticket_id)
     t=service_tickets._get(session,user,ticket_id,lock=True)
     if t.status not in service_tickets.OPEN:raise BusinessError('BAD_STATUS','Phiếu đã hoàn thành hoặc đóng.',status=409)
-    tag=form.get('tag') if form.get('tag') in ('TRUOC','BIEN_BAN','NHAN_MAY','TRA_MAY') else 'SAU'
+    tag=form.get('tag') if form.get('tag') in ('TRUOC','BIEN_BAN','NHAN_MAY','TRA_MAY','HOA_DON') else 'SAU'
     upload=form.get('file')
     try:
         if not isinstance(upload,UploadFile):raise BusinessError('EMPTY_FILE','Chọn ảnh cần tải.')

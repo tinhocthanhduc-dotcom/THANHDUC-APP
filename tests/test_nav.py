@@ -27,7 +27,8 @@ EXPECTED = {
                 '/hang-hoa', '/ton-kho', '/phieu-kho', '/don-mua', '/nha-cung-cap', '/bao-cao-mua-hang',
                 '/bao-thu', '/thu-chi', '/chot-so', '/dieu-chinh', '/cong-no-ncc', '/cong-no-khach-hang',
                 '/cham-cong/bang', '/bao-cao/cho-xu-ly', '/bao-cao/tai-chinh', '/ghep-tai-chinh',
-                '/chi-phi-tho'},  # TUẤN 30/10: kế toán duyệt + hoàn chi phí thợ ứng
+                '/chi-phi-tho',  # TUẤN 30/10: kế toán duyệt + hoàn chi phí thợ ứng
+                '/hoa-don-can-xuat'},  # Nhắc xuất hóa đơn (TUẤN duyệt mẫu 17/12/2026)
 }
 for entries in EXPECTED.values():
     entries.add('/cham-cong')

@@ -121,6 +121,8 @@ GROUPS = (
     )},
     {'label': 'Tài chính', 'section': 'Nghiệp vụ', 'items': (
         {'label': 'Báo thu', 'href': '/bao-thu', 'prefixes': ('/bao-thu', '/hoan-tien', '/dich-vu/can-thu'), 'roles': ('finance',)},
+        # Nhắc xuất hóa đơn (TUẤN duyệt mẫu 17/12/2026): thợ tích khi hoàn thành, kế toán đánh dấu đã xuất.
+        {'label': 'Cần xuất hóa đơn', 'href': '/hoa-don-can-xuat', 'prefixes': ('/hoa-don-can-xuat',), 'roles': ('finance',)},
         {'label': 'Thu chi · Sổ quỹ', 'href': '/thu-chi', 'prefixes': ('/thu-chi', '/so-quy'), 'roles': ('finance',)},
         {'label': 'Công nợ khách hàng', 'href': '/cong-no-khach-hang', 'prefixes': ('/cong-no-khach-hang',), 'roles': ('finance',)},
         {'label': 'Công nợ nhà cung cấp', 'href': '/cong-no-ncc', 'prefixes': ('/cong-no-ncc',), 'roles': ('finance',)},

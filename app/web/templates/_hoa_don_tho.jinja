@@ -1,0 +1,12 @@
+{# Nhắc xuất hóa đơn (TUẤN duyệt mẫu 17/12/2026): ô tích dưới Cách thu; tích thì hiện tên + MST + email lấy từ khách.
+   Khách chưa có MST: ghi chú hoặc chụp ảnh thông tin (không bắt buộc). Hoàn thành xong app báo Zalo kế toán + nhóm. #}
+{% set inv_on=(completion_form or {}).get('need_invoice')=='1' %}
+<div class="inv-box" data-invoice-box>
+<label class="inv-tick"><input form="service-complete" type="checkbox" name="need_invoice" value="1" data-invoice-tick {% if inv_on %}checked{% endif %}><span><b>Khách cần xuất hóa đơn</b><small>Hoàn thành xong app báo Zalo kế toán + nhóm công việc.</small></span></label>
+<div class="inv-more" data-invoice-more {% if not inv_on %}hidden{% endif %}>
+{% if customer.tax_code %}<div class="inv-facts"><p class="inv-kv"><span>Xuất cho</span><b>{{ customer.name }}</b></p><p class="inv-kv"><span>MST</span><b>{{ customer.tax_code }}</b></p>{% if customer.email %}<p class="inv-kv"><span>Email nhận HĐ</span><b>{{ customer.email }}</b></p>{% endif %}</div>
+<label class="inv-note">Ghi chú cho kế toán (không bắt buộc)<input form="service-complete" name="invoice_note" maxlength="500" value="{{ (completion_form or {}).get('invoice_note','') }}"></label>
+{% else %}<p class="note inv-hint">Khách chưa có MST trong app. Chụp danh thiếp / tờ thông tin xuất HĐ của khách, hoặc ghi vào ô dưới. Kế toán sẽ bổ sung.</p>
+<label class="inv-note"><span class="sr-only">Thông tin xuất hóa đơn</span><input form="service-complete" name="invoice_note" maxlength="500" placeholder="Tên công ty, MST, email nhận HĐ…" value="{{ (completion_form or {}).get('invoice_note','') }}"></label>
+{% if with_photo %}{% with photo_tag='HOA_DON', photo_title_override='Chụp thông tin xuất HĐ' %}{% include 'tho_anh.jinja' %}{% endwith %}{% endif %}
+{% endif %}</div></div>
