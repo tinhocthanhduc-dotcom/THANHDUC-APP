@@ -18,7 +18,7 @@ from ..db import get_session
 from ..errors import BusinessError
 from ..models import Customer, CustomerPhone, Product, Quote, ServiceTicket, SalesOrder, SalesDelivery, StockDoc, User, VAT_RATES, Warehouse
 from ..money_words import money_words
-from ..sales_warranty import parse_serials, for_order as serials_for_order
+from ..sales_warranty import parse_serials, pending_serials, for_order as serials_for_order
 from ..schemas import SalesOrderFromQuote, SalesOrderIn, SalesOrderOut, SalesOrderUpdate, SalesOrderPromise, SalesDeliveryIn, SalesOrderOptions, SalesCounterSale, SalesOrderConfirm, OrderLeadIn
 from ..security import has_role
 from . import doc_frame, checked_form, money, render, web_user
@@ -109,6 +109,7 @@ def _form(request,session,data=None,order=None,error=None,code='',status=200,act
             data.update(payment_term='CONG_NO',due_days=picked_customer.due_days)
         for line in data['lines']:
             line['unit_price']=money(line['unit_price'])
+            line['counter_serials']='\n'.join(line.get('serials') or [])
         if data.get('deposit_amount') not in (None,''):
             data['deposit_amount']=money(data['deposit_amount'])
     customer=session.get(Customer,data['customer_code']) if data['customer_code'] else None
@@ -173,7 +174,7 @@ def _form(request,session,data=None,order=None,error=None,code='',status=200,act
                   browse=browse,groups=products.groups(session) if browse else [],browse_prices=picked.last_prices(session,data['customer_code'],browse) if browse else {},browse_stock=stock_reservations.picker(session,browse,default_warehouse),default_warehouse=default_warehouse,can_write=has_role(request.state.user,'sales'),
                   can_deliver=has_role(request.state.user,'sales','warehouse') and not (order and order.delivery_assignee_id),editable=order is None or order.status=='NHAP',
                   error=error,error_code=code,status=status,action_form=action_form or {},failed_action=action,
-                  saved=saved,unsaved=bool(error),**receipt_ctx)
+                  saved=saved,unsaved=bool(error),pending_serials=pending_serials(session,order) if order else {},**receipt_ctx)
 
 
 def _raw(form):
@@ -203,7 +204,7 @@ def _body(data):
             raise BusinessError('BAD_VAT',f'VAT dòng {i} phải là 0, 5, 8 hoặc 10%.')
         if line.get('kind','HANG')=='HANG' and line['product_code'].strip() and not re.fullmatch(r'[0-9]+',line['qty'].strip()):
             raise BusinessError('BAD_QTY',f'Số lượng dòng {i} phải là số nguyên.')
-        lines.append({**{k:v for k,v in line.items() if k!='counter_serials'},'qty':line['qty'].replace(',','.'),'unit_price':int(price.replace('.','')) if price else None,'vat_rate':vat})
+        lines.append({**{k:v for k,v in line.items() if k!='counter_serials'},'serials':parse_serials(line.get('counter_serials','')) if line.get('kind','HANG')=='HANG' else [],'qty':line['qty'].replace(',','.'),'unit_price':int(price.replace('.','')) if price else None,'vat_rate':vat})
     return dict(contact_name=data['contact_name'],delivery_address=data['delivery_address'],note=data['note'],lines=lines,
                 promised_date=data.get('promised_date') or None,fulfillment=data.get('fulfillment','TAI_QUAY'),
                 payment_term=data.get('payment_term','TRA_NGAY'),due_days=data.get('due_days','30'),

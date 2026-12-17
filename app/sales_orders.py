@@ -15,7 +15,7 @@ from .doc_numbers import lock_counter, next_number
 from .errors import BusinessError
 from decimal import Decimal
 
-from .models import SalesDelivery, SalesDeliveryLine, SalesReturn, Customer, SalesOrder, SalesOrderLine, SalesReceipt, SALES_ORDER_STATUSES, Warehouse
+from .models import SalesDelivery, SalesDeliveryLine, SalesReturn, Customer, SalesOrder, SalesOrderLine, SalesReceipt, Product, SALES_ORDER_STATUSES, Warehouse
 from .schemas import (QuoteLineIn, SalesOrderFromQuote, SalesOrderIn, SalesOrderLineIn,
                       SalesOrderOut, SalesOrderUpdate, StockDocIn, StockDocLineIn)
 from .security import has_role
@@ -151,11 +151,33 @@ def _lines(session, lines, require_warehouse=False, *, price_includes_vat=False,
             if not session.scalar(select(pool.c.qty).where(pool.c.warehouse_code==line.warehouse_code,pool.c.product_code==line.product_code,pool.c.qty>0)):
                 raise BusinessError('BAD_WAREHOUSE','Mã hàng không có hồ sơ Thanh lý còn chờ ở kho đã chọn.')
     # Dùng nguyên phần tính dòng B1 (_round/_money_limit, VAT, giá bán và kiểm mã hàng).
-    priced = quotes._lines(session, [QuoteLineIn(**line.model_dump(exclude={'kind', 'warehouse_code'})) for line in lines],price_includes_vat,discount_amount)
-    return [SalesOrderLine(kind=source.kind, warehouse_code=source.warehouse_code,
+    priced = quotes._lines(session, [QuoteLineIn(**line.model_dump(exclude={'kind', 'warehouse_code', 'serials'})) for line in lines],price_includes_vat,discount_amount)
+    serials = _line_serials(session, lines)
+    return [SalesOrderLine(kind=source.kind, warehouse_code=source.warehouse_code, serials=serials[i],
                           **{field: getattr(line, field) for field in ('line_no', 'product_code', 'description', 'qty',
                              'unit', 'unit_price', 'vat_rate', 'amount', 'vat_amount')})
-            for source, line in zip(lines, priced)]
+            for i, (source, line) in enumerate(zip(lines, priced))]
+
+
+def _line_serials(session, lines):
+    """Serial ghi sẵn trên dòng: chỉ mã theo dõi serial, không quá số lượng, không trùng trong đơn."""
+    from . import equipment
+    out, seen = [], set()
+    track = dict(session.execute(select(Product.code, Product.track_serial).where(Product.code.in_({l.product_code for l in lines if l.product_code}))).all())
+    for i, line in enumerate(lines, 1):
+        values = [equipment.normalize_serial(s) for s in (line.serials or [])]
+        values = [s for s in values if s]
+        if values and not (line.kind == 'HANG' and track.get(line.product_code)):
+            raise BusinessError('SERIAL_REQUIRED', f'Dòng {i}: chỉ ghi serial cho mã hàng có theo dõi serial.', {'line_no': i})
+        if any(len(s) > 64 for s in values):
+            raise BusinessError('SERIAL_REQUIRED', f'Dòng {i}: mỗi serial tối đa 64 ký tự.', {'line_no': i})
+        if len(values) > line.qty:
+            raise BusinessError('SERIAL_REQUIRED', f'Dòng {i}: số serial nhiều hơn số lượng.', {'line_no': i})
+        if len(set(values)) != len(values) or seen & set(values):
+            raise BusinessError('SERIAL_DUPLICATE', f'Dòng {i}: serial bị trùng.', {'line_no': i})
+        seen.update(values)
+        out.append(values)
+    return out
 
 
 def _record(session, user, order, action, before, reason=''):

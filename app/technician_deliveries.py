@@ -98,6 +98,8 @@ def move(session,user,order_id,mode,body):
                 raise BusinessError('OVER_HANDOVER','Số bàn giao vượt phần còn lại.',status=409)
             selected[part.order_line_no]=part.qty
         before=sales_orders.snapshot(order)
+        if mode=='transfer':
+            _keep_serials(session,order,originals,body.lines)
         # Cấp số CK trước khóa tồn, cùng thứ tự các luồng kho.
         docs=[]
         if mode!='use':
@@ -132,6 +134,31 @@ def move(session,user,order_id,mode,body):
         order.version+=1
         sales_orders._record(session,user,order,'handover_'+mode,before)
     return order
+
+
+def _keep_serials(session,order,originals,parts):
+    """Kho ghi serial lúc bàn giao cho thợ: lưu lên dòng đơn để màn giao tự điền (TUẤN 17/12/2026)."""
+    from . import equipment
+    from .models import Product
+    from .sales_warranty import merged_serials, pending_serials
+    pending=pending_serials(session,order)
+    for part in parts:
+        values=[equipment.normalize_serial(v) for v in (part.serials or [])]
+        values=[v for v in values if v]
+        if not values:continue
+        line=originals[part.order_line_no]
+        name=(line.description or line.product_code)[:80]
+        if not session.scalar(select(Product.track_serial).where(Product.code==line.product_code)):
+            raise BusinessError('SERIAL_REQUIRED',f'{name}: mã hàng không theo dõi serial.')
+        if any(len(v)>64 for v in values) or len(values)>part.qty:
+            raise BusinessError('SERIAL_REQUIRED',f'{name}: số serial phải không quá số bàn giao, mỗi serial tối đa 64 ký tự.')
+        if len(set(values))!=len(values):
+            raise BusinessError('SERIAL_DUPLICATE',f'{name}: serial bị trùng.')
+        waiting=pending.get(line.line_no,[])
+        delivered=[s for s in (line.serials or []) if s not in waiting]
+        if set(values)&set(delivered):
+            raise BusinessError('SERIAL_DUPLICATE',f'{name}: serial đã giao rồi.')
+        line.serials=merged_serials(line,waiting,values)
 
 
 def failed(session,user,order_id,body):

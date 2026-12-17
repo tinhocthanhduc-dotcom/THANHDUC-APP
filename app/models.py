@@ -877,6 +877,8 @@ class SalesOrderLine(Base):
     amount: Mapped[int] = mapped_column(BigInteger)
     vat_amount: Mapped[int] = mapped_column(BigInteger)
     stock_doc_id: Mapped[int | None] = mapped_column(ForeignKey('stock_docs.id'))
+    # Serial máy ghi sẵn trên đơn (lúc lập đơn hoặc kho bàn giao cho thợ); lúc giao app tự điền, chỉ hỏi máy còn thiếu (TUẤN 17/12/2026).
+    serials: Mapped[list[str]] = mapped_column(ARRAY(String(64)), default=list, server_default='{}')
 
     order: Mapped['SalesOrder'] = relationship(back_populates='lines')
 

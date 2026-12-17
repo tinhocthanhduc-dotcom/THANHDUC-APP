@@ -931,6 +931,8 @@ class QuoteOut(LeadIn, OrderPricing):
 class SalesOrderLineIn(QuoteLineIn):
     kind: Literal['HANG', 'KHAC']
     warehouse_code: str | None = Field(default=None, max_length=16)
+    # Serial máy ghi sẵn (mã có theo dõi serial); lúc giao tự điền.
+    serials: list[str] = Field(default_factory=list, max_length=200)
 
     @field_validator('warehouse_code', mode='before')
     @classmethod
