@@ -6,13 +6,13 @@
 :root{--ink:#1d2a3a;--muted:#5d6b7c;--line:#dfe5ec;--bg:#f3f6f9;--navy:#1f3a5f;--blue:#1a73e8}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .wrap{max-width:520px;margin:0 auto;padding:20px 16px}
-h1{font-size:22px;margin:0 0 6px;color:var(--navy)}p{margin:0 0 12px}
+.h{font-size:22px;font-weight:700;margin:0 0 6px;color:var(--navy)}p{margin:0 0 12px}
 .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
 ol{margin:0;padding-left:22px}li{margin-bottom:8px}.dots{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:0 6px;font-weight:700}
 .btn{display:block;text-align:center;background:var(--blue);color:#fff;text-decoration:none;border-radius:12px;padding:14px;font-weight:600;min-height:48px}
 .muted{color:var(--muted);font-size:15px}
 </style></head><body><main class="wrap">
-<h1>Cảm ơn Quý khách đã dùng dịch vụ</h1>
+<p class="h" role="heading" aria-level="1">Cảm ơn Quý khách đã dùng dịch vụ</p>
 <p class="muted">Tin Học Thành Đức · {{ co.hotline }}</p>
 {% if url %}
 <section class="card">

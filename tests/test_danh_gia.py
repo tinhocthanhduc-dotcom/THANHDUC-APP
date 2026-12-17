@@ -32,7 +32,7 @@ def test_zalo_shows_open_in_browser_steps(client, review_url):
 
 
 def test_not_set_or_not_google_never_redirects(client, review_url):
-    for bad in ('', 'http://g.page/r/x/review', 'https://evil.example/review', 'https://g.page.evil.example/x'):
+    for bad in ('', 'http://g.page/r/x/review', 'https://evil.example/review', 'https://g.page.evil.example/x', 'https://evilgoogle.com/review', 'https://evil.com/?u=g.page'):
         review_url(bad)
         r = client.get('/danh-gia', headers={'user-agent': SAFARI}, follow_redirects=False)
         assert r.status_code == 503 and 'đang được cập nhật' in r.text and 'location' not in r.headers
