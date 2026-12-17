@@ -72,7 +72,7 @@ def apply_report(session,t,fault,fix):
     t.fault_found,t.fix_done=fault,fix
 
 
-def complete(session,user,ticket_id,version,total,mode,reason,materials,partial='',method='TIEN_MAT',note='',fault='',fix='',return_machine=None,warranty_months=None,arrive=None):
+def complete(session,user,ticket_id,version,total,mode,reason,materials,partial='',method='TIEN_MAT',note='',fault='',fix='',return_machine=None,warranty_months=None,arrive=None,invoice=None):
     from .stock_docs import _transaction
     from .models import ServiceDraft
     with _transaction(session):
@@ -121,6 +121,9 @@ def complete(session,user,ticket_id,version,total,mode,reason,materials,partial=
             from . import sales_receipts
             sales_receipts.report_for_ticket_in_tx(session,user,t,SalesReceiptReport(version=t.version,amount=received,method=method,note=note))
         service_tickets.auto_close_in_tx(session,user,t)
+        if invoice is not None:  # Nhắc xuất hóa đơn (TUẤN duyệt 17/12/2026): chỉ ghi yêu cầu, Zalo gửi nền sau commit.
+            from . import invoice_requests
+            invoice_requests.request_ticket_in_tx(session,user,t,invoice)
         draft=session.get(ServiceDraft,(t.id,user.id))
         if draft is not None:session.delete(draft)
     return t

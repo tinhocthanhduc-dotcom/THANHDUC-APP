@@ -331,6 +331,12 @@ def _specs(user, today, now, session=None):
             SalesOrder,SalesOrder.id==ServiceExpense.order_id).join(User,User.id==ServiceExpense.technician_id)
         add('expenses_pending','Chi phí phát sinh chờ duyệt',expense.where(ServiceExpense.status=='CHO_DUYET').order_by(ServiceExpense.id),'expense','/chi-phi-tho')
         add('expenses_unpaid','Chi phí phát sinh · chờ trả tiền',expense.where(ServiceExpense.status=='DA_DUYET').order_by(ServiceExpense.id),'expense','/chi-phi-tho?tab=cho-hoan')
+        # Nhắc xuất hóa đơn (TUẤN duyệt mẫu 17/12/2026): yêu cầu thợ tích khi hoàn thành, chờ kế toán xuất.
+        from .models import InvoiceRequest
+        invoices=select(InvoiceRequest.id,func.coalesce(t.number,SalesOrder.number).label('number'),InvoiceRequest.status,Customer.name.label('customer'),
+            func.coalesce(t.total,SalesOrder.total,0).label('amount'),literal(False).label('overdue')).join(Customer,Customer.code==InvoiceRequest.customer_code).outerjoin(
+            t,t.id==InvoiceRequest.ticket_id).outerjoin(SalesOrder,SalesOrder.id==InvoiceRequest.order_id).where(InvoiceRequest.status=='CHO_XUAT').order_by(InvoiceRequest.requested_at,InvoiceRequest.id)
+        add('invoices_pending','Cần xuất hóa đơn',invoices,'invoice','/hoa-don-can-xuat')
     if director:
         requests=select(PendingDisposition.id,PendingDisposition.number,PendingDisposition.status,Product.name.label('customer'),
             (PendingDisposition.qty*func.coalesce(StockBalance.avg_cost,0)).label('amount'),literal(False).label('overdue')).join(
@@ -399,7 +405,7 @@ def _group(session, spec, page=1):
                 # Đợt 4: mở Sắp hết lọc đúng mã để thấy Đang về, Nên đặt rồi bấm Lập đơn mua.
                 link='/ton-kho?'+urlencode({'canh-bao':'1','kho':row['warehouse_code'],'q':row['product_code']}))
         else:
-            prefix = {'production':'/san-xuat', 'supplier_debt':'/cong-no-ncc', 'pending_supplier_return':'/cho-xu-ly/duyet-tra-ncc#xl-', 'pending_disposition':'/cho-xu-ly/duyet-huy#xl-', 'service':'/dich-vu', 'quote':'/bao-gia', 'order':'/don-ban', 'warehouse_order':'/kho/giao', 'purchase':'/don-mua', 'receipt':'/bao-thu', 'part':'/yeu-cau-linh-kien', 'custody':'/giu-may', 'delivery':'/giao-don', 'refund':'/hoan-tien', 'technician_return':'/tho-tra-hang', 'stock_doc':'/phieu-kho', 'expense':'/chi-phi-tho#cp-', 'device_report':'/thiet-bi', 'zalo_draft':'/phieu-nhap-zalo', 'customer_message':'/tin-gui-khach', 'zalo_inbox':'/tin-zalo#tz-'}[kind]
+            prefix = {'production':'/san-xuat', 'supplier_debt':'/cong-no-ncc', 'pending_supplier_return':'/cho-xu-ly/duyet-tra-ncc#xl-', 'pending_disposition':'/cho-xu-ly/duyet-huy#xl-', 'service':'/dich-vu', 'quote':'/bao-gia', 'order':'/don-ban', 'warehouse_order':'/kho/giao', 'purchase':'/don-mua', 'receipt':'/bao-thu', 'part':'/yeu-cau-linh-kien', 'custody':'/giu-may', 'delivery':'/giao-don', 'refund':'/hoan-tien', 'technician_return':'/tho-tra-hang', 'stock_doc':'/phieu-kho', 'expense':'/chi-phi-tho#cp-', 'device_report':'/thiet-bi', 'zalo_draft':'/phieu-nhap-zalo', 'customer_message':'/tin-gui-khach', 'zalo_inbox':'/tin-zalo#tz-', 'invoice':'/hoa-don-can-xuat#hd-'}[kind]
             row['link'] = f"{prefix}/{row['id']}"
             if kind=='production': row['link']='/san-xuat/'+row['number']
             if kind=='device_report': row['link']='/thiet-bi/'+quote(row['number'],safe='')+'#bao-sai'
@@ -422,6 +428,7 @@ def _group(session, spec, page=1):
                                '/cong-no-khach-hang/dau-ky/'+quote(row['opening_customer'],safe='')+'#thu-tien' if row.get('opening_customer') else f"/dich-vu/{row['ticket_id']}#thu-tien")
             if kind == 'part':row['link'] = f"/yeu-cau-linh-kien#yc-{row['id']}"
             if kind == 'zalo_inbox':row['link'] = f"/tin-zalo#tz-{row['id']}";row['reason']=str(row.get('reason') or '')[:160]
+            if kind == 'invoice':row['link'] = f"/hoa-don-can-xuat#hd-{row['id']}"
             if kind == 'expense':row['link'] = ('/chi-phi-tho?tab=cho-hoan#cp-' if row['status']=='DA_DUYET' else '/chi-phi-tho#cp-')+str(row['id'])
             row['amount'] = int(row['amount'] or 0)
         row['kind'] = 'order' if kind=='warehouse_order' else kind

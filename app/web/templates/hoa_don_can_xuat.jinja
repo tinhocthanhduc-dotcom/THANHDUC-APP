@@ -1,0 +1,30 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}Cần xuất hóa đơn{% endblock %}
+{% block main %}<div class="page-wide">
+{% call ui.page_head('Cần xuất hóa đơn', sub='Từ phiếu dịch vụ khách yêu cầu (thợ tích khi hoàn thành). Xuất xong bấm Đã xuất, ghi số hóa đơn. Không đụng tiền hay công nợ.') %}{% endcall %}
+{% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}">{{ error }}</p>{% endif %}
+{% if saved %}<p class="alert ok" role="status">{{ {'da-xuat':'Đã ghi đã xuất hóa đơn.','khong-xuat':'Đã ghi không xuất hóa đơn.','nhom':'Đã lưu nhóm Zalo nhận tin.'}.get(saved,'Đã lưu.') }}</p>{% endif %}
+{{ ui.tiles(tiles) }}
+{{ ui.list_tabs(tabs) }}
+<section class="card frame inv-list">
+<div class="inv-row inv-headrow" aria-hidden="true"><span>Phiếu / đơn</span><span>Khách · MST</span><span>Ghi chú</span><span class="inv-num">Tổng (gồm VAT)</span><span>Yêu cầu</span><span></span></div>
+{% for r in rows %}{% set e=r.row %}{% set c=r.customer %}<article class="inv-row" id="hd-{{ e.id }}">
+<div><a href="{{ r.href }}"><b>{{ r.number }}</b></a><span class="hr-sub">{{ r.kind }}</span></div>
+<div><b>{{ c.name }}</b><span class="hr-sub">{% if c.tax_code %}{{ c.tax_code }}{% else %}<span class="tag tone-warn">Chưa có MST</span>{% endif %}{{ ' · ' ~ c.email if c.email else '' }}</span></div>
+<div>{{ e.note }}{% if e.status=='DA_XUAT' %}<span class="hr-sub">HĐ <b>{{ e.invoice_number }}</b> · {{ e.invoice_date.strftime('%d/%m/%Y') }}</span>{% elif e.status=='KHONG_XUAT' %}<span class="hr-sub">Không xuất: {{ e.reason }}</span>{% endif %}</div>
+<div class="inv-num"><b class="hr-amount">{{ r.total|money }}</b></div>
+<div>{{ r.who }}<span class="hr-sub">{{ e.requested_at|service_short }}{% if r.late %} <span class="tag tone-warn" data-late>Quá {{ 2 }} ngày</span>{% endif %}</span></div>
+<div class="ar-acts">{% if e.status=='CHO_XUAT' %}{% set mine=d.get('ident')==e.id|string %}
+<details class="inv-act"{% if mine and d.get('action')=='da-xuat' %} open{% endif %}><summary class="btn btn-ok">Đã xuất</summary><form method="post" action="/hoa-don-can-xuat/{{ e.id }}/da-xuat" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ e.version }}"><label>Số hóa đơn<input name="invoice_number" required maxlength="32" placeholder="vd 0001234" value="{{ d.get('invoice_number','') if mine else '' }}"></label><label>Ngày xuất<input type="date" name="invoice_date" required value="{{ d.get('invoice_date', today) if mine else today }}"></label><button class="btn-ok">Lưu đã xuất</button></form></details>
+<details class="inv-act"{% if mine and d.get('action')=='khong-xuat' %} open{% endif %}><summary class="btn btn-ghost">Không xuất</summary><form method="post" action="/hoa-don-can-xuat/{{ e.id }}/khong-xuat" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ e.version }}"><label>Lý do<textarea name="reason" required minlength="3" maxlength="500">{{ d.get('reason','') if mine else '' }}</textarea></label>{{ ui.fill_chips(['Khách đổi ý, không lấy hóa đơn','Đã gộp hóa đơn cuối tháng','Thợ tích nhầm'],'reason') }}<button class="btn-danger">Ghi không xuất</button></form></details>
+{% else %}{{ ui.badge(r.status_label, 'xong' if e.status=='DA_XUAT' else 'huy') }}{% endif %}</div>
+</article>{% else %}{{ ui.empty('Không có dòng nào.' if tab!='cho-xuat' else 'Không có hóa đơn nào chờ xuất.') }}{% endfor %}
+{% call ui.list_foot(p, 'dòng') %}Tổng {{ money|money }} đồng{% endcall %}
+</section>
+{% if director %}<section class="card inv-groups"><h2>Nhóm Zalo công việc nhận tin</h2>
+<p class="hint">Kế toán luôn nhận tin riêng (nếu đã gắn Zalo). Tích nhóm Zalo muốn nhận thêm. Bot Zalo của app phải đang ở trong nhóm và nhóm đã có ít nhất một tin nhắn thì mới hiện ở đây.</p>
+{% if groups %}<form method="post" action="/hoa-don-can-xuat/nhom-zalo" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
+<div class="chips">{% for g in groups %}<label class="chip"><input type="checkbox" name="chat_ids" value="{{ g.id }}" {% if g.invoice_notice %}checked{% endif %}><span>{{ g.display_name or ('Nhóm ' ~ g.id) }}</span></label>{% endfor %}</div>
+<button class="btn-ok">Lưu nhóm nhận tin</button></form>
+{% else %}<p>Chưa thấy nhóm Zalo nào. Thêm bot Zalo của app vào nhóm công việc, nhắn một tin trong nhóm rồi tải lại trang này.</p>{% endif %}</section>{% endif %}
+</div>{% endblock %}

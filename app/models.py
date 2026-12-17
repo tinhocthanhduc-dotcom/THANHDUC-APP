@@ -2336,6 +2336,8 @@ class ZaloChat(Base):
     # 0128 (TUẤN 13/12/2026): đã gửi ONE thành khách hỏi lúc nào; đã báo ONE giờ trả lời lúc nào (app/one_khach_hoi.py).
     one_inquiry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     one_replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 0132 Nhắc xuất hóa đơn (TUẤN duyệt 17/12/2026): nhóm Zalo công việc nhận tin "Cần xuất hóa đơn". Chỉ giám đốc bật.
+    invoice_notice: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
 
 
 class ZaloAutoAction(Base):
@@ -3191,3 +3193,35 @@ Index('ix_supplier_payments_updated_at', SupplierPayment.updated_at, SupplierPay
 Index('ix_cash_docs_updated_at', CashDoc.updated_at, CashDoc.id)
 Index('ix_service_expenses_updated_at', ServiceExpense.updated_at, ServiceExpense.id)
 Index('ix_day_closings_updated_at', DayClosing.updated_at, DayClosing.day)
+
+
+class InvoiceRequest(Base):
+    """0132 Nhắc xuất hóa đơn (TUẤN duyệt mẫu 17/12/2026): thợ tích "Khách cần xuất hóa đơn" khi hoàn thành phiếu
+    (đợt 2: đơn bán). Kế toán đánh dấu Đã xuất (số + ngày) hoặc Không xuất (lý do). Không đụng tiền, công nợ, kho."""
+    __tablename__ = 'invoice_requests'
+    __table_args__ = (
+        CheckConstraint("status in ('CHO_XUAT','DA_XUAT','KHONG_XUAT')", name='ck_invoice_requests_status'),
+        CheckConstraint('num_nonnulls(ticket_id, order_id) = 1', name='ck_invoice_requests_source'),
+        CheckConstraint("status <> 'DA_XUAT' or (invoice_number <> '' and invoice_date is not null)", name='ck_invoice_requests_done'),
+        CheckConstraint("status <> 'KHONG_XUAT' or reason <> ''", name='ck_invoice_requests_skip'),
+        Index('uq_invoice_requests_ticket', 'ticket_id', unique=True, postgresql_where=text('ticket_id is not null')),
+        Index('uq_invoice_requests_order', 'order_id', unique=True, postgresql_where=text('order_id is not null')),
+        Index('ix_invoice_requests_status', 'status', 'requested_at', 'id'),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    ticket_id: Mapped[int | None] = mapped_column(ForeignKey('service_tickets.id'))
+    order_id: Mapped[int | None] = mapped_column(ForeignKey('sales_orders.id'))
+    customer_code: Mapped[str] = mapped_column(ForeignKey('customers.code'))
+    note: Mapped[str] = mapped_column(Text, default='', server_default='')
+    status: Mapped[str] = mapped_column(String(12), default='CHO_XUAT', server_default='CHO_XUAT')
+    invoice_number: Mapped[str] = mapped_column(String(32), default='', server_default='')
+    invoice_date: Mapped[date | None] = mapped_column(Date)
+    reason: Mapped[str] = mapped_column(Text, default='', server_default='')
+    requested_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_test: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+    __mapper_args__ = {'version_id_col': version}

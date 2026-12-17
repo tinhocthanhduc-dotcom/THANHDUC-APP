@@ -1164,3 +1164,6 @@ from .quick_create import router as quick_create_router  # noqa: E402
 router.include_router(quick_create_router)
 from .care import router as care_router  # noqa: E402
 router.include_router(care_router)  # Care (19/11/2026): Máy đã bán, Bảo hành sửa chữa
+
+from .hoa_don import router as hoa_don_router  # noqa: E402
+router.include_router(hoa_don_router)  # Cần xuất hóa đơn (TUẤN duyệt mẫu 17/12/2026)

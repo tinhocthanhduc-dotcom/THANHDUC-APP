@@ -25,7 +25,7 @@ from .schemas import AttachmentOut
 from .security import has_role
 from .stock_docs import _transaction
 
-TAGS = ("TRUOC", "SAU", "BIEN_BAN", "KHAC", "NHAN_MAY", "TRA_MAY", "GIAO_HANG")
+TAGS = ("TRUOC", "SAU", "BIEN_BAN", "KHAC", "NHAN_MAY", "TRA_MAY", "GIAO_HANG", "HOA_DON")
 MAX_SIDE = 1280
 MAX_PIXELS = 60_000_000  # chặn ảnh "bom" giải nén
 HIDERS = ("dispatcher",)
