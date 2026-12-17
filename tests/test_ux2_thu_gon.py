@@ -77,7 +77,8 @@ def test_service_single_machine_and_site_defaults_and_none(client,db,service_peo
     db.add(CustomerSite(customer_code='KTD-000001',name='Chi nhánh',created_by=service_people['dispatcher'].id));db.commit()
     html=client.get('/dich-vu/chon-khach?customer_code=KTD-000001').text
     assert 'name="pick" value="SECOND"' in html and ' checked data-sv-pick' not in html and re.search(r'name="site_id" value="" data-address="[^"]*" checked', html)
-    response=client.post('/dich-vu/moi',data=dict(csrf=csrf,customer_code='KTD-000001',site_id='',serial='',kind='SUA_TAI_CHO',priority='THUONG',symptom='Máy lỗi'))
+    response=client.post('/dich-vu/moi',data=dict(csrf=csrf,customer_code='KTD-000001',site_id='',serial='',kind='SUA_TAI_CHO',priority='THUONG',symptom='Máy lỗi',appointment_choice='GIO'))
+    # Không chọn hẹn thì app tự hẹn (TUẤN 17/12); bấm Chọn giờ mà bỏ trống để form báo lỗi và giữ thông tin khách.
     assert response.status_code==400
     assert 'KTD-000001 · Minh Phát' in response.text and '0901234567 · 58 Mã Lò' in response.text
     assert 'name="pick" value="AB123"' in response.text and ' checked data-sv-pick' not in response.text

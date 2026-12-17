@@ -55,7 +55,7 @@
 </div>
 <aside class="qf-side svn-side">
 <section class="card qf-card svn-appt{% if error_code in ['BAD_APPOINTMENT','APPOINTMENT_REQUIRED','BAD_SLOT'] %} svn-bad{% endif %}"><h2 class="qf-h svn-h"><span class="svn-n">5</span>Hẹn khách{% if can_assign_new %} và giao thợ{% endif %}</h2>
-{% with ap_form=d, returning=false %}{% include 'hen_khach.jinja' %}{% endwith %}
+{% with ap_form=d, returning=false, auto_label=auto_appointment %}{% include 'hen_khach.jinja' %}{% endwith %}
 {% if can_assign_new %}<div class="svn-fld" role="group" aria-labelledby="svn-tech-label"><p class="group-label" id="svn-tech-label"><span class="svn-n svn-n-sm">6</span>Giao thợ ngay <small>(không bắt buộc)</small></p>
 <div class="seg stock-seg svn-techs"><label><input type="radio" name="assignee_id" value="" {% if not d.get('assignee_id') %}checked{% endif %}><span>Chưa giao</span></label>{% for tech in technicians %}<label><input type="radio" name="assignee_id" value="{{ tech.id }}" {% if d.get('assignee_id')|string==tech.id|string %}checked{% endif %}><span>{{ tech.full_name }}</span></label>{% endfor %}</div></div>
 <p class="svn-note" data-sv-tech-hint>Chưa giao: phiếu nằm ở hàng chờ Điều phối.</p>{% endif %}

@@ -57,7 +57,8 @@ def state(db,t):
 
 def test_create_requires_appointment_and_tomorrow_afternoon(client,db,people):
     p=people;csrf=service_login(client,p['dispatcher'])
-    response=client.post('/dich-vu/moi',data=new_data(csrf))
+    # Chọn giờ mà bỏ trống ô ngày giờ vẫn báo thiếu hẹn; không chọn gì thì app tự hẹn (test_auto_appointment).
+    response=client.post('/dich-vu/moi',data=new_data(csrf,appointment_choice='GIO'))
     assert response.status_code==400 and 'APPOINTMENT_REQUIRED' in response.text
     assert db.query(ServiceTicket).count()==0
     choice=f'CHIEU:{(NOW.date()+timedelta(days=1)).isoformat()}'
@@ -341,3 +342,43 @@ def test_return_groups_each_supply_source(db,supplied):
     rows=list(db.scalars(select(TechnicianReturn)))
     assert {r.to_warehouse_code:r.lines[0].qty for r in rows}=={'K58':2,'K59':1}
     assert balance(db,own.code)==3
+
+
+VN=svc.service_sla.TZ
+
+
+@pytest.mark.parametrize('at,expected',[
+    (datetime(2026,12,17,8,5,tzinfo=VN),datetime(2026,12,17,8,35,tzinfo=VN)),     # trước 10:00: +30 phút
+    (datetime(2026,12,17,6,40,tzinfo=VN),datetime(2026,12,17,7,30,tzinfo=VN)),    # trước giờ làm: đầu ca sáng
+    (datetime(2026,12,17,9,50,20,tzinfo=VN),datetime(2026,12,17,10,21,tzinfo=VN)),# giây làm tròn lên phút
+    (datetime(2026,12,17,10,0,tzinfo=VN),datetime(2026,12,17,13,30,tzinfo=VN)),   # từ 10:00: đầu giờ chiều
+    (datetime(2026,12,17,12,15,tzinfo=VN),datetime(2026,12,17,13,30,tzinfo=VN)),
+    (datetime(2026,12,17,13,20,tzinfo=VN),datetime(2026,12,17,13,50,tzinfo=VN)),  # đã qua 13:00: +30 phút
+    (datetime(2026,12,17,15,59,tzinfo=VN),datetime(2026,12,17,16,29,tzinfo=VN)),
+    (datetime(2026,12,17,16,0,tzinfo=VN),datetime(2026,12,18,7,30,tzinfo=VN)),    # từ 16:00: sáng hôm sau
+    (datetime(2026,12,19,16,30,tzinfo=VN),datetime(2026,12,21,7,30,tzinfo=VN)),   # thứ 7 chiều: bỏ Chủ nhật
+    (datetime(2026,12,20,9,0,tzinfo=VN),datetime(2026,12,21,7,30,tzinfo=VN)),     # lên đơn Chủ nhật
+])
+def test_auto_appointment_rule(db,at,expected):
+    assert appointments.auto(db,at)==(expected,'GIO')
+
+
+def test_auto_appointment_skips_holiday(db):
+    from datetime import date
+    from app.models import AttendanceHoliday
+    db.add(AttendanceHoliday(day=date(2026,12,18),name='Ngày lễ thử'));db.flush()
+    assert appointments.auto(db,datetime(2026,12,17,16,10,tzinfo=VN))==(datetime(2026,12,19,7,30,tzinfo=VN),'GIO')
+
+
+@pytest.mark.parametrize('choice',[None,'TU_DONG'])
+def test_auto_appointment_on_create(client,db,people,monkeypatch,choice):
+    monday=datetime(2026,10,19,10,40,tzinfo=VN)   # NOW là Chủ nhật, dùng thứ 2
+    monkeypatch.setattr(svc,'_now',lambda:monday)
+    csrf=service_login(client,people['dispatcher'])
+    page=client.get('/dich-vu/moi')
+    assert page.status_code==200 and 'value="TU_DONG"' in page.text and '13:30' in page.text
+    extra={} if choice is None else dict(appointment_choice=choice)
+    response=client.post('/dich-vu/moi',data=new_data(csrf,**extra),follow_redirects=False)
+    assert response.status_code==303
+    t=db.scalars(select(ServiceTicket)).one()
+    assert t.appointment_slot=='GIO' and t.appointment_at.astimezone(VN)==monday.replace(hour=13,minute=30)

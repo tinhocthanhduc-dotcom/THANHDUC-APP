@@ -510,7 +510,7 @@ def _new_form(request, session, data=None, error=None, error_code="", status=200
     if ink_only: data['kind']='MUC_DINH_KY'
     repeat = service_repeat.last_ink(session, customer.code) if customer and can_create else []
     data.setdefault('site_keep', '1')
-    return render(request, "dich_vu_moi.jinja", **_intake_info(session, customer.code if customer else '', machines, request.state.user), draft=draft, repeat=repeat, ink_only=ink_only, appointment_choices=service_appointments.choices(svc._now()), next_step=next_steps.block(next_steps.form("Nhận đơn","service-create","/dich-vu/moi")) if can_create else None,d=data, customer_card=picked.customer_cards(session,request.state.user,[customer]).get(customer.code) if customer else None, customer_name=customer.name if customer else "",
+    return render(request, "dich_vu_moi.jinja", **_intake_info(session, customer.code if customer else '', machines, request.state.user), draft=draft, repeat=repeat, ink_only=ink_only, appointment_choices=service_appointments.choices(svc._now()), auto_appointment=service_appointments.label(*service_appointments.auto(session,svc._now())), auto_rule=service_appointments.auto_rule(), next_step=next_steps.block(next_steps.form("Nhận đơn","service-create","/dich-vu/moi")) if can_create else None,d=data, customer_card=picked.customer_cards(session,request.state.user,[customer]).get(customer.code) if customer else None, customer_name=customer.name if customer else "",
                   sites=sites, sites_main_address=customer.address if customer else '', machines=machines, warranty_selected=session.get(ServiceTicket,int(data['warranty_of_id'])) if str(data.get('warranty_of_id','')).isdigit() else None, error=error, error_code=error_code, status=status,
                   can_create_machine=service_machines.can_create(request.state.user),can_create=can_create,can_assign_new=has_role(request.state.user,*svc.DISPATCHERS),self_claim_minutes=service_self_claim.minutes(),technicians=_technicians(session) if has_role(request.state.user,*svc.DISPATCHERS) else [])
 
@@ -626,7 +626,12 @@ def create(request: Request, form=Depends(checked_form), session: Session = Depe
     try:
         if nhap: draft=zalo_phieu_nhap.check_open(session,request.state.user,_draft_id(nhap))
         if ink_only and data['kind']!='MUC_DINH_KY': raise BusinessError('INK_ONLY','Kinh doanh chỉ nhận đơn Mực định kỳ.')
-        appointment, slot = service_appointments.parse(form,svc._now())
+        appointment, slot = service_appointments.parse(form,svc._now(),required=False)
+        if appointment is None:
+            # Không chọn hẹn: app tự điền theo giờ lên đơn (TUẤN 17/12/2026).
+            if str(form.get('appointment_choice',''))=='GIO':
+                raise BusinessError('APPOINTMENT_REQUIRED','Nhập ngày giờ hẹn, hoặc chọn Tự động.')
+            appointment, slot = service_appointments.auto(session,svc._now())
         # Form cũ (một máy mới, ô new_*) vẫn nhận; màn mới gửi các khung nm_*.
         news=(service_machines.new_machines(form) if form.getlist('nm_idx') else [service_machines.new_machine(form)]) if data['create_machine']=='1' else []
         new_site=None
