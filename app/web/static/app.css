@@ -6178,3 +6178,7 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 }
 .inv-hint { background: var(--info-bg); border-radius: 10px; padding: 10px 12px; font-size: 15px; }
 .inv-groups h2 { font-size: 1.1rem; margin: 0 0 6px; }
+.doc-money .inv-box { margin-top: 12px; }
+.inv-form { display: grid; gap: 8px; margin: 0; }
+.inv-done { margin: 0; cursor: default; border-color: var(--ok); background: var(--ok-bg); }
+.inv-state { justify-self: start; }

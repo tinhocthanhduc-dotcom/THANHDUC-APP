@@ -150,6 +150,8 @@ def _form(request,session,data=None,order=None,error=None,code='',status=200,act
     if order is not None:
         frame=dict(toast_message=doc_frame.order_toast(order,receipt_ctx.get('collection'),receipt_ctx['available'],request.query_params.get('xong','')) if saved else '')
         if viewing:
+            from .. import invoice_requests  # Nhắc xuất hóa đơn đợt 2 (TUẤN duyệt mẫu 17/12/2026)
+            frame.update(inv=invoice_requests.for_order(session,order.id),can_invoice=invoice_requests.can_order(request.state.user) and order.status!='DA_HUY',inv_customer=customer)
             frame.update(doc_next=doc_frame.order_next(order,receipt_ctx.get('collection'),receipt_ctx['available']),
                          progress=doc_frame.line_progress(order,reservations,delivery_state))
     # Cảnh báo công nợ trên đơn nháp đã lưu (nút Chốt đơn): không chặn, chỉ nhắc.
@@ -512,6 +514,21 @@ def update(request: Request,order_id: int,form=Depends(checked_form),session: Se
     if form.get('then')=='counter':
         return _counter_after_save(request,session,user,svc.load(session,user,order_id),form)
     return RedirectResponse(f'/don-ban/{order_id}?da_luu=1',status_code=303)
+
+
+@router.post('/don-ban/{order_id}/hoa-don')
+def invoice(request: Request,order_id: int,form=Depends(checked_form),session: Session=Depends(get_session)):
+    """Tích / bỏ tích Khách cần xuất hóa đơn trên đơn đã chốt (TUẤN duyệt mẫu 17/12/2026)."""
+    from .. import invoice_requests
+    user=request.state.user
+    order=svc.load(session,user,order_id)
+    try:
+        invoice_requests.set_order(session,user,order.id,form.get('need_invoice')=='1',str(form.get('invoice_note','')))
+    except BusinessError as exc:
+        if exc.status==403:raise
+        session.rollback()
+        return _form(request,session,order=svc.load(session,user,order_id),error=exc.message,code=exc.code,status=exc.status)
+    return RedirectResponse(f'/don-ban/{order_id}?da_luu=1#hoa-don',status_code=303)
 
 
 @router.post('/don-ban/{order_id}/{action}')

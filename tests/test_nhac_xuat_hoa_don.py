@@ -161,3 +161,74 @@ def test_my_work_lists_pending_for_finance(client, db, job, monkeypatch):
     g = groups['invoices_pending']
     assert g['count'] == 1 and g['rows'][0]['number'] == t.number and g['rows'][0]['link'] == f'/hoa-don-can-xuat#hd-{row.id}'
     assert 'invoices_pending' not in {g['key'] for g in my_work.collect(db, p['technician'], DAY)}
+
+
+# ---------- Đợt 2: đơn bán ----------
+from test_my_work import order  # noqa: E402
+
+
+def _order_post(client, p, o, who='sales', **form):
+    import re
+    service_login(client, p[who])
+    html = client.get(f'/don-ban/{o.id}').text
+    token = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+    return html, client.post(f'/don-ban/{o.id}/hoa-don', data=dict(csrf=token, **form), follow_redirects=False)
+
+
+def test_order_tick_untick_and_note(client, db, people):  # noqa: F811
+    p = people
+    o = order(db, p, 'DA_CHOT')
+    html, r = _order_post(client, p, o, need_invoice='1', invoice_note='Email kt@example.vn')
+    assert 'Khách cần xuất hóa đơn' in html and 'data-autosubmit' in html
+    assert r.status_code == 303
+    row = invoice_requests.for_order(db, o.id)
+    assert (row.status, row.note, row.requested_by, row.ticket_id) == ('CHO_XUAT', 'Email kt@example.vn', p['sales'].id, None)
+    html = client.get(f'/don-ban/{o.id}').text
+    assert 'Cần xuất HĐ · chờ kế toán (báo khi giao xong)' in html
+    # Bỏ tích: ghi Không xuất (không xóa), tích lại thì về Chờ xuất.
+    _order_post(client, p, o)
+    db.expire_all(); row = invoice_requests.for_order(db, o.id)
+    assert (row.status, row.reason) == ('KHONG_XUAT', invoice_requests.UNTICK)
+    _order_post(client, p, o, need_invoice='1')
+    db.expire_all(); row = invoice_requests.for_order(db, o.id)
+    assert row.status == 'CHO_XUAT' and row.note == 'Email kt@example.vn'
+    assert db.scalar(select(func.count()).select_from(InvoiceRequest)) == 1
+    # Kế toán thấy trong danh sách, ghi "chưa giao xong".
+    service_login(client, p['finance'])
+    assert 'chưa giao xong' in client.get('/hoa-don-can-xuat').text
+
+
+def test_order_draft_and_wrong_role(client, db, people):  # noqa: F811
+    p = people
+    draft = order(db, p, 'NHAP')
+    with pytest.raises(BusinessError) as exc:
+        invoice_requests.set_order(db, p['sales'], draft.id, True)
+    assert exc.value.code == 'BAD_STATUS'
+    o = order(db, p, 'DA_CHOT')
+    with pytest.raises(BusinessError) as exc:
+        invoice_requests.set_order(db, p['technician'], o.id, True)
+    assert exc.value.status == 403
+    invoice_requests.set_order(db, p['sales'], o.id, True)
+    row = invoice_requests.for_order(db, o.id)
+    invoice_requests.mark_done(db, p['finance'], row.id, row.version, '0009', '2026-12-17')
+    with pytest.raises(BusinessError) as exc:
+        invoice_requests.set_order(db, p['sales'], o.id, False)
+    assert exc.value.code == 'BAD_STATUS'
+
+
+def test_loop_sends_order_only_after_delivered(db, people, monkeypatch):  # noqa: F811
+    from app import config, sales_orders, zalo_bot
+    p = people
+    db.add(ZaloChat(chat_id='kt', chat_type='PRIVATE', display_name='KT', user_id=p['finance'].id)); db.commit()
+    settings = config.get_settings().model_copy(update={'zalo_bot_token': 'token'})
+    monkeypatch.setattr(config, 'get_settings', lambda: settings)
+    sent = []
+    monkeypatch.setattr(zalo_bot, 'send_text', lambda session, chat, text, user, kind, hold=True: sent.append(text))
+    o = order(db, p, 'DA_CHOT')
+    invoice_requests.set_order(db, p['sales'], o.id, True, 'Cty B')
+    assert invoice_requests.run_once(db) == 0 and sent == []
+    db.refresh(o)
+    sales_orders.deliver(db, p['sales'], o.id, o.version)
+    assert invoice_requests.run_once(db) == 1
+    assert o.number in sent[0] and 'Đơn bán · đã giao xong' in sent[0] and 'Người lập' in sent[0] and 'Cty B' in sent[0]
+    assert invoice_requests.run_once(db) == 0  # một lần
