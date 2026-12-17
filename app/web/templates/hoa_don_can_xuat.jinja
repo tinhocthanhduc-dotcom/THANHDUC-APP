@@ -1,7 +1,7 @@
 {% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
 {% block title %}Cần xuất hóa đơn{% endblock %}
 {% block main %}<div class="page-wide">
-{% call ui.page_head('Cần xuất hóa đơn', sub='Từ phiếu dịch vụ khách yêu cầu (thợ tích khi hoàn thành). Xuất xong bấm Đã xuất, ghi số hóa đơn. Không đụng tiền hay công nợ.') %}{% endcall %}
+{% call ui.page_head('Cần xuất hóa đơn', sub='Từ phiếu dịch vụ (thợ tích khi hoàn thành) và đơn bán (người lập tích) khách yêu cầu. Xuất xong bấm Đã xuất, ghi số hóa đơn. Không đụng tiền hay công nợ.') %}{% endcall %}
 {% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}">{{ error }}</p>{% endif %}
 {% if saved %}<p class="alert ok" role="status">{{ {'da-xuat':'Đã ghi đã xuất hóa đơn.','khong-xuat':'Đã ghi không xuất hóa đơn.','nhom':'Đã lưu nhóm Zalo nhận tin.'}.get(saved,'Đã lưu.') }}</p>{% endif %}
 {{ ui.tiles(tiles) }}
@@ -9,7 +9,7 @@
 <section class="card frame inv-list">
 <div class="inv-row inv-headrow" aria-hidden="true"><span>Phiếu / đơn</span><span>Khách · MST</span><span>Ghi chú</span><span class="inv-num">Tổng (gồm VAT)</span><span>Yêu cầu</span><span></span></div>
 {% for r in rows %}{% set e=r.row %}{% set c=r.customer %}<article class="inv-row" id="hd-{{ e.id }}">
-<div><a href="{{ r.href }}"><b>{{ r.number }}</b></a><span class="hr-sub">{{ r.kind }}</span></div>
+<div><a href="{{ r.href }}"><b>{{ r.number }}</b></a><span class="hr-sub">{{ r.kind }}{% if r.undelivered %} · <span class="tag">chưa giao xong</span>{% endif %}</span></div>
 <div><b>{{ c.name }}</b><span class="hr-sub">{% if c.tax_code %}{{ c.tax_code }}{% else %}<span class="tag tone-warn">Chưa có MST</span>{% endif %}{{ ' · ' ~ c.email if c.email else '' }}</span></div>
 <div>{{ e.note }}{% if e.status=='DA_XUAT' %}<span class="hr-sub">HĐ <b>{{ e.invoice_number }}</b> · {{ e.invoice_date.strftime('%d/%m/%Y') }}</span>{% elif e.status=='KHONG_XUAT' %}<span class="hr-sub">Không xuất: {{ e.reason }}</span>{% endif %}</div>
 <div class="inv-num"><b class="hr-amount">{{ r.total|money }}</b></div>

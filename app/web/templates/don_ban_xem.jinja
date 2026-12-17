@@ -56,6 +56,7 @@
 <aside class="doc-side">
 <section class="card doc-card doc-money" aria-label="Tiền đơn"><h2 class="doc-h">Tiền đơn</h2>
 <dl class="totals"><dt>Tiền hàng chưa VAT</dt><dd>{{ o.subtotal|money }}</dd><dt>VAT</dt><dd>{{ o.vat_total|money }}</dd>{% if o.discount_amount %}<dt>Giảm giá toàn đơn</dt><dd>−{{ o.discount_amount|money }}</dd>{% endif %}<dt class="tot-main">Tổng cộng</dt><dd class="tot-main doc-total">{{ o.total|money }}</dd></dl>
+{% if inv or can_invoice %}{% include '_hoa_don_don_ban.jinja' %}{% endif %}
 {% if collection %}{% set b=collection.balance %}<dl class="totals doc-balance receipt-balance"><dt>Phải thu</dt><dd data-balance="receivable">{{ b.receivable|money }} đồng</dd><dt>Đã thu</dt><dd data-balance="paid">{{ b.paid|money }} đồng</dd>{% if b.get('refunded') %}<dt>Đã hoàn</dt><dd data-balance="refunded">{{ b.refunded|money }} đồng</dd>{% endif %}<dt>Chờ xác nhận</dt><dd data-balance="pending">{{ b.pending|money }} đồng</dd>{% set unpaid = [b.remaining - b.pending, 0]|max %}<dt class="{{ 'tot-due' if unpaid>0 }}">Còn nợ</dt><dd class="{{ 'tot-due' if unpaid>0 }}" data-balance="remaining">{{ b.remaining|money }} đồng</dd>{% if b.pending and b.remaining>0 %}<dt>Khách còn phải trả</dt><dd class="{{ 'tot-due' if unpaid>0 else 'tot-ok' }}" data-balance="unpaid">{{ unpaid|money }} đồng<small class="q-hold">Sổ nợ giảm khi kế toán xác nhận</small></dd>{% endif %}{% if b.get('advance') %}<dt>Khách ứng trước</dt><dd data-balance="advance">{{ b.advance|money }} đồng</dd>{% endif %}</dl>{% endif %}
 </section>
 
@@ -79,4 +80,4 @@
 </aside>
 </div>
 <script src="{{ asset('workflow.js') }}" defer></script>
-</div>{% endblock %}
+</div><script src="{{ asset('invoice-tick.js') }}" defer></script>{% endblock %}

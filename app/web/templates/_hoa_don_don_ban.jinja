@@ -1,0 +1,9 @@
+{# Nhắc xuất hóa đơn đợt 2 (TUẤN duyệt mẫu 17/12/2026, M4): tích trên đơn đã chốt; Zalo kế toán khi đơn giao xong. #}
+<div class="inv-box{{ ' on' if inv and inv.status=='CHO_XUAT' }}" id="hoa-don" data-invoice-box>
+{% if inv and inv.status!='CHO_XUAT' and inv.reason!='Người lập bỏ tích' %}
+<p class="inv-tick inv-done"><span><b>{{ 'Đã xuất hóa đơn ' ~ inv.invoice_number if inv.status=='DA_XUAT' else 'Không xuất hóa đơn' }}</b><small>{{ inv.invoice_date.strftime('%d/%m/%Y') if inv.status=='DA_XUAT' else inv.reason }}</small></span></p>
+{% elif can_invoice %}<form method="post" action="/don-ban/{{ o.id }}/hoa-don" class="inv-form" data-invoice-form><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
+<label class="inv-tick"><input type="checkbox" name="need_invoice" value="1" data-invoice-tick data-autosubmit {% if inv and inv.status=='CHO_XUAT' %}checked{% endif %}><span><b>Khách cần xuất hóa đơn</b><small>{% if inv_customer and inv_customer.tax_code %}{{ inv_customer.name }} · MST {{ inv_customer.tax_code }}{% else %}Khách chưa có MST: ghi thông tin xuất HĐ vào ghi chú.{% endif %}</small></span></label>
+<div class="inv-more" data-invoice-more {% if not (inv and inv.status=='CHO_XUAT') %}hidden{% endif %}><label class="inv-note"><span class="sr-only">Ghi chú cho kế toán</span><input name="invoice_note" maxlength="500" placeholder="Ghi chú cho kế toán" value="{{ inv.note if inv and inv.status=='CHO_XUAT' else '' }}"></label><button class="btn btn-ghost">Lưu ghi chú</button></div></form>
+{% if inv and inv.status=='CHO_XUAT' %}<span class="tag tone-warn inv-state">Cần xuất HĐ · chờ kế toán{{ '' if o.status=='DA_GIAO' else ' (báo khi giao xong)' }}</span>{% endif %}
+{% endif %}</div>

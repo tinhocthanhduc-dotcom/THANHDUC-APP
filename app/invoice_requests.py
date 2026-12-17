@@ -17,7 +17,8 @@ from .security import has_role
 
 STATUSES = {'CHO_XUAT': 'Chờ xuất', 'DA_XUAT': 'Đã xuất', 'KHONG_XUAT': 'Không xuất'}
 NOTE_MAX = 500
-LATE_DAYS = 2  # chờ quá 2 ngày thì hiện nhãn vàng (TUẤN chọn không nhắc lại bằng Zalo)
+LATE_DAYS = 2
+UNTICK = 'Người lập bỏ tích'  # chờ quá 2 ngày thì hiện nhãn vàng (TUẤN chọn không nhắc lại bằng Zalo)
 KIND_LABEL = {'SUA_TAI_CHO': 'Sửa tại chỗ', 'MUC_DINH_KY': 'Mực định kỳ', 'BAO_HANH': 'Bảo hành', 'GIAO_HANG': 'Giao hàng'}
 
 
@@ -64,7 +65,8 @@ def _rows(session: Session, stmt) -> list[dict]:
         out.append(dict(row=r, customer=customer, number=source.number if source else '',
                         href=f'/dich-vu/{ticket.id}' if ticket is not None else (f'/don-ban/{order.id}' if order is not None else ''),
                         kind=KIND_LABEL.get(ticket.kind, 'Phiếu dịch vụ') if ticket is not None else 'Đơn bán',
-                        total=int(total), who=who.full_name if who else '', status_label=STATUSES[r.status]))
+                        total=int(total), who=who.full_name if who else '', status_label=STATUSES[r.status],
+                        undelivered=order is not None and order.status != 'DA_GIAO'))
     return out
 
 
@@ -182,7 +184,7 @@ def message(session: Session, row: InvoiceRequest) -> str:
     if t is not None:
         lines.append(f"{t.number} · {KIND_LABEL.get(t.kind, 'Phiếu dịch vụ')} · hoàn thành {row.requested_at.astimezone(_tz()).strftime('%H:%M')}")
     elif o is not None:
-        lines.append(f'{o.number} · Đơn bán')
+        lines.append(f'{o.number} · Đơn bán · đã giao xong')
     if customer is not None:
         lines.append(f'Khách: {customer.name} ({customer.code})')
         extra = ' · '.join(x for x in (f'MST {customer.tax_code}' if customer.tax_code else 'Chưa có MST', f'email {customer.email}' if customer.email else '') if x)
@@ -210,26 +212,102 @@ def _tz():
     return TZ
 
 
-def notify(request_id: int) -> int:
-    """Chạy nền sau khi hoàn thành: gửi một lần (notified_at chặn gửi lặp). Zalo lỗi vẫn ghi ở Tin nhắn Zalo, không hỏng phiếu."""
+def _claim(session: Session, request_id: int) -> bool:
+    """Đánh dấu đã gửi trước khi gửi (một câu UPDATE): nền sau hoàn thành và vòng nhắc không gửi trùng."""
+    from sqlalchemy import update
+    done = session.execute(update(InvoiceRequest).where(InvoiceRequest.id == request_id, InvoiceRequest.notified_at.is_(None))
+                           .values(notified_at=_now()).returning(InvoiceRequest.id)).scalar()
+    session.commit()
+    return done is not None
+
+
+def _send(session: Session, request_id: int) -> int:
     from . import zalo_bot
+    row = session.get(InvoiceRequest, request_id)
+    if row is None or not _claim(session, request_id):
+        return 0
+    session.refresh(row)
+    body = message(session, row)
+    sent = 0
+    for chat in recipients(session):
+        zalo_bot.send_text(session, chat, body, None, 'thong_bao', hold=False)
+        sent += 1
+    return sent
+
+
+def notify(request_id: int) -> int:
+    """Chạy nền sau khi hoàn thành phiếu / giao xong đơn: gửi một lần. Zalo lỗi vẫn ghi ở Tin nhắn Zalo, không hỏng phiếu."""
     from .config import get_settings
     from .db import engine
     if not get_settings().zalo_bot_token.strip():
         return 0
-    sent = 0
     with Session(engine()) as session:
-        row = session.get(InvoiceRequest, request_id)
-        if row is None or row.notified_at is not None:
-            return 0
-        row.notified_at = _now()
-        session.commit()
-        body = message(session, row)
-        for chat in recipients(session):
-            zalo_bot.send_text(session, chat, body, None, 'thong_bao', hold=False)
-            sent += 1
-    return sent
+        return _send(session, request_id)
 
+
+def run_once(session: Session) -> int:
+    """Vòng nhắc mỗi phút (dispatch_alerts._loop): gửi yêu cầu chưa báo của đơn bán đã giao xong,
+    và phiếu dịch vụ nếu lần gửi nền bị lỡ. Chỉ xét yêu cầu trong 7 ngày gần đây, còn Chờ xuất."""
+    from datetime import timedelta
+    from .config import get_settings
+    if not get_settings().zalo_bot_token.strip():
+        return 0
+    since = _now() - timedelta(days=7)
+    ids = list(session.scalars(select(InvoiceRequest.id).outerjoin(SalesOrder, SalesOrder.id == InvoiceRequest.order_id).where(
+        InvoiceRequest.notified_at.is_(None), InvoiceRequest.status == 'CHO_XUAT', InvoiceRequest.requested_at >= since,
+        (InvoiceRequest.ticket_id.is_not(None) & (InvoiceRequest.requested_at < _now() - timedelta(minutes=2))) | (SalesOrder.status == 'DA_GIAO'))
+        .order_by(InvoiceRequest.id).limit(20)))
+    return sum(_send(session, i) for i in ids)
+
+
+# ---------- Đợt 2: đơn bán (TUẤN duyệt mẫu 17/12/2026, M4) ----------
+
+def for_order(session: Session, order_id: int) -> InvoiceRequest | None:
+    return session.scalar(select(InvoiceRequest).where(InvoiceRequest.order_id == order_id))
+
+
+def can_order(user: User) -> bool:
+    return has_role(user, 'sales', 'finance')
+
+
+def set_order(session: Session, user: User, order_id: int, need: bool, note: str = '') -> InvoiceRequest | None:
+    """Tích / bỏ tích "Khách cần xuất hóa đơn" trên đơn bán đã chốt. Tin Zalo gửi khi đơn giao xong (vòng nhắc).
+    Bỏ tích chỉ khi kế toán chưa xử lý: ghi Không xuất (không xóa dữ liệu)."""
+    from .stock_docs import _transaction
+    if not can_order(user):
+        raise BusinessError('FORBIDDEN', 'Chỉ kinh doanh, kế toán hoặc giám đốc đánh dấu xuất hóa đơn cho đơn bán.', status=403)
+    note = clean_note(note)
+    with _transaction(session):
+        order = session.get(SalesOrder, order_id, with_for_update=True)
+        if order is None:
+            raise BusinessError('NOT_FOUND', 'Không tìm thấy đơn bán.', status=404)
+        if order.status in ('NHAP', 'DA_HUY'):
+            raise BusinessError('BAD_STATUS', 'Chỉ đánh dấu xuất hóa đơn cho đơn đã chốt.', status=409)
+        row = session.scalar(select(InvoiceRequest).where(InvoiceRequest.order_id == order_id).with_for_update())
+        if need:
+            if row is None:
+                customer = session.get(Customer, order.customer_code)
+                row = InvoiceRequest(order_id=order.id, customer_code=order.customer_code, note=note, requested_by=user.id,
+                                     requested_at=_now(), is_test=bool(customer and customer.is_test))
+                session.add(row)
+                session.flush()
+                audit.record(session, user, 'invoice_request.create', 'invoice_request', str(row.id), None,
+                             dict(order=order.number, customer=order.customer_code, note=note))
+            elif row.status == 'KHONG_XUAT' and row.reason == UNTICK:
+                before = dict(status=row.status, note=row.note)
+                row.status, row.reason, row.note, row.decided_by, row.decided_at = 'CHO_XUAT', '', note or row.note, None, None
+                audit.record(session, user, 'invoice_request.retick', 'invoice_request', str(row.id), before, dict(status=row.status, note=row.note))
+            elif row.status == 'CHO_XUAT' and note != row.note:
+                before = dict(note=row.note)
+                row.note = note
+                audit.record(session, user, 'invoice_request.note', 'invoice_request', str(row.id), before, dict(note=note))
+        elif row is not None and row.status == 'CHO_XUAT':
+            before = dict(status=row.status)
+            row.status, row.reason, row.decided_by, row.decided_at = 'KHONG_XUAT', UNTICK, user.id, _now()
+            audit.record(session, user, 'invoice_request.untick', 'invoice_request', str(row.id), before, dict(status=row.status, reason=UNTICK))
+        elif row is not None:
+            raise BusinessError('BAD_STATUS', 'Kế toán đã xử lý hóa đơn của đơn này.', status=409)
+    return row
 
 def service_sla_now():
     from .service_sla import TZ
