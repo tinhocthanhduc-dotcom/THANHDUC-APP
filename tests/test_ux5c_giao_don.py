@@ -94,3 +94,11 @@ def test_anh_jpeg_lon_giai_nen_nho_van_ra_1280():
     assert (ctype, ext, w, h) == ('image/jpeg', 'jpg', 1280, 960)
     src = io.BytesIO(); Image.new('RGB', (3000, 4000), (200, 120, 40)).save(src, 'JPEG', quality=90)
     assert _prepare(src.getvalue())[3:] == (960, 1280)
+
+
+def test_thanh_giao_xong_khong_dung_transform():
+    """TUẤN 17/12: khung cố định có transform hay lệch chỗ chạm trên iPhone."""
+    from pathlib import Path
+    css = (Path(__file__).resolve().parents[1] / 'app' / 'web' / 'static' / 'app.css').read_text()
+    rule = re.search(r'\n\.tho-bottom-action \{[^}]*\}', css).group(0)
+    assert 'transform: ' not in rule and 'margin-inline: auto' in rule

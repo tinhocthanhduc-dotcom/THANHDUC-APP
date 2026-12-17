@@ -551,7 +551,7 @@ dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .tho-checks { list-style: none; padding: 0; }
 .tho-checks li { padding: 8px 0; }
 .tho-other > summary { min-height: 48px; cursor: pointer; padding: 12px 0; font-weight: 700; }
-.tho-bottom-action { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 860px; padding: 12px 16px max(12px,env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); z-index: 10; }
+.tho-bottom-action { position: fixed; bottom: 0; left: 0; right: 0; margin-inline: auto; box-sizing: border-box; width: 100%; max-width: 860px; /* không dùng transform (iPhone lệch chỗ chạm, TUẤN 17/12) */ padding: 12px 16px max(12px,env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); z-index: 10; }
 .tho-bottom-action > button, .tho-bottom-action > a { width: 100%; text-align: center; min-height: 48px; }
 .tho-bottom-action button:disabled { opacity: .5; cursor: not-allowed; }
 

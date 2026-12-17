@@ -139,3 +139,17 @@ def test_vuot_khong_thanh_noi_ro_vi_sao_tren_thanh(page):
     page.wait_for_function("document.querySelector('.swipe button').textContent.trim() === 'Vuốt để Hoàn thành'", timeout=6000)
     swipe(page, '.swipe')
     sent(page, 1)
+
+
+def test_cham_roi_xuong_phan_tu_khac_van_vuot_duoc(page):
+    """TUẤN 17/12 (giao DB-26-00418, iPhone): nút tròn xanh, vuốt không qua, thanh không báo gì. Safari iPhone có lúc
+    giao chạm ở khung cố định đáy màn hình cho phần trang phía sau. Giả lập: một lớp trong suốt phủ lên thanh vuốt."""
+    page.evaluate('''() => { const r = document.querySelector('.swipe').getBoundingClientRect(), d = document.createElement('div');
+      d.id = 'phu'; d.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;z-index:99`;
+      d.addEventListener('click', () => { window.phuClicked = true; }); document.body.appendChild(d); }''')
+    assert page.evaluate('''() => { const r = document.querySelector('.swipe').getBoundingClientRect();
+      return document.elementFromPoint(r.left + 30, r.top + r.height / 2).id; }''') == 'phu'
+    swipe(page, '.swipe')
+    page.wait_for_function("document.querySelector('.swipe').classList.contains('swipe-busy')")
+    sent(page, 1)
+    assert not page.evaluate('window.phuClicked || false')
