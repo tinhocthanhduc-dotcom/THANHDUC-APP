@@ -12,7 +12,7 @@ from .. import attachments, attendance, sales_orders, sales_receipts, technician
 from ..config import get_settings
 from ..db import get_session
 from ..errors import BusinessError
-from ..sales_warranty import parse_serials
+from ..sales_warranty import parse_serials, pending_serials
 from ..models import Product, Customer, SalesOrder, ServiceTicket, User
 from ..schemas import SalesDeliveryAssign, SalesDeliveryMove, SalesDeliveryFailed, TechnicianDeliveryIn
 from ..security import has_role
@@ -37,7 +37,7 @@ def context(session,user,order):
         service_ticket=session.get(ServiceTicket,order.service_ticket_id) if order.service_ticket_id else None,
         open_tickets=list(session.scalars(select(ServiceTicket).where(ServiceTicket.customer_code==order.customer_code,
             ServiceTicket.status.in_(('MOI','DA_GIAO','DA_NHAN','DA_HEN','DANG_LAM','CHO_LINH_KIEN','TAM_DUNG'))).order_by(ServiceTicket.id.desc()))) if has_role(user,'dispatcher') else [],
-        remaining=sales_orders.remaining_lines(session,order),balance=sales_receipts.balance(order),
+        remaining=sales_orders.remaining_lines(session,order),pending_serials=pending_serials(session,order),balance=sales_receipts.balance(order),
         is_assignee=order.delivery_assignee_id==user.id and has_role(user,'technician'),
         can_assign=has_role(user,'dispatcher'),can_move=has_role(user,'warehouse'),can_use=has_role(user,'warehouse','dispatcher'))
     return state
@@ -143,7 +143,7 @@ async def action(request: Request,order_id: int,action: str,form=Depends(checked
         raw.setdefault(key,'')
     try:
         version=_version(form)
-        lines=[dict(order_line_no=int(k[4:]),qty=str(v).replace(',','.'),**({'serials':parse_serials(form.get('serials_'+k[4:],''))} if action=='deliver' else {})) for k,v in form.items()
+        lines=[dict(order_line_no=int(k[4:]),qty=str(v).replace(',','.'),**({'serials':parse_serials(form.get('serials_'+k[4:],''))} if action in ('deliver','transfer') else {})) for k,v in form.items()
             if re.fullmatch(r'qty_[0-9]+',k) and str(v).strip() and str(v).strip() not in ('0','0,0','0.0')]
         if action=='assign':
             choice=str(form.get('service_ticket_id') or '').strip()

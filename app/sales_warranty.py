@@ -45,13 +45,38 @@ def checked_serials(serials, qty, required):
     return values
 
 
+def pending_serials(session,order):
+    """Serial ghi sẵn trên dòng đơn mà chưa giao (lần giao chưa hủy) → {line_no: [serial]}."""
+    done={(n,s) for n,s in session.execute(select(SalesDeliverySerial.order_line_id,SalesDeliverySerial.serial)
+        .join(SalesDelivery,SalesDelivery.id==SalesDeliverySerial.delivery_id)
+        .where(SalesDelivery.order_id==order.id,SalesDelivery.status!='DA_HUY'))}
+    return {l.line_no:[s for s in (l.serials or []) if (l.line_no,s) not in done] for l in order.lines if l.serials}
+
+
+def merged_serials(line,waiting,values):
+    delivered=[s for s in (line.serials or []) if s not in waiting]
+    merged=delivered+[v for v in values if v not in delivered]+[s for s in waiting if s not in values]
+    return merged[:int(line.qty)]
+
+
 def enroll_in_tx(session,user,order,delivery,parts,quantities,inputs):
     by_no={p.order_line_no:p.serials for p in (inputs or [])}
+    stored=pending_serials(session,order)
     jobs=[];seen=set()
     for line in parts:
         p=session.scalar(select(Product).where(Product.code==line.product_code).with_for_update(read=True)) if line.kind=='HANG' else None
         qty=quantities[line.line_no]
-        values=checked_serials(by_no.get(line.line_no,[]),qty,bool(p and p.track_serial))
+        given=[v for v in by_no.get(line.line_no,[]) if str(v).strip()]
+        if not given and p and p.track_serial and qty==int(qty) and len(stored.get(line.line_no,[]))>=qty:
+            # TUẤN 17/12/2026: serial đã ghi trên đơn (lúc lập đơn/kho bàn giao) thì không bắt nhập lại khi giao.
+            given=stored[line.line_no][:int(qty)]
+        if p and p.track_serial and qty==int(qty) and len(given)!=int(qty):
+            name=(line.description or line.product_code)[:80]
+            raise BusinessError('SERIAL_REQUIRED',f'{name}: cần {int(qty)} serial, mới có {len(given)}. Nhập serial ở ô "Serial máy giao" dưới dòng hàng.',{'line_no':line.line_no})
+        values=checked_serials(given,qty,bool(p and p.track_serial))
+        if values:
+            # Dòng đơn luôn ghi đúng serial đã giao; serial ghi sẵn còn lại vẫn chờ lần giao sau.
+            line.serials=merged_serials(line,stored.get(line.line_no,[]),values)
         for serial in values:
             if serial in seen:raise BusinessError('SERIAL_DUPLICATE','Serial bị trùng trong lần giao.')
             seen.add(serial);jobs.append((serial,line,p))
