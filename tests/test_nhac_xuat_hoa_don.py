@@ -161,6 +161,12 @@ def test_my_work_lists_pending_for_finance(client, db, job, monkeypatch):
     g = groups['invoices_pending']
     assert g['count'] == 1 and g['rows'][0]['number'] == t.number and g['rows'][0]['link'] == f'/hoa-don-can-xuat#hd-{row.id}'
     assert 'invoices_pending' not in {g['key'] for g in my_work.collect(db, p['technician'], DAY)}
+    # Trang Việc của tôi hiện được nhóm mới (nhãn trạng thái + nút), không lỗi 500.
+    service_login(client, p['finance'])
+    for url in ('/viec-cua-toi', '/viec-cua-toi?xem=money', '/viec-cua-toi?nhom=invoices_pending'):
+        r = client.get(url)
+        assert r.status_code == 200, url
+    assert 'Cần xuất hóa đơn' in client.get('/viec-cua-toi?nhom=invoices_pending').text
 
 
 # ---------- Đợt 2: đơn bán ----------
