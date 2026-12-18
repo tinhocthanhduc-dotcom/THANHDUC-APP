@@ -165,6 +165,15 @@ def _prepare(data: bytes) -> tuple[bytes, str, str, int | None, int | None]:
 # TUẤN 24/10: mỗi ô ảnh tối đa 2 ảnh (ô "Tệp khác" của phiếu dịch vụ là chỗ để giấy tờ, không giới hạn).
 # Chỉ chặn khi tải ảnh lẻ; ảnh lưu kèm chứng từ (_in_tx) đã giới hạn ở ô chọn ảnh, không để chứng từ kho/tiền hỏng vì đếm ảnh.
 SLOT_MAX = 2
+INK_SLOT_MAX = 10  # TUẤN 18/12: ảnh phiếu giao Mực định kỳ, 1 hoặc nhiều ảnh
+
+
+def slot_max(session: Session, entity: str, entity_id, tag: str) -> int:
+    if entity == 'service_ticket' and tag == 'SAU' and str(entity_id).isdigit():
+        from .models import ServiceTicket
+        if session.scalar(select(ServiceTicket.kind).where(ServiceTicket.id == int(entity_id))) == 'MUC_DINH_KY':
+            return INK_SLOT_MAX
+    return SLOT_MAX
 
 
 def _check_slot(session: Session, entity: str, entity_id, tag: str) -> None:
@@ -180,8 +189,9 @@ def _check_slot(session: Session, entity: str, entity_id, tag: str) -> None:
     else:
         stmt = stmt.where(Attachment.entity == entity)
     used = session.scalar(stmt)
-    if used >= SLOT_MAX:
-        raise BusinessError('PHOTO_LIMIT', 'Mỗi ô tối đa 2 ảnh. Xóa bớt ảnh cũ rồi chụp lại.', {'max': SLOT_MAX}, status=409)
+    limit = slot_max(session, entity, entity_id, tag)
+    if used >= limit:
+        raise BusinessError('PHOTO_LIMIT', f'Mỗi ô tối đa {limit} ảnh. Xóa bớt ảnh cũ rồi chụp lại.', {'max': limit}, status=409)
 
 
 def add(session: Session, user: User, entity: str, entity_id: str, tag: str, filename: str, data: bytes, *, _in_tx=False) -> Attachment:

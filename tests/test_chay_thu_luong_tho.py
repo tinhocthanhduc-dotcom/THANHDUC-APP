@@ -1,4 +1,4 @@
-"""Báo cáo chạy thử luồng thợ 27/10/2026: Mực định kỳ không ảnh, bảo hành theo loại, trả máy từ DA_HEN một transaction."""
+"""Báo cáo chạy thử luồng thợ 27/10/2026 (TUẤN 18/12: Mực định kỳ bắt buộc ít nhất 1 ảnh phiếu giao), bảo hành theo loại, trả máy từ DA_HEN một transaction."""
 from datetime import timedelta
 
 import pytest
@@ -23,6 +23,16 @@ def ink(db, held):  # noqa: F811
     t = ticket(db, p, 'DANG_LAM')
     t.kind = 'MUC_DINH_KY'; db.commit()
     assert not attachments.has_visible(db, 'service_ticket', t.id, 'SAU')
+    photo(db, p, t, 'SAU')  # TUẤN 18/12: ảnh phiếu giao bắt buộc
+    return p, own, t
+
+
+@pytest.fixture
+def ink_no_photo(db, held):  # noqa: F811
+    p, own, _ = held
+    t = ticket(db, p, 'DANG_LAM')
+    t.kind = 'MUC_DINH_KY'; db.commit()
+    assert not attachments.has_visible(db, 'service_ticket', t.id, 'SAU')
     return p, own, t
 
 
@@ -32,8 +42,31 @@ def ink_form(client, p, t, **kw):
     return form
 
 
+def test_muc_dinh_ky_without_photo_is_blocked(client, db, ink_no_photo):
+    # TUẤN 18/12: phiếu Mực định kỳ phải có ít nhất 1 ảnh phiếu giao mới hoàn thành.
+    p, own, t = ink_no_photo
+    form = ink_form(client, p, t, collection_mode='FULL', customer_amount='200.000', khong_hop_muc='Khách tự có mực')
+    r = post(client, t, form)
+    assert r.status_code == 400 and 'ảnh phiếu giao mực' in r.text
+    db.refresh(t); assert t.status == 'DANG_LAM'
+    for _ in range(3):  # chụp được nhiều hơn 2 ảnh
+        photo(db, p, t, 'SAU')
+    r = post(client, t, ink_form(client, p, t, collection_mode='FULL', customer_amount='200.000', khong_hop_muc='Khách tự có mực'))
+    assert r.status_code == 303, r.text
+    db.refresh(t); assert t.status in ('HOAN_THANH', 'DA_DONG')
+
+
+def test_muc_dinh_ky_photo_slot_allows_ten(db, ink_no_photo):
+    p, own, t = ink_no_photo
+    for _ in range(attachments.INK_SLOT_MAX):
+        photo(db, p, t, 'SAU')
+    with pytest.raises(BusinessError) as e:
+        photo(db, p, t, 'SAU')
+    assert e.value.code == 'PHOTO_LIMIT'
+
+
 @pytest.mark.parametrize('mode', ['FULL', 'PARTIAL', '', 'FREE'])
-def test_muc_dinh_ky_without_any_photo_completes(client, db, ink, mode):
+def test_muc_dinh_ky_with_photo_completes(client, db, ink, mode):
     p, own, t = ink
     # B2 (TUẤN duyệt mẫu 09/12/2026): không giao hộp mực nào thì chọn lý do.
     extra = dict(collection_mode=mode, customer_amount='200.000', khong_hop_muc='Khách tự có mực')
@@ -57,7 +90,7 @@ def test_muc_dinh_ky_without_ink_needs_reason(client, db, ink):
     assert any('Không ghi hộp mực: Chỉ nạp tại chỗ (mực bột)' in (n or '') for n in notes)
 
 
-def test_muc_dinh_ky_with_issued_ink_and_no_photo(client, db, ink):
+def test_muc_dinh_ky_with_issued_ink(client, db, ink):
     p, own, t = ink
     req = part_requests.create(db, p['dispatcher'], t.id, PartRequestIn(version=t.version, product_code='TD-0001', qty=2, reason='Mực định kỳ'))
     part_requests.supply(db, p['warehouse'], req.id, 'K58', req.version)

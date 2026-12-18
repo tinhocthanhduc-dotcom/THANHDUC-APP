@@ -172,10 +172,11 @@ def detail_context(session, user, ticket, ctx):
     ink=ticket.kind=='MUC_DINH_KY'
     ctx.update(repair_results=REPAIR_RESULTS,fault_chips=FAULT_CHIPS,work_chips=WORK_CHIPS,report_chips=REPORT_CHIPS.get(ticket.kind,REPAIR_CHIPS),
         report_picked=set(shown.get('fault') or [])|set(shown.get('work') or []),ink_job=ink,warranty_info=_warranty_info(session,ticket,eq) if ticket.kind=='BAO_HANH' else None)
-    # Mực định kỳ (mẫu LoaiDvTho): không báo cáo sửa, không ảnh nghiệm thu, không bảo hành sau sửa.
+    # Mực định kỳ (mẫu LoaiDvTho): không báo cáo sửa, không bảo hành sau sửa; TUẤN 18/12 bắt buộc ảnh phiếu giao.
     checks = [dict(key='kind',label='Đã chọn loại dịch vụ',ok=ticket.kind is not None)]
-    if not ink:checks+=[dict(key='report',label='Đã chọn kết quả sửa',ok=report_ok),
-        dict(key='photo' ,label='Có ảnh nghiệm thu',ok=attachments.has_visible(session,'service_ticket',ticket.id,'SAU'))]
+    if not ink:checks.append(dict(key='report',label='Đã chọn kết quả sửa',ok=report_ok))
+    checks.append(dict(key='photo',label='Có ảnh phiếu giao mực' if ink else 'Có ảnh nghiệm thu',
+        ok=attachments.has_visible(session,'service_ticket',ticket.id,'SAU')))
     checks+=[
         dict(key='billing',label='Đã nhập tiền thu khách hoặc chọn Miễn phí' if billing_ready else 'Chưa nhập tiền thu khách hoặc chọn Miễn phí',ok=billing_ready)]
     if not workshop_repair and (ticket.kind=='MANG_VE' or (eq and eq.custody_location!='TAI_KHACH')):
