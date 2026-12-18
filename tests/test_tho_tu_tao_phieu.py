@@ -229,13 +229,13 @@ def test_web_repair_on_spot_without_machine(client, db, people):
     machines = db.scalar(select(func.count()).select_from(Equipment))
     service_login(client, people['technician'])
     page = client.get('/tho/phieu-moi')
-    assert 'không bắt buộc với Sửa tại chỗ' in page.text
+    assert 'không bắt buộc với Sửa tại chỗ' in page.text and 'Khách tới cửa hàng' in page.text
     form = dict(csrf=csrf_of(page.text), form_key=_key(page.text, '/tho/phieu-moi'), customer_code='KTD-090001', serial='__MOI__',
-                new_model='', new_serial='', kind='SUA_TAI_CHO', fault=['Hết mực'], note='Nạp hộp mực lấy liền', lead_source='GOI_THO')
+                new_model='', new_serial='', kind='SUA_TAI_CHO', fault=['Hết mực'], note='Nạp hộp mực lấy liền', lead_source='CUA_HANG')
     r = client.post('/tho/phieu-moi', data=form, files={'photo': ('hop.png', d5_image(), 'image/png')}, follow_redirects=False)
     assert r.status_code == 303, r.text
     t = db.scalar(select(ServiceTicket).where(ServiceTicket.customer_code == 'KTD-090001'))
-    assert t.kind == 'SUA_TAI_CHO' and t.serial is None and t.status == 'DANG_LAM'
+    assert t.kind == 'SUA_TAI_CHO' and t.serial is None and t.status == 'DANG_LAM' and t.lead_source == 'CUA_HANG'
     assert db.scalar(select(func.count()).select_from(Equipment)) == machines
     page = client.get(r.headers['location'])
     assert page.status_code == 200 and 'Máy đã trả khách' not in page.text

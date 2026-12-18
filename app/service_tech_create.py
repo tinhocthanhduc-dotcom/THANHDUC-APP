@@ -28,7 +28,8 @@ KINDS = ('SUA_TAI_CHO', 'MANG_VE', 'MUC_DINH_KY')
 # Loại việc không bắt chọn máy: Mực định kỳ (TUẤN 12/12/2026), Sửa tại chỗ (TUẤN 18/12/2026: nạp hộp mực khách
 # mang tới lấy liền, gắn mực, vệ sinh). Không có máy thì không có serial, không tạo Thiết bị.
 NO_MACHINE_KINDS = ('SUA_TAI_CHO', 'MUC_DINH_KY')
-SOURCES = {'GOI_THO': 'Gọi thẳng thợ', 'TAI_CHO': 'Đang ở chỗ khách', 'GIOI_THIEU': 'Người quen giới thiệu'}
+# CUA_HANG (TUẤN 18/12/2026): khách mang hộp mực/máy tới cửa hàng, làm lấy liền.
+SOURCES = {'GOI_THO': 'Gọi thẳng thợ', 'TAI_CHO': 'Đang ở chỗ khách', 'CUA_HANG': 'Khách tới cửa hàng', 'GIOI_THIEU': 'Người quen giới thiệu'}
 FAULTS = ('Kẹt giấy', 'In mờ', 'Hết mực', 'Lỗi nguồn', 'Báo lỗi', 'Vệ sinh máy', 'Cài đặt máy in')
 SAME_CUSTOMER_DAYS = 7
 WALK_IN = 'KHACH_TOI'  # loại việc trên form thợ, lưu thành phiếu Mang về nhận tại quầy

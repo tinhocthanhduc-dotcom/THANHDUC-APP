@@ -5968,6 +5968,7 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .tpm-hit { display: grid; text-align: left; min-height: 52px; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--line); background: var(--surface); color: var(--text); }
 .tpm-new { min-height: 48px; border: 2px dashed #1d4ed8; border-radius: 12px; background: transparent; color: #1d4ed8; font-weight: 800; text-align: left; padding: 0 12px; }
 .tpm-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tpm-grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .tpm-grid3 .chip span { width: 100%; justify-content: center; text-align: center; padding: 4px 6px; line-height: 1.2; }
 .tpm-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .tpm-newm { display: grid; gap: 6px; }

@@ -53,12 +53,12 @@
 <label for="tpm-cond">Tình trạng bên ngoài</label>
 <textarea id="tpm-cond" name="condition_note" maxlength="2000" rows="2" placeholder="Vỏ trầy, nắp lỏng, thiếu ốc…" data-tpm-cond>{{ f.condition_note or '' }}</textarea>
 <p class="hint">Máy vào Kho kỹ thuật chờ sửa ở xưởng, phiếu đứng tên bạn. Điều phối báo giá; khách tới lấy máy tại quầy.</p>
-<p class="hint">Khách chờ lấy liền (nạp hộp mực, gắn mực, vệ sinh): chọn <b>Sửa tại chỗ</b>, không cần chọn máy.</p>
+<p class="hint">Khách chờ lấy liền (nạp hộp mực, gắn mực, vệ sinh): chọn <b>Sửa tại chỗ</b> + <b>Khách tới cửa hàng</b>, không cần chọn máy.</p>
 </section>
 
 <section class="tpm-sec" data-tpm-source {% if f.kind == 'KHACH_TOI' %}hidden{% endif %}>
 <p class="group-label">5. Khách đến từ</p>
-<div class="chips tpm-grid3">{% for value, label in sources.items() %}<label class="chip"><input type="radio" name="lead_source" value="{{ value }}" {% if f.lead_source==value %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</div>
+<div class="chips tpm-grid3 tpm-grid2">{% for value, label in sources.items() %}<label class="chip"><input type="radio" name="lead_source" value="{{ value }}" {% if f.lead_source==value %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</div>
 </section>
 
 <section class="tpm-sec">
