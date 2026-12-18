@@ -30,7 +30,9 @@ def test_muc_dinh_ky_no_report_photo_warranty_or_part_request(client, db, job): 
     p, _, t = job
     t.kind = 'MUC_DINH_KY'; db.commit()
     html = page(client, p, t)
-    assert 'data-check="report"' not in html and 'data-check="photo"' not in html
+    # TUẤN 18/12: Mực định kỳ bắt buộc ảnh phiếu giao (job đã có ảnh SAU), ô ảnh cho tới 10 ảnh.
+    assert 'data-check="report"' not in html and 'data-check="photo"' in html and 'Có ảnh phiếu giao mực' in html
+    assert 'Ảnh phiếu giao mực (bắt buộc, 1 hoặc nhiều ảnh)' in html and 'data-photo-max="10"' in html
     assert 'Mực giao · kho của tôi' in html and 'Vật tư dùng · kho của tôi' in html and 'data-ink-materials' in html
     assert 'data-report-fold' not in html and 'Bảo hành sau sửa' not in html and 'Cần linh kiện' not in html
     assert '<input type="hidden" form="service-complete" name="warranty_months" value="0" data-no-restore>' in html
