@@ -124,8 +124,8 @@ async def create(request: Request, form=Depends(checked_form), user: User = Depe
             photo = (upload.filename or 'anh.jpg', raw)
         symptom = ', '.join(faults) + (('. ' if faults else '') + data['note'] if data['note'] else '')
         new_machine = None
-        if data['kind'] == 'MUC_DINH_KY' and data['serial'] == '__MOI__' and not data['new_model'] and not data['new_serial']:
-            # Mực định kỳ lỡ chọn + Máy mới nhưng để trống: coi như không chọn máy (TUẤN 12/12/2026).
+        if data['kind'] in tech_create.NO_MACHINE_KINDS and data['serial'] == '__MOI__' and not data['new_model'] and not data['new_serial']:
+            # Lỡ chọn + Máy mới nhưng để trống: coi như không chọn máy (TUẤN 12/12/2026).
             data['serial'] = ''
         if data['serial'] == '__MOI__':
             if not data['new_model']:
@@ -136,8 +136,9 @@ async def create(request: Request, form=Depends(checked_form), user: User = Depe
                                       customer_code=data['customer_code'] or None, condition='CU')
         if not data['customer_code']:
             raise BusinessError('CUSTOMER_REQUIRED', 'Chọn khách hàng.')
-        if not data['serial'] and data['kind'] != 'MUC_DINH_KY':
-            # Mực định kỳ giao mực theo khách, không bắt chọn máy (TUẤN 12/12/2026).
+        if not data['serial'] and data['kind'] not in tech_create.NO_MACHINE_KINDS:
+            # Mực định kỳ (12/12/2026) và Sửa tại chỗ (18/12/2026: khách mang hộp mực tới nạp lấy liền, gắn mực,
+            # vệ sinh) không bắt chọn máy. Mang về / Khách mang tới vẫn phải có máy vì máy vào xưởng.
             raise BusinessError('MACHINE_REQUIRED', 'Chọn máy của khách hoặc Máy mới.')
         if not faults and len(data['note']) < 3:
             raise BusinessError('SYMPTOM_REQUIRED', 'Chọn lỗi hoặc ghi yêu cầu của khách.')

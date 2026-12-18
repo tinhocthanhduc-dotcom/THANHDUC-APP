@@ -2,7 +2,7 @@
 import re
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import notifications, service_tech_create as tech, service_tickets
 from app.errors import BusinessError
@@ -222,6 +222,23 @@ def test_web_repair_still_needs_machine(client, db, people):
     r = client.post('/tho/phieu-moi', data=form, files={'photo': ('may.png', d5_image(), 'image/png')}, follow_redirects=False)
     assert r.status_code == 400 and 'Chọn máy của khách' in r.text
     assert db.scalar(select(ServiceTicket.id)) is None
+
+
+def test_web_repair_on_spot_without_machine(client, db, people):
+    """Khách mang hộp mực tới nạp lấy liền, gắn mực, vệ sinh: Sửa tại chỗ không bắt chọn máy (TUẤN 18/12/2026)."""
+    machines = db.scalar(select(func.count()).select_from(Equipment))
+    service_login(client, people['technician'])
+    page = client.get('/tho/phieu-moi')
+    assert 'không bắt buộc với Sửa tại chỗ' in page.text
+    form = dict(csrf=csrf_of(page.text), form_key=_key(page.text, '/tho/phieu-moi'), customer_code='KTD-090001', serial='__MOI__',
+                new_model='', new_serial='', kind='SUA_TAI_CHO', fault=['Hết mực'], note='Nạp hộp mực lấy liền', lead_source='GOI_THO')
+    r = client.post('/tho/phieu-moi', data=form, files={'photo': ('hop.png', d5_image(), 'image/png')}, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    t = db.scalar(select(ServiceTicket).where(ServiceTicket.customer_code == 'KTD-090001'))
+    assert t.kind == 'SUA_TAI_CHO' and t.serial is None and t.status == 'DANG_LAM'
+    assert db.scalar(select(func.count()).select_from(Equipment)) == machines
+    page = client.get(r.headers['location'])
+    assert page.status_code == 200 and 'Máy đã trả khách' not in page.text
 
 
 def test_web_ink_blank_new_machine_is_no_machine(client, db, people):
