@@ -25,7 +25,7 @@
 </section>
 
 <section class="tpm-sec">
-<p class="group-label">2. Máy <small class="tpm-opt" data-tpm-machine-opt hidden>không bắt buộc với Mực định kỳ</small></p>
+<p class="group-label">2. Máy <small class="tpm-opt" data-tpm-machine-opt hidden>không bắt buộc với Sửa tại chỗ, Mực định kỳ</small></p>
 <div class="chips" data-tpm-machines data-selected="{{ f.serial or '' }}"><span class="hint" data-tpm-machines-hint>Chọn khách trước.</span></div>
 <div class="tpm-newm" data-tpm-newm {% if f.serial != '__MOI__' %}hidden{% endif %}>
 <label for="tpm-model">Tên máy</label><input id="tpm-model" name="new_model" value="{{ f.new_model or '' }}" placeholder="vd HP M404">
@@ -53,6 +53,7 @@
 <label for="tpm-cond">Tình trạng bên ngoài</label>
 <textarea id="tpm-cond" name="condition_note" maxlength="2000" rows="2" placeholder="Vỏ trầy, nắp lỏng, thiếu ốc…" data-tpm-cond>{{ f.condition_note or '' }}</textarea>
 <p class="hint">Máy vào Kho kỹ thuật chờ sửa ở xưởng, phiếu đứng tên bạn. Điều phối báo giá; khách tới lấy máy tại quầy.</p>
+<p class="hint">Khách chờ lấy liền (nạp hộp mực, gắn mực, vệ sinh): chọn <b>Sửa tại chỗ</b>, không cần chọn máy.</p>
 </section>
 
 <section class="tpm-sec" data-tpm-source {% if f.kind == 'KHACH_TOI' %}hidden{% endif %}>
@@ -61,8 +62,8 @@
 </section>
 
 <section class="tpm-sec">
-<p class="group-label">6. Ảnh máy</p>
-<label class="tpm-photo" data-tpm-photo-box><input type="file" name="photo" accept="image/*" capture="environment" data-tpm-photo><span data-tpm-photo-label>Chụp ảnh máy (bắt buộc)</span></label>
+<p class="group-label">6. Ảnh máy / hộp mực</p>
+<label class="tpm-photo" data-tpm-photo-box><input type="file" name="photo" accept="image/*" capture="environment" data-tpm-photo><span data-tpm-photo-label>Chụp ảnh máy / hộp mực (bắt buộc)</span></label>
 <p class="hint">GPS tự lấy khi tạo phiếu.</p>
 </section>
 

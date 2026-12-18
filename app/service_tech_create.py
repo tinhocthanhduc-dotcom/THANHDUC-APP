@@ -25,6 +25,9 @@ from .schemas import ServiceTicketIn
 
 NOTE = 'Thợ tự tạo'
 KINDS = ('SUA_TAI_CHO', 'MANG_VE', 'MUC_DINH_KY')
+# Loại việc không bắt chọn máy: Mực định kỳ (TUẤN 12/12/2026), Sửa tại chỗ (TUẤN 18/12/2026: nạp hộp mực khách
+# mang tới lấy liền, gắn mực, vệ sinh). Không có máy thì không có serial, không tạo Thiết bị.
+NO_MACHINE_KINDS = ('SUA_TAI_CHO', 'MUC_DINH_KY')
 SOURCES = {'GOI_THO': 'Gọi thẳng thợ', 'TAI_CHO': 'Đang ở chỗ khách', 'GIOI_THIEU': 'Người quen giới thiệu'}
 FAULTS = ('Kẹt giấy', 'In mờ', 'Hết mực', 'Lỗi nguồn', 'Báo lỗi', 'Vệ sinh máy', 'Cài đặt máy in')
 SAME_CUSTOMER_DAYS = 7
