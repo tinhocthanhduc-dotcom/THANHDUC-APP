@@ -39,7 +39,7 @@
 {% if balance.remaining < 0 %}<p class="alert warn">Đã trả trước {{ (-balance.remaining)|money }} đồng; trừ vào lần nhận hàng sau.</p>{% endif %}
 </section>
 {% if order %}<section class="card doc-card" aria-label="Đơn mua đang trả"><h2 class="doc-h">Trả theo đơn <a href="/don-mua/{{ order.order_id }}">{{ order.number }}</a></h2>
-<dl class="totals"><dt>Đã nhận</dt><dd>{{ order.received|money }}</dd><dt>Trả hàng</dt><dd>{{ order.returned|money }}</dd><dt>Đã trả theo đơn</dt><dd>{{ order.paid|money }}</dd><dt class="tot-main">Còn nợ theo đơn</dt><dd class="tot-main">{{ order.remaining|money }}</dd></dl>
+<dl class="totals"><dt>Đã nhận</dt><dd>{{ order.received|money }}</dd><dt>Trả hàng</dt><dd>{{ order.returned|money }}</dd><dt>Đã trả theo đơn</dt><dd>{{ order.paid|money }}</dd>{% if order.general %}<dt>Trừ từ lần trả chung</dt><dd>{{ order.general|money }}</dd>{% endif %}<dt class="tot-main">Còn nợ theo đơn</dt><dd class="tot-main">{{ order.remaining|money }}</dd></dl>
 <a class="btn btn-ghost" href="{{ url }}#tra-tien">Bỏ chọn đơn, trả chung</a></section>{% endif %}
 <section class="card next-box doc-next" id="tra-tien" aria-label="Bước tiếp"><span class="nb-who">Bước tiếp · kế toán</span><b>Trả tiền NCC{{ (' theo đơn ' ~ order.number) if order }}</b>
 <form method="post" action="{{ url }}/tra" class="form doc-pay cnn-pay" data-supplier-pay data-busy>{{ hidden() }}<input type="hidden" name="order_id" value="{{ pay.order_id or '' }}">
