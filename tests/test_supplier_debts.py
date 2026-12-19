@@ -198,3 +198,21 @@ def test_timeline_search_totals_no_receipt_payment_cross_multiplication(db,m3_pe
     timeline=svc.timeline(db,p['finance'],'NCC-0001')
     assert timeline[-1]['balance']==1600000 and len(timeline)==5
     assert {r['kind'] for r in timeline}=={'opening','receive','payment'}
+
+
+def test_order_balance_counts_general_payment_fifo_like_list(db,m3_people):
+    """19/12/2026: đơn mua đã trả một phần bằng lần trả chung -> "Trả theo đơn" phải ra cùng số với danh sách Đơn mua còn nợ."""
+    from app.web.supplier_debts import _unpaid
+    p=m3_people;o,r=received(db,p);o2,r2=received(db,p)
+    pay(db,p,300000)                      # trả chung: trừ cũ trước vào đơn 1
+    pay(db,p,1000000,order_id=o2.id)      # trả theo đơn 2: không được trừ sang đơn 1
+    first=svc.order_balance(db,p['finance'],o.id)
+    assert (first['paid'],first['general'],first['remaining'])==(0,300000,700000)
+    second=svc.order_balance(db,p['finance'],o2.id)
+    assert (second['paid'],second['general'],second['remaining'])==(1000000,0,0)
+    docs=_unpaid(db,['NCC-0001'],DAY)['NCC-0001']
+    assert [(d['order_id'],d['left'],d['part']) for d in docs]==[(o.id,700000,True)]
+    with pytest.raises(BusinessError) as exc:pay(db,p,700001,order_id=o.id)
+    assert exc.value.code=='OVER_PAYMENT'
+    pay(db,p,700000,order_id=o.id)
+    assert svc.balance(db,p['finance'],'NCC-0001')['remaining']==0

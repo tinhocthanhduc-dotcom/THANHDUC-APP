@@ -98,6 +98,48 @@ def totals(session,user,q=''):
     return _rows(session,stmt)[0]
 
 
+def allocate(session,codes):
+    """Phân bổ tiền đã trừ vào từng khoản nợ NCC (chỉ đọc).
+    Tiền trả/trả hàng có gắn đơn mua trừ vào đúng đơn đó trước; phần dư cùng tiền trả chung,
+    trả NCC từ hàng chờ xử lý thì trừ cũ trước: nợ đầu kỳ, rồi phiếu nhận theo (ngày, id).
+    Trả về {mã NCC: [khoản]} với khoản = dict(order_id, number, day, amount, direct, general, left)."""
+    if not codes:return {}
+    codes=list(codes)
+    directed,pool={},{}
+    def add_directed(code,order_id,amount):
+        if order_id is None:pool[code]=pool.get(code,0)+int(amount)
+        else:directed[(code,order_id)]=directed.get((code,order_id),0)+int(amount)
+    for r in session.execute(select(SupplierPayment.supplier_code,SupplierPayment.order_id,SupplierPayment.amount)
+            .where(SupplierPayment.status=='DA_GHI',SupplierPayment.supplier_code.in_(codes))):
+        add_directed(r.supplier_code,r.order_id,r.amount)
+    for r in session.execute(select(PurchaseReturn.supplier_code,PurchaseReturn.order_id,PurchaseReturn.total)
+            .where(PurchaseReturn.status=='DA_GHI',PurchaseReturn.supplier_code.in_(codes))):
+        add_directed(r.supplier_code,r.order_id,r.total)
+    for r in session.execute(select(PendingDisposition.supplier_code,PendingDisposition.total)
+            .where(PendingDisposition.kind=='TRA_NCC',PendingDisposition.status=='DA_GHI',PendingDisposition.supplier_code.in_(codes))):
+        add_directed(r.supplier_code,None,r.total)
+    charges=[dict(code=r.supplier_code,rank=0,day=r.as_of,id=0,order_id=None,number='Nợ đầu kỳ',amount=int(r.amount)) for r in session.execute(
+        select(SupplierOpeningDebt.supplier_code,SupplierOpeningDebt.as_of,SupplierOpeningDebt.amount).where(SupplierOpeningDebt.supplier_code.in_(codes),SupplierOpeningDebt.amount>0))]
+    charges+=[dict(code=r.supplier_code,rank=1,day=r.receipt_date,id=r.id,order_id=r.order_id,number=r.number,amount=int(r.total)) for r in session.execute(
+        select(PurchaseOrder.supplier_code,PurchaseReceipt.receipt_date,PurchaseReceipt.id,PurchaseReceipt.order_id,PurchaseOrder.number,PurchaseReceipt.total)
+        .join(PurchaseReceipt,PurchaseReceipt.order_id==PurchaseOrder.id).where(PurchaseReceipt.status=='DA_GHI',PurchaseOrder.supplier_code.in_(codes)))]
+    charges.sort(key=lambda c:(c['code'],c['rank'],c['day'],c['id']))
+    for c in charges:
+        key=(c['code'],c['order_id'])
+        used=min(directed.get(key,0),c['amount']) if c['order_id'] is not None else 0
+        if used:directed[key]-=used
+        c['direct'],c['left']=used,c['amount']-used
+    for (code,_),rest in directed.items():
+        if rest>0:pool[code]=pool.get(code,0)+rest
+    out={}
+    for c in charges:
+        used=min(pool.get(c['code'],0),c['left'])
+        if used:pool[c['code']]-=used
+        c['general'],c['left']=used,c['left']-used
+        out.setdefault(c.pop('code'),[]).append(c)
+    return out
+
+
 def order_balance(session,user,order_id):
     check_reader(user)
     received=select(func.coalesce(func.sum(PurchaseReceipt.total),0)).where(PurchaseReceipt.order_id==order_id,PurchaseReceipt.status=='DA_GHI').scalar_subquery()
@@ -106,7 +148,11 @@ def order_balance(session,user,order_id):
     rows=_rows(session,select(PurchaseOrder.id.label('order_id'),PurchaseOrder.supplier_code,PurchaseOrder.number,
         received.label('received'),returned.label('returned'),paid.label('paid'),(received-returned-paid).label('remaining')).where(PurchaseOrder.id==order_id))
     if not rows:raise BusinessError('BAD_ORDER','Không tìm thấy đơn mua này.')
-    return rows[0]
+    row=rows[0]
+    # Tiền trả chung (không chọn đơn) đã trừ cũ trước vào đơn này: cùng số với danh sách "Đơn mua còn nợ".
+    row['general']=sum(c['general'] for c in allocate(session,[row['supplier_code']]).get(row['supplier_code'],[]) if c['order_id']==order_id)
+    row['remaining']-=row['general']
+    return row
 
 
 def payments(session,user,supplier_code):

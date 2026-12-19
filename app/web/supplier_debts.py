@@ -56,24 +56,15 @@ def _order_id(value):
 
 
 def _unpaid(session,codes,today):
-    """Khoản còn nợ theo từng NCC, trừ cũ trước (cùng luật NCC2 ở Việc của tôi): nợ đầu kỳ trước, rồi phiếu nhận đã ghi theo (ngày, id);
-    tiền đã trừ = đúng các khoản supplier_debts._deductions(). Chỉ đọc, gom theo đơn mua để hiện."""
-    if not codes:return {}
-    d=svc._deductions().subquery()
-    credit={r.supplier_code:int(r.amount or 0) for r in session.execute(select(d.c.supplier_code,d.c.amount).where(d.c.supplier_code.in_(codes)))}
-    charges=[(r.supplier_code,0,r.as_of,0,None,'',int(r.amount)) for r in session.execute(
-        select(SupplierOpeningDebt.supplier_code,SupplierOpeningDebt.as_of,SupplierOpeningDebt.amount).where(SupplierOpeningDebt.supplier_code.in_(codes),SupplierOpeningDebt.amount>0))]
-    charges+=[(r.supplier_code,1,r.receipt_date,r.id,r.order_id,r.number,int(r.total)) for r in session.execute(
-        select(PurchaseOrder.supplier_code,PurchaseReceipt.receipt_date,PurchaseReceipt.id,PurchaseReceipt.order_id,PurchaseOrder.number,PurchaseReceipt.total)
-        .join(PurchaseReceipt,PurchaseReceipt.order_id==PurchaseOrder.id).where(PurchaseReceipt.status=='DA_GHI',PurchaseOrder.supplier_code.in_(codes)))]
+    """Khoản còn nợ theo từng NCC (svc.allocate: tiền gắn đơn trừ vào đúng đơn, tiền trả chung trừ cũ trước). Chỉ đọc, gom theo đơn mua để hiện."""
     out={}
-    for code,_,day,_,order_id,number,amount in sorted(charges,key=lambda c:(c[0],c[1],c[2],c[3])):
-        used=min(credit.get(code,0),amount);credit[code]=credit.get(code,0)-used;left=amount-used
-        if left<=0:continue
-        docs=out.setdefault(code,[])
-        same=next((x for x in docs if order_id and x['order_id']==order_id),None)
-        if same:same['left']+=left;same['received']+=amount
-        else:docs.append(dict(order_id=order_id,number=number or 'Nợ đầu kỳ',day=day,days=(today-day).days,left=left,received=amount,part=used>0))
+    for code,charges in svc.allocate(session,codes).items():
+        for c in charges:
+            if c['left']<=0:continue
+            docs=out.setdefault(code,[])
+            same=next((x for x in docs if c['order_id'] and x['order_id']==c['order_id']),None)
+            if same:same['left']+=c['left'];same['received']+=c['amount'];same['part']=same['part'] or c['left']<c['amount']
+            else:docs.append(dict(order_id=c['order_id'],number=c['number'],day=c['day'],days=(today-c['day']).days,left=c['left'],received=c['amount'],part=c['left']<c['amount']))
     return out
 
 
