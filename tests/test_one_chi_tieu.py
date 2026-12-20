@@ -45,6 +45,7 @@ def test_thang_co_so_one_thi_khoa_o_doanh_thu_rieng(db, p):
     # Chưa có số ONE: sửa tay như cũ.
     assert not svc.one_locked(db, MONTH)
     svc.save_targets(db, gd, MONTH, [change('kd_doanh_thu', 1_000_000, sales)])
+    assert not svc.one_locked(db, MONTH)  # ô giám đốc đặt không khóa tháng (chỉ ô đứng tên Nhân viên AI)
     oc.apply(db, MONTH, [item(sales, 6_250_000)])
     assert svc.one_locked(db, MONTH) and not svc.one_locked(db, date(2026, 10, 1))
     row = target(db, sales)
@@ -54,6 +55,17 @@ def test_thang_co_so_one_thi_khoa_o_doanh_thu_rieng(db, p):
                                     change('kd_doanh_thu', 2_000_000), change('kd_tien_thu', 3_000_000, sales)])
     assert target(db, sales).target == Decimal(6_250_000)
     assert target(db, None).target == Decimal(2_000_000) and target(db, sales, 'kd_tien_thu').target == 3_000_000
+
+
+def test_one_rut_nguoi_chi_tieu_0_thi_khong_tinh_dat(db, p):
+    gd, sales = p['director'], p['sales'].id
+    assert oc.apply(db, MONTH, [item(sales, 0)]) == 0 and target(db, sales) is None  # chưa có ô: không tạo ô 0
+    svc.save_targets(db, gd, MONTH, [change('kd_doanh_thu', 2_000_000)])  # mục tiêu chung
+    oc.apply(db, MONTH, [item(sales, 6_250_000)])
+    assert oc.apply(db, MONTH, [item(sales, 0)]) == 1 and target(db, sales).target == 0  # rút: ô về 0, vẫn khóa
+    goals = svc.targets(db, MONTH)
+    assert svc.target_for(goals, sales, 'kd_doanh_thu') is None  # không "đạt 200%", không lấy mục tiêu chung
+    assert svc.target_for(goals, p['director'].id, 'kd_doanh_thu') == Decimal(2_000_000)
 
 
 def test_chep_thang_truoc_khong_de_o_one(db, p):

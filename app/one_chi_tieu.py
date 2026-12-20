@@ -76,6 +76,8 @@ def apply(session, month, items, now=None) -> int:
     changed = 0
     for uid, value in sorted(wanted.items()):
         row = rows.get(uid)
+        if row is None and value == 0:
+            continue  # ONE rút người chưa từng có ô: không tạo ô 0
         if row is not None and row.target == value and row.set_by == actor.id:
             continue
         before = {'target': str(row.target), 'version': row.version} if row else None

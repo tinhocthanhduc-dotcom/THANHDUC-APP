@@ -254,7 +254,10 @@ def targets(session,month):
 
 
 def target_for(rows,user_id,key):
-    row=rows.get((user_id,key)) or rows.get((None,key))
+    row=rows.get((user_id,key))
+    if row is not None and key==ONE_METRIC and row.target==0:
+        return None  # doanh thu riêng 0 = không giao (ONE rút người khỏi chia): không tính "đạt 200%", không lấy mục tiêu chung
+    row=row or rows.get((None,key))
     return row.target if row else None
 
 
