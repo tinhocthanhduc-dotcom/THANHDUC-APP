@@ -49,6 +49,8 @@ services:
       TD_ONE_ZALO_INQUIRIES: ${TD_ONE_ZALO_INQUIRIES:-true}
       # ONE quyết, app chỉ gửi (#524/#525): tắt nhắc trùng, báo cáo sáng là bản tin ONE.
       TD_ONE_QUYET_NHAC: ${TD_ONE_QUYET_NHAC:-false}
+      # Chỉ tiêu doanh thu từng nhân viên do ONE chia (ADR-0009 ONE chỗ 1).
+      TD_ONE_CHI_TIEU: ${TD_ONE_CHI_TIEU:-true}
     networks:
       default:
       # Mạng riêng cho ONE: chỉ có api (tên thanhduc-api), không có db; ONE gọi http://thanhduc-api:8000/one/v1.

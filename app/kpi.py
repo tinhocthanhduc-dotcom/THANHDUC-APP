@@ -267,6 +267,19 @@ def achievement(actual,target,key):
     return Decimal(100) if actual<=target else target/actual*100
 
 
+ONE_METRIC='kd_doanh_thu'  # ô doanh thu riêng từng người do ONE chia khi đã nối (app/one_chi_tieu.py)
+
+
+def one_locked(session,month):
+    """Tháng `month` đã có chỉ tiêu doanh thu ONE chia (ô riêng từng người đứng tên Nhân viên AI): các ô đó khóa sửa tay
+    (TUẤN 20/12/2026 "ONE chia, app QL nhận"). Chưa nối ONE hoặc ONE chưa gửi thì sửa tay như cũ."""
+    from .nhan_vien_ao import SYSTEM_USERNAME
+    month=period(month)[0]
+    return session.scalar(select(func.count()).select_from(KpiTarget).join(User,User.id==KpiTarget.set_by).where(
+        KpiTarget.month==month,KpiTarget.metric_key==ONE_METRIC,KpiTarget.user_id.is_not(None),
+        User.username==SYSTEM_USERNAME))>0
+
+
 def save_targets(session,user,month,changes,*,copy=False):
     director(user);month=period(month)[0]
     with _transaction(session):
@@ -274,10 +287,12 @@ def save_targets(session,user,month,changes,*,copy=False):
         session.execute(text('select pg_advisory_xact_lock(836003,:month)'),dict(month=month.year*12+month.month))
         rows=targets(session,month)
         staff={p['id']:p for p in people(session,month)}
+        locked=one_locked(session,month)
         if copy:
             changes=[dict(user_id=uid,metric_key=key,target=row.target,version=None)
                      for (uid,key),row in targets(session,previous(month)).items()
-                     if (uid,key) not in rows and (uid is None or uid in staff and BY_KEY.get(key,{}).get('group') in staff[uid]['roles'])]
+                     if (uid,key) not in rows and (uid is None or uid in staff and BY_KEY.get(key,{}).get('group') in staff[uid]['roles'])
+                     and not (locked and uid is not None and key==ONE_METRIC)]
         seen=set()
         for change in changes:
             uid,key=change.get('user_id'),change.get('metric_key')
@@ -294,6 +309,10 @@ def save_targets(session,user,month,changes,*,copy=False):
                 if not value.is_finite() or value<0 or value>=Decimal('1e16') or value.as_tuple().exponent < -4:raise ValueError()
             except (InvalidOperation,ValueError,TypeError,KeyError):raise BusinessError('BAD_TARGET','Mục tiêu phải là số không âm, tối đa 4 chữ số thập phân.')
             row=rows.get((uid,key));version=change.get('version')
+            if locked and uid is not None and key==ONE_METRIC:
+                # Form gửi lại cả ô đang khóa: số không đổi thì bỏ qua, đổi số thì từ chối.
+                if row is not None and row.target==value:continue
+                raise BusinessError('ONE_TARGET','Chỉ tiêu doanh thu từng nhân viên tháng này do ONE chia. Sửa ở ONE › Mục tiêu & KPI.')
             if (row and str(row.version)!=str(version)) or (not row and version not in (None,'')):
                 raise BusinessError('VERSION_CONFLICT','Mục tiêu vừa thay đổi, hãy tải lại.',status=409)
             before={'target':str(row.target),'version':row.version} if row else None

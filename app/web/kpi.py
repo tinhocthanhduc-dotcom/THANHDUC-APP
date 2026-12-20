@@ -90,7 +90,7 @@ def _targets(request,session,month,error=None,form=None):
     today=svc._now().astimezone(svc.TZ).date();running=month==today.replace(day=1) and today.day>1
     return _render(request,'kpi_muc_tieu.jinja',month=month,people=svc.people(session,month),running=running,
                    next_month=(month.replace(day=28)+timedelta(days=4)).replace(day=1),
-                   targets=svc.targets(session,month),d=form or {},error=error.message if error else None,
+                   targets=svc.targets(session,month),one_locked=svc.one_locked(session,month),d=form or {},error=error.message if error else None,
                    error_code=error.code if error else '',status=error.status if error else 200)
 
 

@@ -103,6 +103,9 @@ class Settings(BaseSettings):
     # và báo cáo sáng gửi giám đốc là bản tin sáng của ONE (TUẤN chọn "Chỉ giữ bản ONE", app/morning_report.py).
     # Khách nào được nhắc do ONE quyết và gửi qua one_outbox. Mặc định tắt: chưa nối ONE thì giữ nguyên như cũ.
     one_quyet_nhac: bool = False
+    # Chỉ tiêu doanh thu từng nhân viên kinh doanh do ONE chia (TUẤN 20/12/2026 "ONE chia, app QL nhận", app/one_chi_tieu.py):
+    # cùng khóa ONE, cần quyền "Đọc chỉ tiêu ONE chia". Tháng đã có số ONE thì ô doanh thu riêng từng người khóa sửa tay.
+    one_chi_tieu: bool = True
 
     # Tin nhắn Zalo Bot (TUẤN 05/11/2026). Trống thì webhook từ chối mọi yêu cầu.
     zalo_bot_token: str = ''
