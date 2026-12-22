@@ -253,12 +253,18 @@ def save_edit(request: Request, qid: int, form=Depends(checked_form), session: S
     return RedirectResponse(f'/hoi-gia/{qid}?da_luu=1', status_code=303)
 
 
+def _vat_rate():
+    from ..config import DEFAULT_VAT_RATE
+    return DEFAULT_VAT_RATE
+
+
 def _print_ctx(session, row):
     from ..config import get_settings
     return dict(row=row, customer=session.get(Customer, row.customer_code) if row.customer_code else None, company=get_settings(),
                 places=qq.PLACES, level_keys=qq.LEVEL_KEYS, level_short=qq.LEVEL_SHORT, level_hint=qq.LEVEL_HINT,
                 maker=session.get(User, row.created_by), until=qq.valid_until(row), money=qq.money,
-                groups_of=qq.machine_groups, trip_of=qq.trip_lines, tpl_of=qq.row_template, term_text=qq.term_text)
+                groups_of=qq.machine_groups, trip_of=qq.trip_lines, tpl_of=qq.row_template, term_text=qq.term_text,
+                ex_vat=qq.ex_vat, vat_box=qq.vat_total(row), vat_rate=_vat_rate())
 
 
 @router.get('/hoi-gia/{qid}/in')

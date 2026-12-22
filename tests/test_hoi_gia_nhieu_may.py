@@ -151,3 +151,29 @@ def test_multi_quote_to_intake_one_ticket_per_machine(client, db, service_people
     db.expire_all()
     row = db.get(QuickQuote, row.id)
     assert row.status == 'CHUYEN_PHIEU' and row.ticket_id == tickets[0].id
+
+
+def test_print_shows_vat(client, db, service_people):  # noqa: F811
+    """TUẤN 22/12/2026 "mẫu in chưa thể hiện VAT": mỗi giá ghi giá chưa VAT; mỗi dịch vụ một giá thì có khung
+    Cộng chưa VAT / Thuế GTGT / Tổng (không cộng phí kiểm tra vì miễn khi đồng ý sửa)."""
+    p = service_people
+    fuser, feed = setup_book(db, p['director'])
+    csrf = service_login(client, p['dispatcher'])
+    data = {'csrf': csrf, 'noi': 'TAN_NOI', 'next': '', 'cach': 'KHOANG', 'model': 'Canon LBP 2900', 'ht': ['Kẹt giấy'],
+            'cap_sid': [str(fuser.id), str(feed.id)], 'cap': [f'{fuser.id}:2', f'{feed.id}:1'], f'an_{feed.id}': '1'}
+    assert client.post('/hoi-gia/luu', data=data, follow_redirects=False).status_code == 303
+    row = db.scalars(select(QuickQuote)).one()
+    box = qq.vat_total(row)
+    assert box['total'] == 486000 + 54000 and box['ex'] + box['vat'] == box['total']
+    pr = client.get(f'/hoi-gia/{row.id}/in').text
+    assert 'chưa VAT 450.000' in pr and 'Cộng tiền chưa VAT' in pr and qq.money(box['vat']) in pr and 'hg-check' in pr and pr.index('Phí kiểm tra máy</h4>') > pr.index('Cộng tiền chưa VAT')
+    assert 'Phí kiểm tra máy</td>' not in pr.split('</tbody>')[0]
+    # Nhiều cấp trên một dòng: không có khung tổng, từng ô vẫn ghi giá chưa VAT.
+    del data[f'an_{feed.id}']
+    data['cap'] = [f'{fuser.id}:2', f'{feed.id}:1', f'{feed.id}:2']
+    assert client.post(f'/hoi-gia/{row.id}/sua', data=data, follow_redirects=False).status_code == 303
+    db.expire_all()
+    row = db.get(QuickQuote, row.id)
+    assert qq.vat_total(row) is None
+    pr = client.get(f'/hoi-gia/{row.id}/in').text
+    assert 'Cộng tiền chưa VAT' not in pr and 'chưa VAT 150.000' in pr
