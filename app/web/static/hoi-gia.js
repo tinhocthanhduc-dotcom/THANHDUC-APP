@@ -68,10 +68,45 @@
   form.addEventListener('change', function (event) {
     var n = event.target.name || '';
     if (n === 'ht' || n === 'noi' || n === 'model') refresh();
-    else if (n === 'cap' || n === 'cach' || n.indexOf('gia_') === 0 || n.indexOf('hm_') === 0) {
+    else if (n === 'cap' || n === 'cach' || n === 'ghi_chu_in' || /^(gia|hm|ten|mt|bh|pten|pgia)_/.test(n)) {
       if (n === 'cap') event.target.closest('.hg-cb').classList.toggle('on', event.target.checked);
       refreshText();
     }
+  });
+  // Bản 3 đợt 1 (mẫu duyệt 22/12/2026): ✎ mở khung sửa dòng, Bỏ/Bật lại, ↑ ↓ đổi thứ tự, Về mặc định.
+  form.addEventListener('click', function (event) {
+    var btn = event.target.closest('[data-hg-edit],[data-hg-done],[data-hg-hide],[data-hg-up],[data-hg-down],[data-hg-default]');
+    if (!btn) return;
+    var line = btn.closest('[data-hg-line]');
+    if (!line) return;
+    var panel = line.querySelector('[data-hg-ed]');
+    if (btn.hasAttribute('data-hg-edit')) {
+      panel.hidden = !panel.hidden;
+      if (!panel.hidden) { var first = panel.querySelector('input:not([type=hidden])'); if (first) first.focus(); }
+      return;
+    }
+    if (btn.hasAttribute('data-hg-done')) { panel.hidden = true; return; }
+    if (btn.hasAttribute('data-hg-hide')) {
+      var an = line.querySelector('[data-hg-an]'), off = an.value !== '1';
+      an.value = off ? '1' : '';
+      line.classList.toggle('hg-hidden', off);
+      btn.textContent = off ? 'Bật lại' : 'Bỏ';
+    } else if (btn.hasAttribute('data-hg-up')) {
+      var prev = line.previousElementSibling;
+      if (prev && prev.hasAttribute('data-hg-line')) line.parentNode.insertBefore(line, prev);
+      btn.focus();
+    } else if (btn.hasAttribute('data-hg-down')) {
+      var next = line.nextElementSibling;
+      if (next && next.hasAttribute('data-hg-line')) line.parentNode.insertBefore(next, line);
+      btn.focus();
+    } else if (btn.hasAttribute('data-hg-default')) {
+      line.querySelectorAll('[data-hg-def]').forEach(function (el) { el.value = ''; });
+      line.querySelectorAll('[data-hg-base-for]').forEach(function (el) {
+        var price = form.querySelector('[name="' + el.dataset.hgBaseFor + '"]');
+        if (price) price.value = el.value;
+      });
+    }
+    refreshText();
   });
   // Hạng mục ngoài bảng giá: thêm dòng, tối đa data-max.
   var custBox = form.querySelector('[data-hg-customs]');

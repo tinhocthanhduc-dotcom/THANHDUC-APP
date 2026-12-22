@@ -21,7 +21,7 @@ def _params(src) -> dict:
     get = src.get
     return dict(model=str(get('model', '') or '')[:160], ht=[str(v)[:200] for v in src.getlist('ht')][:qq.MAX_SYMPTOMS],
                 noi=str(get('noi', '') or 'CUA_HANG'), khach=str(get('khach', '') or '')[:16], lien_he=str(get('lien_he', '') or '')[:200],
-                ghi_chu=str(get('ghi_chu', '') or '')[:2000], text_edited='1' if str(get('text_edited', '')) == '1' else '',
+                ghi_chu=str(get('ghi_chu', '') or '')[:2000], ghi_chu_in=str(get('ghi_chu_in', '') or '')[:qq.MAX_PRINT_NOTE + 200], text_edited='1' if str(get('text_edited', '')) == '1' else '',
                 text=str(get('text', '') or '')[:4000], options=qq.parse_options(src))
 
 
@@ -35,13 +35,20 @@ def _preview(session, d, user=None):
             customs.append(c)
         except BusinessError:
             pass
-    overrides = opts.get('overrides') if qq.is_director(user) else {}
+    director = qq.is_director(user)
+    overrides = opts.get('overrides') if director else {}
+    edits = dict(opts.get('edits') or {})
+    if not director:  # giá phụ phí chỉ giám đốc sửa
+        edits['fees'] = {k: dict(v, price=None) for k, v in (edits.get('fees') or {}).items()}
     try:
-        result = qq.compute(session, d['model'], d['ht'], d['noi'], opts.get('picks'), overrides, customs)
+        result = qq.compute(session, d['model'], d['ht'], d['noi'], opts.get('picks'), overrides, customs, edits)
     except BusinessError:
-        result = qq.compute(session, d['model'], d['ht'], d['noi'], opts.get('picks'), {}, customs)
+        safe = dict(edits, fees={k: dict(v, price=None) for k, v in (edits.get('fees') or {}).items()},
+                    lines={k: dict(v, bh=None) for k, v in (edits.get('lines') or {}).items()})
+        result = qq.compute(session, d['model'], d['ht'], d['noi'], opts.get('picks'), {}, customs, safe)
     mode = opts.get('mode', 'KHOANG')
-    return dict(r=result, text=qq.zalo_text(result, mode) if result['symptoms'] else '', mode=mode, modes=qq.MODES,
+    note = str(d.get('ghi_chu_in') or '').strip()[:qq.MAX_PRINT_NOTE]
+    return dict(r=result, text=qq.zalo_text(result, mode, note=note) if result['symptoms'] else '', mode=mode, modes=qq.MODES,
                 customs=opts.get('customs') or [], director=qq.is_director(user), level_keys=qq.LEVEL_KEYS,
                 level_short=qq.LEVEL_SHORT, level_hint=qq.LEVEL_HINT, max_custom=qq.MAX_CUSTOM,
                 symptom_chips=qq.symptom_names(session, result['model']), range_text=qq.range_text, levels_text=qq.levels_text, money=qq.money)
@@ -123,7 +130,8 @@ def create(request: Request, form=Depends(checked_form), session: Session = Depe
     nxt = str(form.get('next', ''))
     try:
         row = qq.create(session, user, model_name=d['model'], symptoms=d['ht'], place=d['noi'], customer_code=d['khach'],
-                        contact=d['lien_he'], note=d['ghi_chu'], text=d['text'] if d['text_edited'] else None, options=d['options'])
+                        contact=d['lien_he'], note=d['ghi_chu'], text=d['text'] if d['text_edited'] else None, options=d['options'],
+                        print_note=d['ghi_chu_in'])
         if nxt == 'copy':
             row = qq.mark_sent(session, user, row.id)
         elif nxt == 'bot':
@@ -155,7 +163,8 @@ def save_edit(request: Request, qid: int, form=Depends(checked_form), session: S
     d = _params(form)
     try:
         qq.update(session, user, qid, model_name=d['model'], symptoms=d['ht'], place=d['noi'], customer_code=d['khach'],
-                  contact=d['lien_he'], note=d['ghi_chu'], text=d['text'] if d['text_edited'] else None, options=d['options'])
+                  contact=d['lien_he'], note=d['ghi_chu'], text=d['text'] if d['text_edited'] else None, options=d['options'],
+                  print_note=d['ghi_chu_in'])
     except BusinessError as exc:
         session.rollback()
         if exc.status == 404 or exc.code == 'FORBIDDEN':

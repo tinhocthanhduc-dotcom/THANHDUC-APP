@@ -10,6 +10,8 @@ Khách hỏi giá qua Zalo/điện thoại khi chưa gửi máy. Nhân viên ch�
 - Không trừ kho, không tạo nợ, không gửi tự động: người làm bấm Sao chép hoặc Gửi Zalo công ty.
 Bản 2 (TUẤN duyệt mẫu HG1–HG3 14/11/2026): lưới ô cấp 1/2/3/chính hãng bật/tắt; giám đốc sửa giá ô (giữ giá bảng);
 hạng mục ngoài bảng giá; tin ghi khoảng hoặc từng cấp + link /hg/{mã}; sửa phiếu giữ số HG; bản in A4.
+Bản 3 đợt 1 (TUẤN duyệt mẫu 22/12/2026): sửa từng dòng (tên in, mô tả, bảo hành, thứ tự, bỏ dòng), phụ phí/phí kiểm tra
+sửa tên, giá (giám đốc) hoặc bỏ; ghi chú in trên báo giá; tin Zalo đã sửa tay giữ nguyên khi mở Sửa phiếu.
 """
 import secrets
 from datetime import datetime, timedelta
@@ -77,6 +79,9 @@ LEVEL_HINT = {'1': 'Nhẹ', '2': 'Trung bình', '3': 'Nặng', 'CH': 'LK hãng �
 MODES = {'KHOANG': 'Khoảng giá (từ – đến)', 'CAP': 'Từng cấp'}
 MAX_CUSTOM = 5
 MAX_PRICE = 500_000_000
+MAX_LABEL = 200
+MAX_DESC = 300
+MAX_PRINT_NOTE = 1000
 VALID_DAYS = 7
 
 
@@ -111,8 +116,39 @@ def parse_options(form) -> dict:
         warranty = _int(months[i]) if i < len(months) else None
         if name or price:
             customs.append(dict(name=name, price=price, warranty=warranty or 0))
+    descs = getlist('hm_mt')
+    for i, c in enumerate(customs):
+        c['desc'] = ' '.join(str(descs[i] or '').split())[:MAX_DESC] if i < len(descs) else ''
     mode = str(form.get('cach', '') or 'KHOANG')
-    return dict(picks=picks if seen else None, overrides=overrides, customs=customs, mode=mode if mode in MODES else 'KHOANG')
+    return dict(picks=picks if seen else None, overrides=overrides, customs=customs, mode=mode if mode in MODES else 'KHOANG',
+                edits=parse_edits(form))
+
+
+def _text(form, key, limit) -> str:
+    return ' '.join(str(form.get(key, '') or '').split())[:limit]
+
+
+def parse_edits(form) -> dict:
+    """Bản 3 đợt 1: sửa từng dòng dịch vụ (ten_/mt_/bh_/an_{sid}), thứ tự = thứ tự cap_sid trên màn,
+    phí (phi_id; pten_/pgia_/pan_{id}). Chỉ giữ chỗ khác mặc định; compute kiểm tra lại với bảng giá."""
+    getlist = form.getlist if hasattr(form, 'getlist') else (lambda k: form.get(k) if isinstance(form.get(k), list) else ([form[k]] if k in form else []))
+    order, lines, fees = [], {}, {}
+    for v in getlist('cap_sid'):
+        sid = _int(v)
+        if sid is None or sid in order:
+            continue
+        order.append(sid)
+        e = dict(label=_text(form, f'ten_{sid}', MAX_LABEL), desc=_text(form, f'mt_{sid}', MAX_DESC),
+                 bh=_int(form.get(f'bh_{sid}')), hidden=str(form.get(f'an_{sid}', '')) == '1')
+        if e['label'] or e['desc'] or e['bh'] is not None or e['hidden']:
+            lines[sid] = e
+    for v in getlist('phi_id'):
+        fid = _int(v)
+        if fid is None or fid in fees:
+            continue
+        fees[fid] = dict(name=_text(form, f'pten_{fid}', MAX_LABEL), price=_int(form.get(f'pgia_{fid}')),
+                         hidden=str(form.get(f'pan_{fid}', '')) == '1')
+    return dict(order=order, lines=lines, fees={k: v for k, v in fees.items() if v['name'] or v['price'] is not None or v['hidden']})
 
 
 def check_customs(customs: list[dict]) -> list[dict]:
@@ -126,19 +162,24 @@ def check_customs(customs: list[dict]) -> list[dict]:
             raise BusinessError('BAD_ITEM', f'Hạng mục "{c["name"]}": nhập giá gồm VAT (từ 1.000đ).')
         if not 0 <= (c['warranty'] or 0) <= 36:
             raise BusinessError('BAD_ITEM', f'Hạng mục "{c["name"]}": bảo hành 0–36 tháng.')
-        out.append(dict(custom=True, name=c['name'], price=c['price'], warranty=c['warranty'] or 0, ok=True,
-                        low=c['price'], high=c['price'], levels=[], cells={}, reason=''))
+        line = dict(custom=True, name=c['name'], price=c['price'], warranty=c['warranty'] or 0, ok=True,
+                    low=c['price'], high=c['price'], levels=[], cells={}, reason='')
+        if c.get('desc'):
+            line['desc'] = c['desc']
+        out.append(line)
     return out
 
 
 def compute(session: Session, model_name: str, symptoms: list[str], place: str, picks: dict | None = None,
-            overrides: dict | None = None, customs: list[dict] | None = None) -> dict:
+            overrides: dict | None = None, customs: list[dict] | None = None, edits: dict | None = None) -> dict:
     """Giá tham khảo cho các hiện tượng đã chọn. Mỗi dịch vụ một dòng với đủ ô cấp 1/2/3/chính hãng có giá;
     mặc định bật đúng cấp đã khai (level_min..level_max). picks {service_id: {'1','CH'..}} thay mặc định cho dịch vụ đã thấy,
     overrides {(service_id, cấp): giá gồm VAT} là giá giám đốc sửa riêng cho phiếu."""
     model_name = ' '.join(str(model_name or '').split())[:160]
     place = place if place in PLACES else 'CUA_HANG'
     picks, overrides = picks or {}, overrides or {}
+    edits = edits or {}
+    line_edits, fee_edits = edits.get('lines') or {}, edits.get('fees') or {}
     chosen = []
     for s in symptoms[:MAX_SYMPTOMS]:
         s = ' '.join(str(s or '').split())[:200]
@@ -183,19 +224,45 @@ def compute(session: Session, model_name: str, symptoms: list[str], place: str, 
             if price != base:
                 overridden.append((sid, key))
             cells[key] = dict(price=price, base=base, warranty=r['warranty'] or 0, on=key in want)
+        e = line_edits.get(sid) or {}
+        if e.get('bh') is not None:
+            if not 0 <= e['bh'] <= 36:
+                raise BusinessError('BAD_ITEM', f'{s.name}: bảo hành 0–36 tháng.')
+            for c in cells.values():
+                if c:
+                    c['warranty'] = e['bh']
         on = [k for k in LEVEL_KEYS if cells[k] and cells[k]['on']]
         prices = [cells[k]['price'] for k in on]
-        line = dict(service_id=sid, name=s.name, sort=s.sort, cells=cells, levels=[int(k) for k in on if k != 'CH'],
+        label = (e.get('label') or '').strip()
+        line = dict(service_id=sid, name=label if len(label) >= 2 else s.name, base_name=s.name, desc=e.get('desc') or '',
+                    bh=e.get('bh'), hidden=bool(e.get('hidden')), sort=s.sort, cells=cells, levels=[int(k) for k in on if k != 'CH'],
                     genuine='CH' in on, declared=[lo, hi], ok=bool(prices), low=min(prices) if prices else None,
                     high=max(prices) if prices else None, reason='' if prices else (reason or VERIFY))
         lines.append(line)
-    lines.sort(key=lambda x: (not x['ok'], x['sort'], fold(x['name'])))
-    fees = [dict(name=f.name, price=pb.with_vat(f.price), note=(f.description or '').strip()[:160]) for f in _fee(session, 'kiem tra')]
-    trip = sorted((dict(name=f.name, price=pb.with_vat(f.price), note='') for f in _fee(session, 'tan noi')), key=lambda x: x['price']) if place == 'TAN_NOI' else []
+    lines.sort(key=lambda x: (not x['ok'], x['sort'], fold(x['base_name'])))
+    order = [sid for sid in edits.get('order') or [] if any(ln['service_id'] == sid for ln in lines)]
+    if order:  # thứ tự người làm xếp trên màn (↑ ↓); dòng mới thêm theo hiện tượng xếp cuối
+        lines.sort(key=lambda x: order.index(x['service_id']) if x['service_id'] in order else len(order))
+    fees = [_fee_line(f, 'check', fee_edits, overridden) for f in _fee(session, 'kiem tra')]
+    trip = sorted((_fee_line(f, 'trip', fee_edits, overridden) for f in _fee(session, 'tan noi')), key=lambda x: x['base']) if place == 'TAN_NOI' else []
     extra = check_customs(customs or [])
     return dict(model_name=model.name if model else model_name, model=model, group=group, symptoms=chosen, place=place,
                 lines=lines, customs=extra, check_fees=fees, trip_fees=trip, overridden=overridden,
                 unknown_model=bool(model_name) and model is None)
+
+
+def _fee_line(f: PriceService, kind: str, fee_edits: dict, overridden: list) -> dict:
+    """Phụ phí / phí kiểm tra: tên in, giá (giám đốc) hoặc bỏ khỏi báo giá cho phiếu này."""
+    base = pb.with_vat(f.price)
+    e = fee_edits.get(f.id) or {}
+    price = base if e.get('price') is None else e['price']
+    if not 0 <= price <= MAX_PRICE:
+        raise BusinessError('BAD_PRICE', f'{f.name}: giá không hợp lệ.')
+    if price != base:
+        overridden.append(('phi', f.id))
+    label = (e.get('name') or '').strip()
+    return dict(fee_id=f.id, kind=kind, name=label if len(label) >= 2 else f.name, base_name=f.name, price=price, base=base,
+                note=(f.description or '').strip()[:160] if kind == 'check' else '', hidden=bool(e.get('hidden')))
 
 
 def range_text(line: dict) -> str:
@@ -222,11 +289,11 @@ def levels_list_text(line: dict) -> str:
     return ' · '.join(f"{LEVEL_NAMES[k]} {money(cells[k]['price'])}đ" for k in LEVEL_KEYS if cells.get(k) and cells[k]['on'])
 
 
-def zalo_text(result: dict, mode: str = 'KHOANG', link: str = '') -> str:
+def zalo_text(result: dict, mode: str = 'KHOANG', link: str = '', note: str = '') -> str:
     model = result['model_name'] or 'của anh/chị'
     sym = ', '.join(s[:1].lower() + s[1:] for s in result['symptoms'])
     head = f'Dạ, máy {model}' + (f' bị {sym}' if sym else '')
-    priced = [ln for ln in result['lines'] if ln['ok']]
+    priced = [ln for ln in result['lines'] if ln['ok'] and not ln.get('hidden')]
     extra = result.get('customs') or []
     out = []
     if priced or extra:
@@ -241,10 +308,15 @@ def zalo_text(result: dict, mode: str = 'KHOANG', link: str = '') -> str:
     else:
         out.append(head + ' thì bên em cần kỹ thuật kiểm tra máy mới báo được chi phí chính xác.')
     for f in result['trip_fees']:
-        out.append(f"• {f['name']}: {money(f['price'])}đ")
+        if not f.get('hidden'):
+            out.append(f"• {f['name']}: {money(f['price'])}đ")
     for f in result['check_fees']:
-        note = f['note'].rstrip('.')
-        out.append(f"{f['name']} {money(f['price'])}đ" + (f", {note[:1].lower() + note[1:]}." if note else '.'))
+        if f.get('hidden'):
+            continue
+        fnote = (f.get('note') or '').rstrip('.')
+        out.append(f"{f['name']} {money(f['price'])}đ" + (f", {fnote[:1].lower() + fnote[1:]}." if fnote else '.'))
+    if str(note or '').strip():
+        out.append(str(note).strip())
     out.append('Sau khi kiểm tra, Thành Đức sẽ báo chi phí và thời gian cụ thể, chỉ sửa khi anh/chị đồng ý ạ.')
     if link:
         out.append(f'Xem báo giá chi tiết: {link}')
@@ -293,14 +365,41 @@ def _build(session: Session, user: User, model_name, symptoms, place, options: d
     if len(' '.join(str(model_name or '').split())) < 2:
         raise BusinessError('BAD_MODEL', 'Nhập model máy khách hỏi, ví dụ Canon LBP 2900.')
     options = options or {}
-    result = compute(session, model_name, symptoms, place, options.get('picks'), options.get('overrides'), options.get('customs'))
+    result = compute(session, model_name, symptoms, place, options.get('picks'), options.get('overrides'), options.get('customs'),
+                     options.get('edits'))
     if not result['symptoms']:
         raise BusinessError('BAD_SYMPTOM', 'Chọn ít nhất một hiện tượng khách kể.')
     if result['overridden'] and not is_director(user):
-        raise BusinessError('DIRECTOR_ONLY', 'Chỉ giám đốc sửa giá từng ô. Hãy để giá theo bảng giá chung.', status=403)
-    lines = [{k: v for k, v in ln.items() if k != 'sort'} for ln in result['lines']]
-    lines += result['customs'] + [dict(fee=True, **f) for f in result['trip_fees'] + result['check_fees']]
+        raise BusinessError('DIRECTOR_ONLY', 'Chỉ giám đốc sửa giá từng ô và giá phụ phí. Hãy để giá theo bảng giá chung.', status=403)
+    # Dòng đã bỏ không lưu vào lines (không in, không vào tin, không tính tổng); lựa chọn sửa dòng lưu ở line_edits.
+    lines = [{k: v for k, v in ln.items() if k not in ('sort', 'hidden', 'bh')} for ln in result['lines'] if not ln.get('hidden')]
+    lines += result['customs'] + [dict(fee=True, **{k: v for k, v in f.items() if k != 'hidden'})
+                                  for f in result['trip_fees'] + result['check_fees'] if not f.get('hidden')]
     return result, lines
+
+
+def saved_edits(result: dict) -> dict:
+    """Lựa chọn sửa dòng để mở lại Sửa phiếu (khóa chuỗi cho JSONB). Chỉ ghi chỗ khác bảng giá."""
+    lines = {}
+    for ln in result['lines']:
+        e = dict(label=ln['name'] if ln['name'] != ln['base_name'] else '', desc=ln.get('desc') or '', bh=ln.get('bh'),
+                 hidden=bool(ln.get('hidden')))
+        if e['label'] or e['desc'] or e['bh'] is not None or e['hidden']:
+            lines[str(ln['service_id'])] = e
+    fees = {}
+    for f in result['trip_fees'] + result['check_fees']:
+        e = dict(name=f['name'] if f['name'] != f['base_name'] else '', price=f['price'] if f['price'] != f['base'] else None,
+                 hidden=bool(f.get('hidden')))
+        if e['name'] or e['price'] is not None or e['hidden']:
+            fees[str(f['fee_id'])] = e
+    return dict(order=[ln['service_id'] for ln in result['lines']], lines=lines, fees=fees)
+
+
+def _print_note(note) -> str:
+    note = str(note or '').replace('\r\n', '\n').strip()
+    if len(note) > MAX_PRINT_NOTE:
+        raise BusinessError('BAD_NOTE', f'Ghi chú in trên báo giá tối đa {MAX_PRINT_NOTE} ký tự.')
+    return note
 
 
 def _summary(lines):
@@ -308,50 +407,55 @@ def _summary(lines):
 
 
 def create(session: Session, user: User, *, model_name: str, symptoms: list[str], place: str, customer_code: str = '',
-           contact: str = '', note: str = '', text: str | None = None, options: dict | None = None) -> QuickQuote:
+           contact: str = '', note: str = '', text: str | None = None, options: dict | None = None, print_note: str = '') -> QuickQuote:
     require(user)
     result, lines = _build(session, user, model_name, symptoms, place, options)
     customer = _customer(session, customer_code)
+    print_note = _print_note(print_note)
     mode = (options or {}).get('mode', 'KHOANG')
     row = QuickQuote(number=doc_numbers.next_number(session, PREFIX, _now().date()), customer_code=customer.code if customer else None,
                      contact=' '.join(str(contact or '').split())[:200], model_name=result['model_name'],
                      model_id=result['model'].id if result['model'] else None, place=result['place'], symptoms=result['symptoms'],
                      note=str(note or '').strip()[:2000], lines=lines, price_mode=mode, token=secrets.token_urlsafe(18),
-                     text='', created_by=user.id)
+                     text='', created_by=user.id, print_note=print_note, line_edits=saved_edits(result))
     url = link(row)
-    row.text = _with_link(_clean_text(text), url) if text is not None and str(text).strip() else zalo_text(result, mode, url)
+    row.text = _with_link(_clean_text(text), url) if text is not None and str(text).strip() else zalo_text(result, mode, url, print_note)
     session.add(row)
     session.flush()
     audit.record(session, user, 'quick_quote.create', 'quick_quote', str(row.id), None,
                  dict(number=row.number, model=row.model_name, symptoms=row.symptoms, place=row.place, customer=row.customer_code or '',
-                      mode=mode, lines=_summary(lines), overridden=[f'{sid}:{lv}' for sid, lv in result['overridden']]))
+                      mode=mode, lines=_summary(lines), overridden=[f'{sid}:{lv}' for sid, lv in result['overridden']],
+                      line_edits=row.line_edits, print_note=print_note))
     session.commit()
     return row
 
 
 def update(session: Session, user: User, qid: int, *, model_name: str, symptoms: list[str], place: str, customer_code: str = '',
-           contact: str = '', note: str = '', text: str | None = None, options: dict | None = None) -> QuickQuote:
+           contact: str = '', note: str = '', text: str | None = None, options: dict | None = None, print_note: str = '') -> QuickQuote:
     """Sửa phiếu (mẫu HG2): giữ số HG, chỉ khi chờ khách. Tin đã gửi thì về Chờ khách trả lời để gửi lại tin mới."""
     row = _open(session, user, qid)
     result, lines = _build(session, user, model_name, symptoms, place, options)
     customer = _customer(session, customer_code)
+    print_note = _print_note(print_note)
     mode = (options or {}).get('mode', 'KHOANG')
     before = dict(model=row.model_name, symptoms=row.symptoms, place=row.place, customer=row.customer_code or '', mode=row.price_mode,
-                  status=row.status, lines=_summary(row.lines))
+                  status=row.status, lines=_summary(row.lines), line_edits=row.line_edits or {}, print_note=row.print_note or '')
     row.customer_code = customer.code if customer else None
     row.contact = ' '.join(str(contact or '').split())[:200]
     row.model_name, row.model_id = result['model_name'], result['model'].id if result['model'] else None
     row.place, row.symptoms, row.note = result['place'], result['symptoms'], str(note or '').strip()[:2000]
     row.lines, row.price_mode = lines, mode
+    row.line_edits, row.print_note = saved_edits(result), print_note
     row.token = row.token or secrets.token_urlsafe(18)
     url = link(row)
-    row.text = _with_link(_clean_text(text), url) if text is not None and str(text).strip() else zalo_text(result, mode, url)
+    row.text = _with_link(_clean_text(text), url) if text is not None and str(text).strip() else zalo_text(result, mode, url, print_note)
     if row.status == 'DA_GUI':
         row.status = 'MOI'
     row.updated_at, row.updated_by, row.edits = _now(), user.id, (row.edits or 0) + 1
     audit.record(session, user, 'quick_quote.update', 'quick_quote', str(row.id), before,
                  dict(model=row.model_name, symptoms=row.symptoms, place=row.place, customer=row.customer_code or '', mode=mode,
-                      status=row.status, lines=_summary(lines), overridden=[f'{sid}:{lv}' for sid, lv in result['overridden']]))
+                      status=row.status, lines=_summary(lines), overridden=[f'{sid}:{lv}' for sid, lv in result['overridden']],
+                      line_edits=row.line_edits, print_note=print_note))
     session.commit()
     return row
 
@@ -371,8 +475,37 @@ def from_row(row: QuickQuote) -> dict:
             continue
         picks[ln['service_id']] = {k for k, c in cells.items() if c and c.get('on')}
         overrides.update({(ln['service_id'], k): c['price'] for k, c in cells.items() if c and c['price'] != c['base']})
-    return dict(model=row.model_name, ht=list(row.symptoms), noi=row.place, khach=row.customer_code or '', lien_he=row.contact,
-                ghi_chu=row.note, text_edited='', text='', options=dict(picks=picks, overrides=overrides, customs=customs, mode=row.price_mode))
+    saved = row.line_edits or {}
+    edits = dict(order=[int(v) for v in saved.get('order') or []],
+                 lines={int(k): v for k, v in (saved.get('lines') or {}).items()},
+                 fees={int(k): v for k, v in (saved.get('fees') or {}).items()})
+    for c in customs:
+        c['desc'] = next((ln.get('desc') or '' for ln in row.lines if ln.get('custom') and ln['name'] == c['name']), '')
+    d = dict(model=row.model_name, ht=list(row.symptoms), noi=row.place, khach=row.customer_code or '', lien_he=row.contact,
+             ghi_chu=row.note, ghi_chu_in=row.print_note or '', text_edited='', text='',
+             options=dict(picks=picks, overrides=overrides, customs=customs, mode=row.price_mode, edits=edits))
+    if text_is_custom(row):  # tin đã sửa tay (Lưu tin): giữ nguyên, không soạn lại khi mở Sửa phiếu
+        d['text_edited'], d['text'] = '1', row.text
+    return d
+
+
+def stored_result(row: QuickQuote) -> dict:
+    """Dựng lại kết quả tính từ ảnh chụp lines đã lưu, để so tin app soạn với tin đang lưu."""
+    fees = [ln for ln in row.lines if ln.get('fee')]
+
+    def kind(f):
+        return f.get('kind') or ('trip' if 'tan noi' in fold(f['name']) else 'check')
+    return dict(model_name=row.model_name, symptoms=list(row.symptoms),
+                lines=[ln for ln in row.lines if not ln.get('fee') and not ln.get('custom')],
+                customs=[ln for ln in row.lines if ln.get('custom')],
+                trip_fees=[f for f in fees if kind(f) == 'trip'], check_fees=[f for f in fees if kind(f) == 'check'])
+
+
+def text_is_custom(row: QuickQuote) -> bool:
+    if not (row.text or '').strip():
+        return False
+    auto = zalo_text(stored_result(row), row.price_mode, link(row), row.print_note or '')
+    return row.text.strip() != auto.strip()
 
 
 def public(session: Session, token: str) -> tuple[QuickQuote | None, str]:
