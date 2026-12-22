@@ -890,6 +890,19 @@ def ticket_symptom(row: QuickQuote) -> str:
     return (text + f' (Báo giá nhanh {row.number})')[:4000]
 
 
+def ticket_machines(row: QuickQuote, limit: int = 20) -> list[dict]:
+    """Nhận đơn từ báo giá nhiều máy (TUẤN 22/12/2026): mỗi máy thật một khung "máy mới" điền sẵn model + lỗi riêng
+    (số lượng 3 thì 3 khung), để Nhận đơn tách mỗi máy một phiếu. Serial để trống: người nhận gõ hoặc tick "Không có serial"."""
+    out = []
+    for i, m in enumerate(row.machines or []):
+        own = f"{m['model']}: {'; '.join(m.get('symptoms') or [])}. (Báo giá nhanh {row.number}, máy {i + 1})"
+        for _ in range(max(int(m.get('qty') or 1), 1)):
+            if len(out) >= limit:
+                return out
+            out.append(dict(idx=str(len(out)), serial='', q=str(m['model'])[:160], code='', temp=False, own=own[:500]))
+    return out
+
+
 def mark_converted(session: Session, user: User, qid, ticket: ServiceTicket) -> QuickQuote | None:
     """Phiếu đã tạo từ báo giá nhanh: ghi ticket_id. Báo giá đã đóng thì bỏ qua, phiếu vẫn giữ."""
     try:
