@@ -177,3 +177,23 @@ def test_print_shows_vat(client, db, service_people):  # noqa: F811
     assert qq.vat_total(row) is None
     pr = client.get(f'/hoi-gia/{row.id}/in').text
     assert 'Cộng tiền chưa VAT' not in pr and 'chưa VAT 150.000' in pr
+
+
+def test_typed_symptom(client, db, service_people):  # noqa: F811
+    """TUẤN 22/12/2026 "hiện tượng nhập tay được không": ô Hiện tượng khác, tách theo ; và bỏ trùng với ô đã bấm."""
+    p = service_people
+    setup_book(db, p['director'])
+    csrf = service_login(client, p['dispatcher'])
+    data = {'csrf': csrf, 'noi': 'CUA_HANG', 'next': '', 'cach': 'KHOANG', 'model': 'Canon LBP 2900', 'ht': ['Kẹt giấy'],
+            'ht_khac': 'Máy kêu lạch cạch; kẹt giấy ;  ', 'hm_ten': 'Kiểm tra bánh răng', 'hm_gia': '150.000'}
+    assert client.post('/hoi-gia/luu', data=data, follow_redirects=False).status_code == 303
+    row = db.scalars(select(QuickQuote)).one()
+    assert row.symptoms == ['Kẹt giấy', 'Máy kêu lạch cạch'] and 'máy kêu lạch cạch' in row.text
+    edit = client.get(f'/hoi-gia/{row.id}/sua').text
+    assert 'name="m0_ht_khac" value="Máy kêu lạch cạch"' in edit
+    # Chỉ gõ tay, không bấm ô nào: vẫn lưu được.
+    only = {'csrf': csrf, 'noi': 'CUA_HANG', 'next': '', 'cach': 'KHOANG', 'm0_model': 'Epson L3110', 'm0_ht_khac': 'Đèn đỏ nháy liên tục',
+            'm0_sl': '1', 'm0_hm_ten': 'Reset mực thải', 'm0_hm_gia': '200.000'}
+    assert client.post('/hoi-gia/luu', data=only, follow_redirects=False).status_code == 303
+    row = db.scalars(select(QuickQuote).order_by(QuickQuote.id.desc())).first()
+    assert row.symptoms == ['Đèn đỏ nháy liên tục']

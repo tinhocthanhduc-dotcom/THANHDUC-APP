@@ -68,7 +68,7 @@
   }
   form.addEventListener('change', function (event) {
     var n = (event.target.name || '').replace(/^m\d+_/, '');
-    if (n === 'ht' || n === 'noi' || n === 'model' || n === 'sl') refresh();
+    if (n === 'ht' || n === 'ht_khac' || n === 'noi' || n === 'model' || n === 'sl') refresh();
     else if (n === 'cap' || n === 'cach' || n === 'ghi_chu_in' || /^(gia|hm|ten|mt|bh|pten|pgia)_/.test(n)) {
       if (n === 'cap') event.target.closest('.hg-cb').classList.toggle('on', event.target.checked);
       refreshText();

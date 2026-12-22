@@ -464,7 +464,7 @@ def _build(session: Session, user: User, model_name, symptoms, place, options: d
     q = compute_quote(session, machines, place, (options or {}).get('edits'))
     for i, r in enumerate(q['machines']):
         if not r['symptoms']:
-            raise BusinessError('BAD_SYMPTOM', (f'Máy {i + 1}: ' if multi else '') + 'Chọn ít nhất một hiện tượng khách kể.')
+            raise BusinessError('BAD_SYMPTOM', (f'Máy {i + 1}: ' if multi else '') + 'Chọn hoặc gõ ít nhất một hiện tượng khách kể.')
     if q['overridden'] and not is_director(user):
         raise BusinessError('DIRECTOR_ONLY', 'Chỉ giám đốc sửa giá từng ô và giá phụ phí. Hãy để giá theo bảng giá chung.', status=403)
     trip = [dict(fee=True, **{k: v for k, v in f.items() if k != 'hidden'}) for f in q['trip_fees'] if not f.get('hidden')]

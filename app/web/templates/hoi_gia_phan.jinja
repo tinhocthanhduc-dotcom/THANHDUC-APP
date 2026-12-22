@@ -64,6 +64,9 @@
 <div data-slot="{{ p }}group">{{ model_info(r) }}</div>
 <p class="group-label"><b>Hiện tượng khách kể</b></p>
 <div data-slot="{{ p }}chips">{{ chips(p, m.ht, names) }}</div>
+{# TUẤN 22/12/2026: hiện tượng gõ tay (ngoài danh sách bảng giá); nhiều hiện tượng cách nhau dấu ; hoặc dấu phẩy. #}
+{% set nl = (names or [])|map('lower')|list %}{% set extra = [] %}{% for h in (m.ht or []) %}{% if h|lower not in nl %}{% do extra.append(h) %}{% endif %}{% endfor %}
+<label class="hg-htk"><b>Hiện tượng khác</b> <small class="mu">· gõ tay, nhiều hiện tượng cách nhau dấu ;</small><input name="{{ p }}ht_khac" value="{{ extra|join('; ') }}" maxlength="400" autocomplete="off" placeholder="vd: Máy kêu lạch cạch khi kéo giấy"></label>
 <p class="group-label"><b>Dịch vụ có thể cần</b> <small class="mu">· bấm ô cấp để bật/tắt</small></p>
 <div data-slot="{{ p }}result" aria-live="polite">{{ result(r, p) }}</div>
 {% set rows_c = (m.options or {}).get('customs') or [] %}

@@ -123,7 +123,7 @@ def test_web_compose_save_and_convert_to_onsite_ticket(client, db, service_peopl
     assert 'Cần kỹ thuật xác nhận' in part and 'Sửa chữa bộ kéo giấy' not in part and '<html' not in part
     assert 'Minh Phát' in client.get('/hoi-gia/tim-khach?q=minh').text
     bad = client.post('/hoi-gia/luu', data=dict(csrf=csrf, model='Canon LBP 2900', noi='CUA_HANG'))
-    assert bad.status_code == 400 and 'Chọn ít nhất một hiện tượng' in bad.text
+    assert bad.status_code == 400 and 'ít nhất một hiện tượng' in bad.text
     r = client.post('/hoi-gia/luu', data=dict(csrf=csrf, model='Canon LBP 2900', ht='Kẹt giấy', noi='CUA_HANG', khach='KTD-000001',
                                              next='hen', text='sửa tay', text_edited=''), follow_redirects=False)
     row = db.scalars(select(QuickQuote)).one()
