@@ -15,7 +15,7 @@ from . import audit, stock_reservations
 from .errors import BusinessError
 from .inventory_catalogs import check_writer
 from .security import has_role
-from .models import PurchaseReturn, PurchaseReceipt, StockBalance, StockDoc, StockLedger, User, Warehouse
+from .models import PurchaseReturn, PurchaseReceipt, StockBalance, StockDoc, StockDocLine, StockLedger, User, Warehouse
 from .stock_docs import _transaction, snapshot
 
 ZERO = Decimal(0)
@@ -171,6 +171,39 @@ def _check_count_approver(session: Session, user: User, doc_id: int) -> None:
         raise BusinessError('FORBIDDEN', 'Phiếu kiểm kê cần giám đốc duyệt mới ghi sổ hoặc hủy.', status=403)
 
 
+def _check_count_lock(session: Session, doc: StockDoc, keys: set[tuple[str, str]]) -> None:
+    """TUẤN 22/12/2026: mã hàng đang có phiếu kiểm kê nháp (chờ GĐ duyệt) ở kho nào thì khóa xuất/nhập mã đó ở kho đó.
+
+    Phiếu KK ghi phần chênh lệch so với tồn lúc duyệt, nên xuất nhập chen giữa lúc đếm và lúc duyệt làm lệch sổ.
+    Chỉ khóa đúng mã hàng trên phiếu kiểm kê, mã khác và kho khác vẫn chạy bình thường.
+    """
+    if not keys:
+        return
+    wh_codes = {k[0] for k in keys}
+    rows = session.execute(
+        select(StockDoc.number, StockDoc.warehouse_code, StockDocLine.product_code, Warehouse.name)
+        .join(StockDocLine, StockDocLine.doc_id == StockDoc.id)
+        .join(Warehouse, Warehouse.code == StockDoc.warehouse_code)
+        .where(StockDoc.kind == 'KK', StockDoc.status == 'NHAP', StockDoc.id != doc.id,
+               StockDoc.warehouse_code.in_(wh_codes))
+        .order_by(StockDoc.id, StockDocLine.line_no)
+    ).all()
+    hits = [r for r in rows if (r.warehouse_code, r.product_code) in keys]
+    if not hits:
+        return
+    first = hits[0]
+    numbers = sorted({r.number for r in hits})
+    products = sorted({r.product_code for r in hits})
+    shown = ", ".join(products[:3]) + (f" và {len(products) - 3} mã khác" if len(products) > 3 else "")
+    raise BusinessError(
+        "COUNT_PENDING",
+        f"{shown} ở {first.name} đang kiểm kê (phiếu {', '.join(numbers)}) chờ giám đốc duyệt. "
+        "Giám đốc duyệt hoặc hủy phiếu kiểm kê trước, rồi mới xuất nhập mã này.",
+        {"warehouse": first.warehouse_code, "products": products, "count_docs": numbers},
+        status=409,
+    )
+
+
 def post(session: Session, user: User, doc_id: int, version: int | None) -> StockDoc:
     check_writer(user)
     _check_count_approver(session, user, doc_id)
@@ -214,6 +247,8 @@ def post_in_tx(session: Session, user: User, doc_id: int, version: int | None, *
     keys = {(doc.warehouse_code, line.product_code) for line in doc.lines}
     if doc.kind == "CK":
         keys |= {(doc.to_warehouse_code, line.product_code) for line in doc.lines}
+    if doc.kind != 'KK':
+        _check_count_lock(session, doc, keys)
     _post_moves(session, doc, _lock_balances(session, keys), pn_amounts, for_order_id)
     doc.status = "DA_GHI"
     doc.posted_by = user.id
@@ -267,6 +302,7 @@ def void_in_tx(session: Session, user: User, doc_id: int, reason: str, version: 
     _check_version(doc, version)
     before = snapshot(doc)
     rows = list(session.scalars(select(StockLedger).where(StockLedger.doc_id == doc.id).order_by(StockLedger.id.desc())))
+    _check_count_lock(session, doc, {(r.warehouse_code, r.product_code) for r in rows})
     balances = _lock_balances(session, {(r.warehouse_code, r.product_code) for r in rows})
     if _pending_disposition:
         from .pending_dispositions import restore_in_tx
