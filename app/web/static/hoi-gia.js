@@ -56,9 +56,10 @@
       .then(function (html) {
         if (current !== seq) return;
         var box = document.createElement('div'); box.innerHTML = html;
-        ['group', 'chips', 'result'].forEach(function (name) {
-          var part = box.querySelector('[data-part=' + name + ']'), slot = form.querySelector('[data-slot=' + name + ']');
-          if (part && slot) slot.innerHTML = part.innerHTML;
+        // Bản 3 đợt 2: mỗi máy có slot riêng (m0_group, m0_chips, m0_result…) + phụ phí chung (trip).
+        box.querySelectorAll('[data-part]').forEach(function (part) {
+          var slot = form.querySelector('[data-slot="' + part.dataset.part + '"]');
+          if (slot) slot.innerHTML = part.innerHTML;
         });
         var t = box.querySelector('[data-part=text]');
         if (t && edited.value !== '1') text.value = t.value;
@@ -66,8 +67,8 @@
       .catch(function () {});
   }
   form.addEventListener('change', function (event) {
-    var n = event.target.name || '';
-    if (n === 'ht' || n === 'noi' || n === 'model') refresh();
+    var n = (event.target.name || '').replace(/^m\d+_/, '');
+    if (n === 'ht' || n === 'noi' || n === 'model' || n === 'sl') refresh();
     else if (n === 'cap' || n === 'cach' || n === 'ghi_chu_in' || /^(gia|hm|ten|mt|bh|pten|pgia)_/.test(n)) {
       if (n === 'cap') event.target.closest('.hg-cb').classList.toggle('on', event.target.checked);
       refreshText();
@@ -108,9 +109,11 @@
     }
     refreshText();
   });
-  // Hạng mục ngoài bảng giá: thêm dòng, tối đa data-max.
-  var custBox = form.querySelector('[data-hg-customs]');
-  if (custBox) custBox.querySelector('[data-hg-cust-add]').addEventListener('click', function (event) {
+  // Hạng mục ngoài bảng giá (mỗi máy): thêm dòng, tối đa data-max.
+  form.addEventListener('click', function (event) {
+    var add = event.target.closest('[data-hg-cust-add]');
+    if (!add) return;
+    var custBox = add.closest('[data-hg-customs]');
     var list = custBox.querySelector('[data-hg-cust-list]'), rows = list.querySelectorAll('[data-hg-cust]');
     var max = parseInt(custBox.dataset.max, 10) || 5;
     if (rows.length >= max) return;
@@ -118,11 +121,43 @@
     row.querySelectorAll('input').forEach(function (el) { el.value = ''; });
     list.appendChild(row);
     row.querySelector('input').focus();
-    if (rows.length + 1 >= max) event.currentTarget.hidden = true;
+    if (rows.length + 1 >= max) add.hidden = true;
   });
-  form.querySelector('[data-hg-model]').addEventListener('input', function () {
+  form.addEventListener('input', function (event) {
+    if (!event.target.matches('[data-hg-model]')) return;
     clearTimeout(timer); timer = setTimeout(refresh, 400);
   });
+  // Bản 3 đợt 2 (mẫu duyệt 22/12/2026): + Thêm máy / Bỏ máy; mỗi máy tiền tố m{i}_ riêng.
+  var machines = form.querySelector('[data-hg-machines]'), tpl = form.querySelector('[data-hg-machine-tpl]');
+  var addMachine = form.querySelector('[data-hg-add-machine]');
+  function renumber() {
+    var list = machines.querySelectorAll('[data-hg-machine]');
+    list.forEach(function (m, k) {
+      m.querySelector('[data-hg-mno]').textContent = 'Máy ' + (k + 1);
+      m.querySelector('[data-hg-del-machine]').hidden = list.length < 2;
+    });
+    addMachine.hidden = list.length >= (parseInt(machines.dataset.max, 10) || 6);
+  }
+  if (machines && tpl && addMachine) {
+    addMachine.addEventListener('click', function () {
+      var used = [].map.call(machines.querySelectorAll('[data-hg-machine]'), function (m) { return parseInt(m.dataset.p.slice(1), 10); });
+      var i = used.length ? Math.max.apply(null, used) + 1 : 0;
+      var holder = document.createElement('div');
+      holder.innerHTML = tpl.innerHTML.split('__I__').join(String(i));
+      var block = holder.firstElementChild;
+      machines.appendChild(block);
+      renumber();
+      block.querySelector('[data-hg-model]').focus();
+    });
+    form.addEventListener('click', function (event) {
+      var del = event.target.closest('[data-hg-del-machine]');
+      if (!del || machines.querySelectorAll('[data-hg-machine]').length < 2) return;
+      del.closest('[data-hg-machine]').remove();
+      renumber();
+      refresh();
+    });
+    renumber();
+  }
 
   // Khách (không bắt buộc): gõ tìm, bấm chọn.
   var find = form.querySelector('[data-hg-find]'), options = form.querySelector('[data-hg-options]');

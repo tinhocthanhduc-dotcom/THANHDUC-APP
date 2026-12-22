@@ -2989,6 +2989,9 @@ class QuickQuote(Base):
     # 0134 Hỏi giá sửa bản 3 đợt 1: ghi chú in trên báo giá; lựa chọn sửa dòng (tên in, mô tả, BH, thứ tự, bỏ dòng, phí).
     print_note: Mapped[str] = mapped_column(Text, default='', server_default='')
     line_edits: Mapped[dict] = mapped_column(JSONB, default=dict, server_default='{}')
+    # 0135 bản 3 đợt 2: nhiều máy một báo giá (mỗi máy model/hiện tượng/số lượng/sửa dòng; lines gắn "may") + mẫu in đã chụp.
+    machines: Mapped[list] = mapped_column(JSONB, default=list, server_default='[]')
+    template: Mapped[dict] = mapped_column(JSONB, default=dict, server_default='{}')
 
 
 class RepairInspection(Base):

@@ -142,7 +142,7 @@ def test_web_edit_print_and_public_link(client, db, service_people, monkeypatch)
     # Giám đốc thấy ô sửa giá.
     monkeypatch.undo()
     service_login(client, p['director'])
-    assert f'name="gia_{fuser.id}_2"' in client.get(f'/hoi-gia/{row.id}/sua').text
+    assert f'name="m0_gia_{fuser.id}_2"' in client.get(f'/hoi-gia/{row.id}/sua').text
     for role in ('technician', 'warehouse'):
         web_login(client, p[role])
         assert client.get(f'/hoi-gia/{row.id}/in', follow_redirects=False).status_code == 403

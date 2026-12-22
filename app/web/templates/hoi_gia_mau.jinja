@@ -1,0 +1,64 @@
+{% extends "base.jinja" %}
+{% import '_ui.jinja' as ui %}
+{% block title %}Mẫu báo giá · Hỏi giá sửa{% endblock %}
+{% block main %}<div class="page-wide hg-page">
+{# Bản 3 đợt 2 (mẫu duyệt 22/12/2026): mẫu báo giá chung, chỉ giám đốc. Phiếu lưu/sửa sau đó in theo mẫu mới; phiếu đã lưu trước giữ mẫu cũ. #}
+{% call ui.page_head('Mẫu báo giá', sub='Hỏi giá sửa · in A4 và link khách. Phiếu đã gửi giữ mẫu lúc lưu.', back='/hoi-gia') %}{% endcall %}
+{% if saved %}{{ ui.toast('Đã lưu mẫu báo giá') }}{% endif %}
+{% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}"><b>Chưa lưu được.</b> {{ error }}</p>{% endif %}
+<form method="post" action="/hoi-gia/mau" class="pnz-two hg-two" data-hg-tpl>
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
+<div class="hg-main">
+<section class="card hg-card"><h2 class="qf-h">Đầu trang</h2>
+<label><b>Tiêu đề</b><input name="title" value="{{ tpl.title }}" maxlength="120" required></label>
+<label><b>Dòng phụ</b><input name="subtitle" value="{{ tpl.subtitle }}" maxlength="200"></label>
+<label class="hg-days"><b>Hiệu lực (ngày)</b><input name="days" value="{{ tpl.days }}" inputmode="numeric" maxlength="2" required></label>
+</section>
+<section class="card hg-card"><h2 class="qf-h">Giải thích cấp sửa</h2>
+<label class="hg-check"><input type="checkbox" name="show_levels" value="1" {% if tpl.show_levels %}checked{% endif %}> In khung giải thích cấp</label>
+<div class="hg-tpl-levels">{% for k in level_keys %}<label><b>{{ level_short[k] }}{% if k != 'CH' %} · {{ level_hint[k] }}{% endif %}</b><textarea name="level_{{ k }}" rows="2" maxlength="200">{{ tpl.levels[k] }}</textarea></label>{% endfor %}</div>
+</section>
+<section class="card hg-card"><h2 class="qf-h">Điều khoản</h2>
+<div class="hg-terms-list" data-hg-terms data-max="{{ max_terms }}">{% for t in (tpl.terms or ['']) %}<div class="hg-term" data-hg-term><span class="hg-term-no" data-hg-term-no>{{ loop.index }}</span><label class="sr-only">Điều khoản {{ loop.index }}</label><textarea name="term" rows="2" maxlength="400">{{ t }}</textarea>
+<div class="hg-term-acts"><button type="button" class="hg-ico" data-hg-term-up aria-label="Lên">↑</button><button type="button" class="hg-ico" data-hg-term-down aria-label="Xuống">↓</button><button type="button" class="hg-ico hg-hide" data-hg-term-del>Xóa</button></div></div>{% endfor %}</div>
+<button type="button" class="btn btn-ghost bg-small" data-hg-term-add>+ Thêm điều khoản</button>
+<p class="hint">Ghi <b>{hạn}</b> trong điều khoản, app tự thay bằng ngày hết hiệu lực của từng báo giá.</p>
+</section>
+<section class="card hg-card"><h2 class="qf-h">Dòng ghi chú dưới bảng giá</h2>
+<label class="sr-only" for="hg-table-note">Dòng ghi chú dưới bảng giá</label><textarea id="hg-table-note" name="table_note" rows="2" maxlength="400">{{ tpl.table_note }}</textarea>
+</section>
+</div>
+<aside class="pnz-side"><section class="card next-box" aria-label="Lưu mẫu"><span class="nb-who">Lưu mẫu · giám đốc</span>
+<button class="btn btn-ok pnz-full">Lưu mẫu</button>
+{% if latest %}<a class="btn btn-ghost pnz-full" href="/hoi-gia/{{ latest.id }}/in">Xem bản in gần nhất ({{ latest.number }})</a>{% endif %}
+<button class="btn btn-ghost pnz-full" name="reset" value="1" formnovalidate data-service-confirm="Về mẫu gốc? Mẫu anh đã sửa sẽ mất.">Về mẫu gốc</button>
+<p class="hint">Mỗi lần lưu ghi nhật ký. Báo giá lưu hoặc sửa sau đó in theo mẫu này; bản in gần nhất cần bấm Sửa phiếu → Lưu để lấy mẫu mới.</p>
+</section></aside>
+</form>
+<script>
+(function () {
+  var box = document.querySelector('[data-hg-terms]');
+  if (!box) return;
+  function renumber() { box.querySelectorAll('[data-hg-term-no]').forEach(function (el, k) { el.textContent = k + 1; }); }
+  document.querySelector('[data-hg-term-add]').addEventListener('click', function () {
+    var rows = box.querySelectorAll('[data-hg-term]');
+    if (rows.length >= (parseInt(box.dataset.max, 10) || 12)) return;
+    var row = rows[rows.length - 1].cloneNode(true);
+    row.querySelector('textarea').value = '';
+    box.appendChild(row); renumber(); row.querySelector('textarea').focus();
+  });
+  box.addEventListener('click', function (e) {
+    var row = e.target.closest('[data-hg-term]');
+    if (!row) return;
+    if (e.target.closest('[data-hg-term-del]')) {
+      if (box.querySelectorAll('[data-hg-term]').length > 1) row.remove(); else row.querySelector('textarea').value = '';
+    } else if (e.target.closest('[data-hg-term-up]') && row.previousElementSibling) {
+      box.insertBefore(row, row.previousElementSibling);
+    } else if (e.target.closest('[data-hg-term-down]') && row.nextElementSibling) {
+      box.insertBefore(row.nextElementSibling, row);
+    }
+    renumber();
+  });
+})();
+</script>
+</div>{% endblock %}

@@ -12,13 +12,7 @@
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
 <div class="hg-main">
 <section class="card hg-card">
-<label><b>Model máy</b><input name="model" value="{{ d.model }}" list="hg-models" placeholder="vd: Canon LBP 2900" autocomplete="off" required maxlength="160" data-hg-model></label>
 <datalist id="hg-models">{% for n in model_names %}<option value="{{ n }}">{% endfor %}</datalist>
-<div data-slot="group">{{ part.model_info() }}</div>
-<p class="group-label"><b>Hiện tượng khách kể</b></p>
-<div data-slot="chips">{{ part.chips() }}</div>
-<p class="group-label"><b>Sửa ở đâu</b></p>
-<div class="seg hg-seg">{% for k, label in places.items() %}<label><input type="radio" name="noi" value="{{ k }}" {% if d.noi == k %}checked{% endif %}><span>{{ label }}{% if k == 'TAN_NOI' %} (+ phí đi lại){% endif %}</span></label>{% endfor %}</div>
 <p class="group-label"><b>Khách</b> <span class="hint">(không bắt buộc)</span></p>
 <div class="hg-picker" data-hg-picker>
 <input type="hidden" name="khach" value="{{ d.khach }}" data-hg-khach>
@@ -28,23 +22,19 @@
 <div data-hg-warn="/hoi-gia/bao-gia-dang-cho" aria-live="polite">{% include '_hoi_gia_dang_cho.jinja' %}</div>
 </div>
 <label>Hoặc ghi tên, số điện thoại người hỏi<input name="lien_he" value="{{ d.lien_he }}" maxlength="200" placeholder="vd: Anh Nam 0909…"></label>
-<label>Ghi chú thêm<input name="ghi_chu" value="{{ d.ghi_chu }}" maxlength="2000" placeholder="vd: máy dùng 3 năm, đã thay mực"></label>
+<p class="group-label"><b>Sửa ở đâu</b></p>
+<div class="seg hg-seg">{% for k, label in places.items() %}<label><input type="radio" name="noi" value="{{ k }}" {% if d.noi == k %}checked{% endif %}><span>{{ label }}{% if k == 'TAN_NOI' %} (+ phí đi lại){% endif %}</span></label>{% endfor %}</div>
+<label>Ghi chú thêm <small class="mu">(nội bộ, không in)</small><input name="ghi_chu" value="{{ d.ghi_chu }}" maxlength="2000" placeholder="vd: máy dùng 3 năm, đã thay mực"></label>
 <noscript><button class="btn btn-ghost" formmethod="get" formaction="/hoi-gia/moi" formnovalidate>Xem giá</button></noscript>
 </section>
-<section class="card hg-card"><h2 class="qf-h">Dịch vụ có thể cần <small class="mu">· bấm ô cấp để bật/tắt</small></h2>
-<div data-slot="result" aria-live="polite">{{ part.result() }}</div>
+{# Bản 3 đợt 2 (mẫu duyệt 22/12/2026): nhiều máy một báo giá, mỗi máy một khung. #}
+<div class="hg-machines" data-hg-machines data-max="{{ max_machines }}">{% for m, r, names in mrows %}{{ part.machine(m, r, loop.index, names, m.p) }}{% endfor %}</div>
+<button type="button" class="btn btn-new pnz-full hg-add" data-hg-add-machine {% if mrows|length >= max_machines %}hidden{% endif %}>+ Thêm máy</button>
+<template data-hg-machine-tpl>{{ part.machine(dict(model='', ht=[], sl=1, options={}), dict(symptoms=[], lines=[], check_fees=[]), 0, blank_chips, 'm__I___') }}</template>
+<section class="card hg-card"><h2 class="qf-h">Phí chung và cách ghi giá</h2>
+<div data-slot="trip" aria-live="polite">{{ part.trip(q.trip_fees) }}</div>
 <p class="group-label"><b>Cách ghi giá trong tin</b></p>
 <div class="seg hg-seg">{% for k, label in modes.items() %}<label><input type="radio" name="cach" value="{{ k }}" {% if mode == k %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</div>
-</section>
-<section class="card hg-card" data-hg-customs data-max="{{ max_custom }}"><h2 class="qf-h">Hạng mục ngoài bảng giá <small class="mu">· tự nhập, giá gồm VAT</small></h2>
-{% set rows_c = customs if customs else [] %}
-<div class="hg-cust-list" data-hg-cust-list>{% for c in rows_c + ([{}] if rows_c|length < max_custom else []) %}
-<div class="hg-cust" data-hg-cust><label>Tên việc sửa<input name="hm_ten" value="{{ c.name or '' }}" maxlength="200" placeholder="vd: Thay cụm scan (mặt kính + cáp)"></label>
-<label>Giá gồm VAT<input name="hm_gia" value="{{ money(c.price) if c.price else '' }}" inputmode="numeric" data-money placeholder="0"></label>
-<label>Bảo hành (tháng)<input name="hm_bh" value="{{ c.warranty if c.warranty else '' }}" inputmode="numeric" maxlength="2" placeholder="0"></label>
-<label class="hg-cust-desc">Mô tả ngắn <small class="mu">(in dòng nhỏ dưới tên)</small><input name="hm_mt" value="{{ c.desc or '' }}" maxlength="300" placeholder="vd: Hộp mực tương thích Canon 052"></label></div>{% endfor %}</div>
-<button type="button" class="btn btn-ghost" data-hg-cust-add {% if rows_c|length + 1 >= max_custom %}hidden{% endif %}>+ Thêm hạng mục</button>
-<p class="hint">Dùng khi bảng giá chưa có việc này. Lịch sử ghi rõ "ngoài bảng giá" để kỹ thuật bổ sung vào bảng giá chung sau.</p>
 </section>
 <section class="card hg-card"><h2 class="qf-h">Ghi chú in trên báo giá <small class="mu">· riêng phiếu này, không bắt buộc</small></h2>
 <label class="sr-only" for="hg-ghi-chu-in">Ghi chú in trên báo giá</label>

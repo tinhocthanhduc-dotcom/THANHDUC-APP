@@ -132,8 +132,9 @@ def quick_quote_totals(lines) -> tuple[int | None, int | None]:
             continue
         lo = ln.get('low', ln.get('price'))
         hi = ln.get('high', ln.get('price'))
+        qty = ln.get('qty') if isinstance(ln.get('qty'), int) and ln.get('qty') > 0 else 1  # nhiều máy: giá mỗi máy × số lượng
         if isinstance(lo, (int, float)) and isinstance(hi, (int, float)):
-            low, high, found = low + int(lo), high + int(hi), True
+            low, high, found = low + int(lo) * qty, high + int(hi) * qty, True
     return (low, high) if found else (None, None)
 
 

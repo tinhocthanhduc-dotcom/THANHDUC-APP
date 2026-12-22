@@ -6204,3 +6204,26 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 }
 .hg-row-acts { display: flex; gap: 2px; margin-left: -6px; }
 .hg-row-acts .hg-ico { min-height: 32px; padding: 2px 6px; font-size: .85rem; }
+/* Hỏi giá sửa bản 3 đợt 2: nhiều máy + mẫu báo giá chung. */
+.hg-machine { border: 2px solid var(--accent); }
+.hg-mhead { display: grid; grid-template-columns: auto minmax(0, 1fr) 96px auto; gap: 8px; align-items: end; }
+.hg-mno { background: var(--accent); color: #fff; border-radius: 999px; padding: 4px 12px; font-weight: 800; align-self: center; white-space: nowrap; }
+.hg-mhead .hg-del { color: var(--danger, #b91c1c); }
+.hg-mtitle { margin: 12px 0 4px; font-size: 1rem; color: var(--accent); }
+.hg-add { margin-bottom: 14px; }
+.hg-tpl-levels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.hg-term { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 6px; align-items: start; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.hg-term-no { font-weight: 800; padding-top: 10px; text-align: center; }
+.hg-term-acts { display: flex; }
+.hg-days input { max-width: 120px; }
+.hg-check { display: flex; gap: 8px; align-items: center; font-weight: 700; }
+.hg-check input { width: 20px; height: 20px; }
+@media (max-width: 760px) {
+  .hg-mhead { grid-template-columns: auto minmax(0, 1fr); }
+  .hg-mhead .hg-mmodel { grid-column: 1 / -1; grid-row: 2; }
+  .hg-mhead .hg-sl { grid-row: 3; }
+  .hg-mhead .hg-del { grid-row: 1; grid-column: 2; justify-self: end; }
+  .hg-tpl-levels { grid-template-columns: minmax(0, 1fr); }
+  .hg-term { grid-template-columns: 22px minmax(0, 1fr); }
+  .hg-term-acts { grid-column: 2; }
+}
