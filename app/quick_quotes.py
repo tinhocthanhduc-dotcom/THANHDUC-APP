@@ -667,14 +667,42 @@ def text_is_custom(row: QuickQuote) -> bool:
 def machine_groups(row: QuickQuote) -> list[dict]:
     """Nhóm dòng đã lưu theo máy cho màn chi tiết và bản in. Phiếu một máy: một nhóm, không tiêu đề máy."""
     if not row.machines:
-        return [dict(title='', lines=[ln for ln in row.lines if not ln.get('fee') or _fee_kind(ln) == 'check'], qty=1)]
+        return [dict(title='', label='', lines=[ln for ln in row.lines if not ln.get('fee') or _fee_kind(ln) == 'check'], qty=1)]
     out = []
     for i, m in enumerate(row.machines):
         qty = m.get('qty') or 1
         title = f"Máy {i + 1} · {m['model']}" + (f' × {qty} máy (giá mỗi máy)' if qty > 1 else '')
         sym = '; '.join(m.get('symptoms') or [])
-        out.append(dict(title=title + (f' · {sym}' if sym else ''), lines=[ln for ln in row.lines if ln.get('may') == i], qty=qty))
+        out.append(dict(title=title + (f' · {sym}' if sym else ''), label=f"Máy {i + 1} · {m['model']}",
+                        lines=[ln for ln in row.lines if ln.get('may') == i], qty=qty))
     return out
+
+
+def ex_vat(price) -> int:
+    """Giá chưa VAT từ giá gồm VAT (làm tròn đồng), chỉ để hiện trên bản in/link khách."""
+    from .config import DEFAULT_VAT_RATE
+    base = 100 + DEFAULT_VAT_RATE
+    return (int(price or 0) * 200 + base) // (2 * base)
+
+
+def vat_total(row: QuickQuote) -> dict | None:
+    """Khung tổng tiền trên bản in (TUẤN 22/12/2026 "mẫu in chưa thể hiện VAT"): chỉ khi mỗi dịch vụ một giá (một cấp),
+    cộng dịch vụ + hạng mục ngoài (× số lượng máy) + phụ phí tận nơi; phí kiểm tra không cộng (miễn khi đồng ý sửa).
+    Còn dòng nhiều cấp/khoảng giá thì không có khung tổng, mỗi ô giá vẫn ghi giá chưa VAT."""
+    from .config import DEFAULT_VAT_RATE
+    total = 0
+    work = [ln for ln in row.lines if not ln.get('fee')]
+    for ln in row.lines:
+        if work and ln.get('fee') and _fee_kind(ln) == 'check':
+            continue  # phí kiểm tra miễn khi khách đồng ý sửa: tổng sửa không cộng
+        if not ln.get('fee') and not ln.get('custom') and not (ln.get('ok') and ln.get('low') is not None and ln.get('low') == ln.get('high')):
+            return None
+        price = ln['price'] if (ln.get('fee') or ln.get('custom')) else ln['low']
+        total += int(price or 0) * (int(ln.get('qty') or 1) if ln.get('may') is not None else 1)
+    if not total:
+        return None
+    ex = ex_vat(total)
+    return dict(total=total, ex=ex, vat=total - ex, rate=DEFAULT_VAT_RATE)
 
 
 def trip_lines(row: QuickQuote) -> list[dict]:
