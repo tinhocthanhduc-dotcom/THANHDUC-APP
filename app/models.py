@@ -2986,6 +2986,9 @@ class QuickQuote(Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     edits: Mapped[int] = mapped_column(Integer, default=0, server_default='0')
+    # 0134 Hỏi giá sửa bản 3 đợt 1: ghi chú in trên báo giá; lựa chọn sửa dòng (tên in, mô tả, BH, thứ tự, bỏ dòng, phí).
+    print_note: Mapped[str] = mapped_column(Text, default='', server_default='')
+    line_edits: Mapped[dict] = mapped_column(JSONB, default=dict, server_default='{}')
 
 
 class RepairInspection(Base):

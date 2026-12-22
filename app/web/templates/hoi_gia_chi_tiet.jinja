@@ -27,8 +27,9 @@
 {% elif svc_lines %}<div class="table-scroll"><table class="list-table hg-table"><thead><tr><th>Dịch vụ</th><th class="num">Giá tham khảo</th></tr></thead><tbody>
 {% for ln in svc_lines %}<tr><td>{{ ln.name }} <small class="mu">· {{ levels_text(ln) }}</small></td><td class="num">{% if ln.ok %}<b>{{ range_text(ln) }}</b>{% else %}<span class="badge b-cho">Cần kỹ thuật xác nhận</span>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>{% elif not cust_lines %}<p class="hint">Chưa có giá: cần kỹ thuật xác nhận.</p>{% endif %}
-{% for c in cust_lines %}<p class="hg-fee">+ <b>{{ c.name }}</b> <small class="mu">· ngoài bảng giá{% if c.warranty %} · BH {{ c.warranty }} tháng{% endif %}</small>: <b>{{ money(c.price) }}</b></p>{% endfor %}
+{% for c in cust_lines %}<p class="hg-fee">+ <b>{{ c.name }}</b> <small class="mu">· ngoài bảng giá{% if c.warranty %} · BH {{ c.warranty }} tháng{% endif %}</small>: <b>{{ money(c.price) }}</b>{% if c.desc %}<span class="lt-sub">{{ c.desc }}</span>{% endif %}</p>{% endfor %}
 {% for f in row.lines if f.fee %}<p class="hg-fee">{{ f.name }}: <b>{{ money(f.price) }}</b></p>{% endfor %}
+{% if row.print_note %}<p class="hg-fee"><b>Ghi chú in trên báo giá:</b> {{ row.print_note }}</p>{% endif %}
 {% if grid_lines %}<p class="hint">Ô xanh là cấp đã báo khách; ô viền tím là giá giám đốc sửa riêng cho phiếu (giá bảng gạch ngang).</p>{% endif %}
 </section>
 </div>

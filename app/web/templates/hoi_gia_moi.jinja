@@ -41,16 +41,22 @@
 <div class="hg-cust-list" data-hg-cust-list>{% for c in rows_c + ([{}] if rows_c|length < max_custom else []) %}
 <div class="hg-cust" data-hg-cust><label>Tên việc sửa<input name="hm_ten" value="{{ c.name or '' }}" maxlength="200" placeholder="vd: Thay cụm scan (mặt kính + cáp)"></label>
 <label>Giá gồm VAT<input name="hm_gia" value="{{ money(c.price) if c.price else '' }}" inputmode="numeric" data-money placeholder="0"></label>
-<label>Bảo hành (tháng)<input name="hm_bh" value="{{ c.warranty if c.warranty else '' }}" inputmode="numeric" maxlength="2" placeholder="0"></label></div>{% endfor %}</div>
+<label>Bảo hành (tháng)<input name="hm_bh" value="{{ c.warranty if c.warranty else '' }}" inputmode="numeric" maxlength="2" placeholder="0"></label>
+<label class="hg-cust-desc">Mô tả ngắn <small class="mu">(in dòng nhỏ dưới tên)</small><input name="hm_mt" value="{{ c.desc or '' }}" maxlength="300" placeholder="vd: Hộp mực tương thích Canon 052"></label></div>{% endfor %}</div>
 <button type="button" class="btn btn-ghost" data-hg-cust-add {% if rows_c|length + 1 >= max_custom %}hidden{% endif %}>+ Thêm hạng mục</button>
 <p class="hint">Dùng khi bảng giá chưa có việc này. Lịch sử ghi rõ "ngoài bảng giá" để kỹ thuật bổ sung vào bảng giá chung sau.</p>
+</section>
+<section class="card hg-card"><h2 class="qf-h">Ghi chú in trên báo giá <small class="mu">· riêng phiếu này, không bắt buộc</small></h2>
+<label class="sr-only" for="hg-ghi-chu-in">Ghi chú in trên báo giá</label>
+<textarea id="hg-ghi-chu-in" name="ghi_chu_in" rows="3" maxlength="1000" placeholder="vd: Ưu tiên sửa trong ngày nếu khách gửi máy trước 10:00." data-hg-note>{{ d.get('ghi_chu_in', '') }}</textarea>
+<p class="hint">In dưới bảng giá (bản A4 và link khách) và thêm vào tin Zalo.</p>
 </section>
 </div>
 <aside class="pnz-side">
 <section class="card hg-card"><h2 class="qf-h">Tin Zalo gửi khách</h2>
 <input type="hidden" name="text_edited" value="{{ '1' if d.get('text_edited') == '1' else '' }}" data-hg-edited>
 <textarea name="text" class="tg-box hg-box" rows="10" maxlength="2000" data-hg-text placeholder="Chọn model và hiện tượng, app soạn sẵn tin.">{{ text }}</textarea>
-<p class="hint" data-hg-reset hidden>Anh/chị đã sửa tin, đổi lựa chọn sẽ không soạn lại. <button type="button" class="link" data-hg-reset-btn>Soạn lại theo giá</button></p>
+<p class="hint" data-hg-reset {% if d.get('text_edited') != '1' %}hidden{% endif %}>Anh/chị đã sửa tin, đổi lựa chọn sẽ không soạn lại. <button type="button" class="link" data-hg-reset-btn>Soạn lại theo giá</button></p>
 {% if row %}<p class="hint">Link báo giá chi tiết (in/PDF) giữ ở cuối tin.</p></section>
 <section class="card next-box" aria-label="Lưu thay đổi"><span class="nb-who">Lưu thay đổi</span>
 <button class="btn btn-ok pnz-full">Lưu phiếu</button><a class="btn btn-ghost pnz-full" href="/hoi-gia/{{ row.id }}">Hủy, quay lại</a>
