@@ -97,7 +97,7 @@ def test_web_edit_keeps_hand_text_and_prints_desc(client, db, service_people):  
     # Mở Sửa phiếu khi tin chưa sửa tay: app soạn lại theo giá, khung báo "đã sửa tin" ẩn.
     page = client.get(f'/hoi-gia/{row.id}/sua').text
     assert 'name="ghi_chu_in"' in page and 'Giá cho 3 máy.' in page and 'name="text_edited" value=""' in page
-    assert "data-hg-edit" in page and 'name="phi_id"' in page and 'value="Hộp mực tương thích"' in page
+    assert "data-hg-edit" in page and 'name="m0_phi_id"' in page and 'value="Hộp mực tương thích"' in page
     # Lưu tin sửa tay rồi mở Sửa phiếu: giữ đúng tin, lưu lại không bị soạn mới.
     hand = 'Dạ anh, bên em báo giá sửa máy Canon LBP 2900 như sau ạ.'
     assert client.post(f'/hoi-gia/{row.id}/luu-tin', data=dict(csrf=csrf, text=hand), follow_redirects=False).status_code == 303
@@ -114,6 +114,6 @@ def test_web_edit_keeps_hand_text_and_prints_desc(client, db, service_people):  
     pr = client.get(f'/hoi-gia/{row.id}/in').text
     assert 'Hộp mực tương thích' in pr and 'Giá cho 3 máy.' in pr
     # Điều phối không thấy ô giá phụ phí; giám đốc thấy.
-    assert 'name="pgia_' not in client.get(f'/hoi-gia/{row.id}/sua').text
+    assert 'name="m0_pgia_' not in client.get(f'/hoi-gia/{row.id}/sua').text
     web_login(client, p['director'])
-    assert 'name="pgia_' in client.get(f'/hoi-gia/{row.id}/sua').text
+    assert 'name="m0_pgia_' in client.get(f'/hoi-gia/{row.id}/sua').text

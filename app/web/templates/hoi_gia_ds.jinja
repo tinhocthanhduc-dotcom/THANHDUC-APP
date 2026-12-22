@@ -3,7 +3,7 @@
 {% block title %}Hỏi giá sửa{% endblock %}
 {% block main %}<div class="page-wide hg-page">
 {# Báo giá nhanh (mẫu B1 14/11/2026): khách hỏi giá sửa khi chưa gửi máy. #}
-{% call ui.page_head('Hỏi giá sửa', sub='Báo giá nhanh khi khách chưa gửi máy. Giá tham khảo gồm VAT lấy từ Bảng giá.') %}<a class="btn btn-new" href="/cac-bao-gia/tao">+ Tạo báo giá</a>{% endcall %}
+{% call ui.page_head('Hỏi giá sửa', sub='Báo giá nhanh khi khách chưa gửi máy. Giá tham khảo gồm VAT lấy từ Bảng giá.') %}{% if director %}<a class="btn btn-ghost" href="/hoi-gia/mau">Mẫu báo giá</a>{% endif %}<a class="btn btn-new" href="/cac-bao-gia/tao">+ Tạo báo giá</a>{% endcall %}
 {{ ui.hub_tabs(hub|default([]), 'Báo giá') }}
 {{ ui.list_tabs(tabs) }}
 {% call ui.list_bar('/hoi-gia', q, 'Tìm số HG, model, khách, hiện tượng…') %}<input type="hidden" name="view" value="{{ view }}">{% endcall %}
