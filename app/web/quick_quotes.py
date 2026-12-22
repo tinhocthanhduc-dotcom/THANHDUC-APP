@@ -41,7 +41,13 @@ class _Prefixed:
 
 def _machine(src, i: int) -> dict:
     get = src.get
-    return dict(i=i, p=f'm{i}_', model=str(get('model', '') or '')[:160], ht=[str(v)[:200] for v in src.getlist('ht')][:qq.MAX_SYMPTOMS],
+    ht = [str(v)[:200] for v in src.getlist('ht')]
+    # Hiện tượng gõ tay (TUẤN 22/12/2026): tách theo ; , hoặc xuống dòng, bỏ trùng với ô đã bấm.
+    for t in re.split(r'[;,\n]', str(get('ht_khac', '') or '')[:400]):
+        t = ' '.join(t.split())[:200]
+        if t and t.lower() not in [h.lower() for h in ht]:
+            ht.append(t)
+    return dict(i=i, p=f'm{i}_', model=str(get('model', '') or '')[:160], ht=ht[:qq.MAX_SYMPTOMS],
                 sl=min(max(qq._int(get('sl')) or 1, 1), qq.MAX_QTY), options=qq.parse_options(src))
 
 

@@ -6227,3 +6227,5 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
   .hg-term { grid-template-columns: 22px minmax(0, 1fr); }
   .hg-term-acts { grid-column: 2; }
 }
+.hg-htk { display: block; margin: 8px 0 4px; }
+.hg-htk input { margin-top: 4px; }
