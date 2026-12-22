@@ -119,3 +119,35 @@ def test_web_multi_form_print_and_template_page(client, db, service_people):  # 
     assert r.status_code == 303
     r = client.post('/hoi-gia/mau', data={'csrf': csrf, 'title': 'BÁO GIÁ THỬ', 'days': '0'})
     assert r.status_code == 400 and 'BAD_DAYS' in r.text
+
+
+def test_multi_quote_to_intake_one_ticket_per_machine(client, db, service_people):  # noqa: F811
+    """TUẤN 22/12/2026: chuyển báo giá nhiều máy sang Nhận đơn thì tự tách, mỗi máy thật một phiếu, lỗi riêng từng máy."""
+    from app.models import ServiceTicket
+    from test_web import service_form
+    p = service_people
+    setup_book(db, p['director'])
+    csrf = service_login(client, p['dispatcher'])
+    data = {'csrf': csrf, 'noi': 'TAN_NOI', 'khach': 'KTD-000001', 'next': 'hen', 'cach': 'KHOANG', 'm0_model': 'Canon LBP 2900',
+            'm0_ht': ['Kẹt giấy'], 'm0_sl': '2', 'm1_model': 'Canon LBP 6230dn', 'm1_ht': ['In mờ'], 'm1_sl': '1'}
+    r = client.post('/hoi-gia/luu', data=data, follow_redirects=False)
+    row = db.scalars(select(QuickQuote)).one()
+    assert r.status_code == 303 and r.headers['location'] == f'/dich-vu/moi?hg={row.id}'
+    nm = qq.ticket_machines(row)
+    assert [m['q'] for m in nm] == ['Canon LBP 2900', 'Canon LBP 2900', 'Canon LBP 6230dn']
+    form = client.get(r.headers['location']).text
+    assert 'đã điền sẵn <b>3 máy</b>' in form and form.count('name="nm_idx"') == 4  # 3 khung + 1 khung mẫu
+    assert 'Canon LBP 6230dn: In mờ. (Báo giá nhanh' in form
+    # Đổi khách: khung máy vẫn giữ.
+    assert 'đã điền sẵn <b>3 máy</b>' in client.get(f'/dich-vu/chon-khach?customer_code=KTD-000001&hg={row.id}').text
+    post = service_form(csrf, hg=str(row.id), symptom=qq.ticket_symptom(row), create_machine='1',
+                        nm_idx=['0', '1', '2'], nm_serial=['SN-HGM-1', 'SN-HGM-2', ''], nm_product_q=[m['q'] for m in nm],
+                        nm_product_code=['', '', ''], nm_no_serial=['2'], nm_own=[m['own'] for m in nm])
+    ok = client.post('/dich-vu/moi', data=post, follow_redirects=False)
+    assert ok.status_code == 303, ok.text[:400]
+    tickets = db.scalars(select(ServiceTicket).order_by(ServiceTicket.id)).all()
+    assert len(tickets) == 3 and tickets[0].serial == 'SN-HGM-1'
+    assert tickets[2].symptom.startswith('Canon LBP 6230dn: In mờ.') and tickets[0].symptom.startswith('Canon LBP 2900: Kẹt giấy.')
+    db.expire_all()
+    row = db.get(QuickQuote, row.id)
+    assert row.status == 'CHUYEN_PHIEU' and row.ticket_id == tickets[0].id
