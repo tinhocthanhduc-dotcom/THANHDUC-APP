@@ -640,7 +640,8 @@ def transition_in_tx(session: Session, user: User, t: ServiceTicket, to_status: 
         from .attachments import has_visible  # attachments cũng dùng module này
 
         from .service_workshop import check_handover_record
-        check_handover_record(session,t)
+        # TUẤN 23/12: khách tới lấy tại quầy không bắt buộc ảnh trả máy.
+        if not counter:check_handover_record(session,t)
         # TUẤN 18/12: Mực định kỳ bắt buộc ít nhất 1 ảnh phiếu giao (cùng ô ảnh SAU, cho nhiều ảnh); các loại sửa khác bắt ảnh SAU.
         if t.declined_at is None and not has_visible(session, "service_ticket", t.id, "SAU"):
             raise BusinessError("PHOTO_REQUIRED", "Phải chụp ít nhất một ảnh phiếu giao mực trước khi hoàn thành."

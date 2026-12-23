@@ -94,7 +94,7 @@ def test_counter_return_completes_reports_receipt_and_keeps_debt(db, shop):
     assert db.query(ServiceVisit).filter_by(ticket_id=t.id).count() == 0 and t.repaired_by == p['other_tech'].id
 
 
-@pytest.mark.parametrize('case,code', [('photo', 'PHOTO_REQUIRED'), ('partial', 'BAD_PARTIAL_AMOUNT'), ('missing', 'MISSING_ACCESSORIES'),
+@pytest.mark.parametrize('case,code', [('partial', 'BAD_PARTIAL_AMOUNT'), ('missing', 'MISSING_ACCESSORIES'),
                                        ('early', 'BAD_STATUS'), ('technician', 'FORBIDDEN')])
 def test_counter_return_failures_roll_back(db, shop, case, code):
     p, eq = shop
@@ -102,10 +102,18 @@ def test_counter_return_failures_roll_back(db, shop, case, code):
     if case != 'early':repair(db, p, t)
     before = (t.status, eq.custody_location, db.query(SalesReceipt).count(), db.query(EquipmentCustody).count())
     error(code, give_back, db, p, t, eq, who='technician' if case == 'technician' else 'sales', mode='PARTIAL' if case == 'partial' else 'FULL',
-          partial='432.000', photo=case != 'photo', accessories=() if case == 'missing' else ('DAY_NGUON',))
+          partial='432.000', accessories=() if case == 'missing' else ('DAY_NGUON',))
     db.expire_all()
     assert (t.status, eq.custody_location, db.query(SalesReceipt).count(), db.query(EquipmentCustody).count()) == before
 
+
+def test_counter_return_without_photo_is_allowed(db, shop):
+    """TUẤN 23/12: khách tới lấy tại quầy không bắt buộc ảnh trả máy."""
+    p, eq = shop
+    t = receive(db, p);repair(db, p, t)
+    give_back(db, p, t, eq, photo=False)
+    assert t.status == 'DA_DONG' and eq.custody_location == 'TAI_KHACH'
+    assert db.scalar(select(SalesReceipt.amount).where(SalesReceipt.ticket_id == t.id)) == 432000
 
 def test_sales_cannot_touch_technician_workshop_ticket_but_dispatcher_can_return_it(db, shop):
     p, eq = shop
