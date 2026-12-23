@@ -4,6 +4,7 @@
 {# Nhật ký mọi tin ZNS (tự gửi + đợt) kèm phí, 0129. #}
 {% call ui.page_head('Zalo OA', sub='Mọi tin ZNS app đã xếp: tự gửi và theo đợt, kèm phí Zalo của tin đã gửi.') %}{% endcall %}
 {{ ui.hub_tabs(tabs, 'Zalo OA') }}
+{% if paused %}<section class="card zta-paused" role="alert"><b>Tự gửi đang dừng:</b> {{ paused }} Tin "Sẽ gửi" chờ tới khi anh bấm <a href="/zalo-oa/tu-gui">Gửi tiếp</a>.</section>{% endif %}
 {{ ui.list_tabs(ltabs) }}
 <section class="card list-frame">
 {% if rows %}<div class="table-scroll"><table class="list-table lt-cards">

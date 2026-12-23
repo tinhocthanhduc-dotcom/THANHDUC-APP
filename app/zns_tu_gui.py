@@ -331,7 +331,12 @@ def send_queue(session: Session, cfg: ZaloOaConfig, now_fn, sender, notify) -> i
             session.commit()
             continue
         if not one_switches.allowed(oa.ONE_KIND[msg.kind], now):
-            continue  # công tắc Tin gửi đi của ONE đang tắt loại này: giữ CHO, quá 3 ngày tự bỏ
+            # công tắc Tin gửi đi của ONE đang tắt loại này: giữ CHO (quá 3 ngày tự bỏ), ghi lý do cho nhật ký
+            why = one_switches.reason_off(oa.ONE_KIND[msg.kind])
+            if msg.error != why:
+                msg.error = why
+                session.commit()
+            continue
         claimed = session.execute(update(ZnsMessage).where(ZnsMessage.id == mid, ZnsMessage.status == 'CHO').values(status='DANG')).rowcount
         session.commit()
         if not claimed:

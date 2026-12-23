@@ -210,7 +210,7 @@ def log_page(request: Request, user: User = Depends(web_user), session: Session 
             dict(label='Lỗi', n=n('LOI'), href=LOG + '?tt=loi', on=tt == 'loi')]
     return render(request, 'zns_nhat_ky.jinja', rows=rows, names=names, orders=orders, tickets=tickets, page=page, ltabs=tabs,
                   tabs=_tabs(session, LOG), mstatuses=svc.MESSAGE_STATUS, tones=TONES, label=auto.label, fee=fee,
-                  in_hours=svc.in_hours(auto._now()))
+                  in_hours=svc.in_hours(auto._now()), paused=svc.config(session).auto_paused)
 
 
 # ---------- đợt tin ----------

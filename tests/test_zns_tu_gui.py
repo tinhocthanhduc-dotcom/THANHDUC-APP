@@ -386,3 +386,34 @@ def test_order_confirm_dropped_when_order_cancelled_while_waiting(db, zp):
     assert _run(db, p, sender)['sent'] == 0 and sender.calls == []
     msg = db.query(ZnsMessage).filter_by(order_id=o.id).one()
     assert msg.status == 'BO' and 'đã chốt' in msg.error
+
+
+def test_one_switch_off_keeps_waiting_with_reason(client, db, zp, monkeypatch):
+    """23/12: ONE tắt loại tin → tin vẫn "Sẽ gửi" nhưng nhật ký ghi rõ lý do; ONE bật lại thì gửi và xóa lý do."""
+    from app import one_switches
+    p = zp
+    auto.set_switch(db, p['director'], 'DON_HANG', True)
+    _order(db, p, 'KTD-000001', NOW + timedelta(minutes=5), 'DB-26-00002')
+    p['clock']['now'] = NOW + timedelta(minutes=10)
+    monkeypatch.setattr(one_switches, 'allowed', lambda kind, now=None: False)
+    monkeypatch.setattr(one_switches, 'reason_off', lambda kind: 'Anh đang tạm dừng loại tin này ở Office AI ONE.')
+    sender = Sender()
+    assert _run(db, p, sender) == dict(queued=1, sent=0) and sender.calls == []
+    (msg,) = db.query(ZnsMessage).filter(ZnsMessage.kind == 'DON_HANG').all()
+    assert msg.status == 'CHO' and 'Office AI ONE' in msg.error
+    service_login(client, p['director'])
+    assert 'Office AI ONE' in client.get('/zalo-oa/nhat-ky').text
+    monkeypatch.setattr(one_switches, 'allowed', lambda kind, now=None: True)
+    assert _run(db, p, sender) == dict(queued=0, sent=1)
+    db.refresh(msg)
+    assert msg.status == 'DA_GUI' and msg.error == ''
+
+
+def test_log_page_shows_paused(client, db, zp):
+    p = zp
+    cfg = db.get(ZaloOaConfig, 1)
+    cfg.auto_paused = 'Zalo báo lỗi -124: token hết hạn'
+    db.commit()
+    service_login(client, p['director'])
+    html = client.get('/zalo-oa/nhat-ky').text
+    assert 'Tự gửi đang dừng' in html and 'token hết hạn' in html
