@@ -120,7 +120,8 @@ def return_at_counter(session, user, ticket_id, version, machine: CustodyIntake,
                 raise BusinessError('BAD_PARTIAL_AMOUNT', 'Thu một phần phải lớn hơn 0 và nhỏ hơn số phải thu.')
         if photo and photo[1]:
             attachments.add(session, user, 'service_ticket', str(t.id), 'TRA_MAY', photo[0], photo[1], _in_tx=True)
-        custody.return_machine_in_tx(session, user, t, eq, machine)
+        # TUẤN 23/12: khách tới lấy tại quầy, ảnh trả máy không bắt buộc (có thì vẫn lưu).
+        custody.return_machine_in_tx(session, user, t, eq, machine, photo_required=False)
         tickets.transition_in_tx(session, user, t, 'HOAN_THANH', note, auto_close=False, _action='counter_return')
         if received:
             sales_receipts.report_for_ticket_in_tx(session, user, t, SalesReceiptReport(version=t.version, amount=received, method=method, note=note))
