@@ -237,12 +237,12 @@ def return_customer_in_tx(session,user,ticket_id,body):
     return return_machine_in_tx(session,user,t,eq,body)
 
 
-def return_machine_in_tx(session,user,t,eq,body):
+def return_machine_in_tx(session,user,t,eq,body,photo_required=True):
     """Dòng TAI_KHACH chung cho thợ trả tại khách và quầy trả khách tới lấy; caller đã khóa phiếu, máy và kiểm quyền."""
     _version(eq,body.version)
     if eq.custody_ticket_id != t.id:raise BusinessError('BAD_STATUS','Máy không đang giữ theo phiếu này.',status=409)
     from .service_workshop import check_handover_record
-    check_handover_record(session,t)
+    if photo_required:check_handover_record(session,t)
     _no_pending(session,eq.serial)
     # Lần nhận trực tiếp từ khách mở chu kỳ sau dòng TAI_KHACH gần nhất.
     last_return_id = session.scalar(select(func.max(EquipmentCustody.id)).where(EquipmentCustody.serial==eq.serial,
@@ -252,7 +252,7 @@ def return_machine_in_tx(session,user,t,eq,body):
     values = _accessories(body.accessories,body.accessories_note)
     missing = sorted(set(start.accessories)-set(values))
     if missing and not body.accessories_note.strip():raise BusinessError('MISSING_ACCESSORIES','Thiếu phụ kiện so với lúc nhận; phải ghi chú.',{'missing':missing})
-    _photo(session,t.id,'TRA_MAY',start.confirmed_at)
+    if photo_required:_photo(session,t.id,'TRA_MAY',start.confirmed_at)
     row = EquipmentCustody(serial=eq.serial,ticket_id=t.id,location='TAI_KHACH',accessories=values,
         accessories_note=body.accessories_note,condition_note=body.condition_note or latest(session,eq.serial).condition_note,
         status='DA_NHAN',created_by=user.id,confirmed_by=user.id,confirmed_at=_now())
