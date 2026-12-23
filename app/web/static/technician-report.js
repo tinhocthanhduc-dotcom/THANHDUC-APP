@@ -62,8 +62,11 @@
     body.set('data', json);
     status.textContent = 'Đang lưu…';
     return fetch('/tho/phieu/' + box.dataset.ticket + '/nhap', { method: 'POST', body: body, credentials: 'same-origin' })
-      .then(function (r) { if (!r.ok) throw new Error(); last = json; status.textContent = 'Đã lưu ' + new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }); })
-      .catch(function () { status.textContent = 'Chưa lưu, sẽ thử lại'; throw new Error('draft'); });  // báo lỗi cho hàm gọi (đổi loại, form nhỏ) để không tải lại mất số
+      .then(function (r) {
+        if (!r.ok) { var bad = new Error('draft'); bad.server = true; throw bad; }
+        last = json; status.textContent = 'Đã lưu ' + new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      }, function () { throw new Error('draft'); })
+      .catch(function (error) { status.textContent = 'Chưa lưu, sẽ thử lại'; throw error; });  // báo lỗi cho hàm gọi (đổi loại, form nhỏ) để không tải lại mất số
   }
   function later() { clearTimeout(timer); timer = setTimeout(function () { save().catch(function () {}); }, 1500); }
   var screen = document.querySelector('[data-technician-ticket]') || document;
@@ -73,16 +76,30 @@
   complete.addEventListener('submit', function () { clearTimeout(timer); });
   // Đổi loại dịch vụ ở màn thợ phải tải lại trang để hiện đúng nội dung theo loại: lưu nháp ngay trước khi tải lại.
   window.thoSaveDraft = function () { clearTimeout(timer); return save(); };
-  // Form nhỏ trên phiếu (vd. Mang linh kiện cũ về kho) tải lại trang: lưu nháp trước để không mất số đang nhập.
+  // Form nhỏ trên phiếu (vd. Mang linh kiện cũ về kho, Việc khác › Tạm dừng / Cần linh kiện / Không gặp khách) tải lại trang:
+  // lưu nháp và chờ ảnh đang tải lên xong trước, để không mất số đang nhập và ảnh (TUẤN 23/12/2026).
+  // Bắt ở pha capture: chạy trước khóa "chống bấm lại" của base.jinja; lần gửi thật (requestSubmit) mới bị khóa.
   document.addEventListener('submit', function (e) {
     var f = e.target;
     if (!f.hasAttribute || !f.hasAttribute('data-flush-draft') || f.dataset.flushed) return;
     e.preventDefault(); f.dataset.flushed = '1';
-    save().then(function () { f.submit(); }, function () {
-      // Lưu nháp lỗi (mất mạng…): không gửi form để khỏi tải lại mất tiền, vật tư đang nhập.
+    var submitter = e.submitter;
+    function go() {
+      if (f.requestSubmit) { try { f.requestSubmit(submitter && submitter.form === f ? submitter : undefined); return; } catch (err) { /* nút đã bị gỡ */ } }
+      f.submit();
+    }
+    var photos = window.thoPhotosDone ? window.thoPhotosDone() : Promise.resolve();
+    if (document.querySelector('.tech-photo[data-uploading]')) {
+      status.textContent = 'Đang chờ ảnh tải lên xong…';
+      if (window.tdToast) window.tdToast('Ảnh đang tải lên, chờ xong rồi mới gửi');
+    }
+    photos.then(save).then(go, function (error) {
+      // Máy chủ từ chối nháp (phiếu vừa đổi…): vẫn gửi form, máy chủ báo lỗi của form đó.
+      if (error && error.server) { go(); return; }
+      // Mất mạng: không gửi form để khỏi tải lại mất tiền, vật tư đang nhập.
       delete f.dataset.flushed;
       status.textContent = 'Chưa lưu được số đang nhập (mất mạng?). Bấm lại khi có mạng.';
       if (window.tdToast) window.tdToast('Chưa lưu được nháp, hãy bấm lại khi có mạng', 'bad');
     });
-  });
+  }, true);
 })();
