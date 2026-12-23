@@ -60,6 +60,7 @@ def clean(engine):
                           "('DANH_MUC_BAN_HANG',1),('DANH_MUC_DICH_VU',1),('DANH_MUC_MUA_HANG',1),('DANH_MUC_HOAN_TIEN_BAN',1),('DANH_MUC_LUONG',1),('DANH_MUC_CHI_PHI_THO',1)"))
     from app import vat
     vat.clear()  # Thuế VAT mặc định đệm theo tiến trình: mỗi test bắt đầu lại 8%
+    vat.current()  # nạp đệm trước, để test đếm câu truy vấn không tính lần đọc này
     yield
 
 
