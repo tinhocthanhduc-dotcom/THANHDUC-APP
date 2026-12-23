@@ -25,7 +25,7 @@
 {% if state in ('ok', 'da_ky') %}
 <section class="card"><h2 class="h">Báo giá dịch vụ sửa chữa máy in</h2>
 <p class="sub">{{ q.number }} · gửi {{ customer.name }}<br>{% if state == 'da_ky' %}<span class="tag">Đã ký {{ q.signed_on.strftime('%d/%m/%Y') }}</span> áp giá đến {{ q.apply_until.strftime('%d/%m/%Y') }}{% else %}Hiệu lực đến {{ q.valid_until.strftime('%d/%m/%Y') }}{% endif %}</p>
-<p class="sub" style="margin:0">Giá trọn gói công + linh kiện, đã gồm VAT 8%{% if q.discount_pct %}, đã giảm {{ q.discount_pct }}% theo hợp đồng{% endif %}.</p></section>
+<p class="sub" style="margin:0">Giá trọn gói công + linh kiện, đã gồm VAT {{ vat_label(q.snapshot) }}{% if q.discount_pct %}, đã giảm {{ q.discount_pct }}% theo hợp đồng{% endif %}. {{ vat_note }}</p></section>
 {% for m in s.models %}<section class="card"><h2 class="h" style="font-size:17px">{{ m.name }} <small class="sub">· {{ m.qty }} máy</small></h2>
 {% for r in m.rows %}<div class="ln"><b>{{ r.name }}</b>
 <div class="lv">{% for lv in levels %}{% set c = r.cells.get(lv) %}{% if c %}<span>{{ level_short[lv] }} <b>{{ (c.price + c.vat)|money }}đ</b></span>{% endif %}{% endfor %}</div>

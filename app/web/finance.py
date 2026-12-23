@@ -121,6 +121,15 @@ _register('/quy',Fund,FundIn,FundPatch)
 _register('/danh-muc-thu-chi',CashCategory,CashCategoryIn,CashCategoryPatch)
 
 
+def _vat_box(session, user):
+    """Ô Thuế VAT mặc định (TUẤN 23/12/2026) trên Thiết lập tài chính."""
+    from .. import vat, vat_cho
+    row = vat.row(session)
+    return dict(rate=vat.current(session), rates=vat.RATES, version=row.version if row else '',
+                can_write=has_role(user, 'director'), waiting=vat_cho.count(session),
+                can_fix=bool(set(user.roles or []) & set(vat_cho.ROLES)))
+
+
 def _mapping_page(request,session,error=None,code='',status=200,failed_key='',submitted=None):
     rows = {row.key:mappings.snapshot(row) for row in mappings.search(session,request.state.user)}
     for key,row in rows.items():
@@ -131,12 +140,48 @@ def _mapping_page(request,session,error=None,code='',status=200,failed_key='',su
     return render(request,'ghep_tai_chinh.jinja',rows=rows,keys=mappings.KEYS,
                   can_write=has_role(request.state.user,'director'),error=error,error_code=code,
                   failed_key=failed_key,submitted=submitted or {},status=status,
-                  saved=request.query_params.get('da_luu')=='1' and not error)
+                  saved=request.query_params.get('da_luu')=='1' and not error,
+                  vat_box=_vat_box(session,request.state.user),vat_saved=request.query_params.get('vat_luu','') if not error else '')
 
 
 @router.get('/ghep-tai-chinh')
 def mapping_page(request: Request,user: User=Depends(finance_user),session: Session=Depends(get_session)):
     return _mapping_page(request,session)
+
+
+@router.post('/thue-vat')
+def vat_save(request: Request,form=Depends(checked_form),session: Session=Depends(get_session)):
+    from .. import vat
+    user = request.state.user
+    catalogs.check_reader(user)
+    row = vat.row(session)
+    try:
+        rate = vat.save(session,user,form.get('vat_rate',''),version=_version(form) if row is not None else None)
+    except BusinessError as exc:
+        session.rollback()
+        return _mapping_page(request,session,error=exc.message,code=exc.code,status=exc.status,failed_key='VAT')
+    return RedirectResponse(f'/ghep-tai-chinh?vat_luu={rate}#thue-vat',status_code=303)
+
+
+@router.get('/thue-vat/cho-cap-nhat')
+def vat_pending(request: Request,user: User=Depends(web_user),session: Session=Depends(get_session)):
+    from .. import vat_cho
+    d = vat_cho.pending(session,user)
+    return render(request,'thue_vat_cho.jinja',d=d,done=request.query_params.get('xong',''),
+                  error=request.query_params.get('loi',''))
+
+
+@router.post('/thue-vat/phieu/{ticket_id}')
+def vat_ticket(request: Request,ticket_id: int,form=Depends(checked_form),session: Session=Depends(get_session)):
+    from .. import vat_cho
+    try:
+        t = vat_cho.update_ticket(session,request.state.user,ticket_id,_version(form))
+    except BusinessError as exc:
+        session.rollback()
+        if exc.status == 403:
+            raise
+        return RedirectResponse('/thue-vat/cho-cap-nhat?loi='+quote(exc.message),status_code=303)
+    return RedirectResponse('/thue-vat/cho-cap-nhat?xong='+quote(t.number),status_code=303)
 
 
 @router.get('/ghep-tai-chinh/tim/{key}')

@@ -12,7 +12,7 @@
 <p class="rq-kv"><span><b>Loại giá</b> <small class="hint">· {{ 'khách mang máy tới cửa hàng' if rq.auto_type == 1 else 'thợ nhận máy / sửa tận nơi' }}{% if rq.ptype != rq.auto_type %} · đã đổi khi duyệt{% endif %}</small></span>
 {% if rq.can_type %}<span class="seg rq-type-seg">{% for n in (1, 2) %}<button class="btn{{ ' btn-new' if n == rq.ptype else ' btn-ghost' }}" name="loai_gia" value="{{ n }}"{% if n == rq.ptype %} disabled aria-pressed="true"{% endif %}>{{ rq.levels[n] }}</button>{% endfor %}</span>{% else %}<b>{{ rq.levels.get(rq.ptype, '') }}</b>{% endif %}</p>
 {% if rq.can_type %}<p class="hint">Tận nơi đã gồm công thợ, nhận máy, trả máy, bảo hành tận nơi. Đổi loại thì giá chốt riêng bỏ, phải Duyệt giá lại.</p>{% endif %}
-</form>{% endif %}<form method="post" action="/kiem-tra-may/{{ t.id }}/ap-gia" class="rq-two" data-busy data-rq-quote>
+</form>{% endif %}<form method="post" action="/kiem-tra-may/{{ t.id }}/ap-gia" class="rq-two" data-busy data-rq-quote data-vat-rate="{{ default_vat_rate }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ t.version }}">
 <div class="rq-tech"><p class="group-label"><b>Phần kỹ thuật</b> <span class="badge b-cho">Nội bộ</span></p>
 {% for ln in q.lines %}{% set i=ln.item %}<div class="rq-line">
@@ -48,7 +48,7 @@
 {% if ln.pick.custom %}<button type="button" class="btn btn-ghost" data-rq-custom-clear="{{ sid }}">Về giá bảng</button>{% endif %}</div>{% endif %}
 <label class="rq-desc"><small>Mô tả kết quả cho khách · {{ {'duyet': 'đã duyệt', 'ai': 'Codex soạn sẵn, sửa được', 'mau': 'mẫu trong bảng giá'}[ln.description_source] }}</small><textarea name="mo_ta_{{ ln.item.service_id }}" rows="2" maxlength="500">{{ ln.description }}</textarea></label></div>{% endfor %}
 {% set pv=rq.pv %}{% for ex in pv.extras %}<div class="rq-cline rq-extra"><div class="rq-kv"><span><b>{{ ex.name }}</b><small>{{ "miễn khi khách đồng ý sửa, không cộng tổng" if ex.free_if_agree else "dòng trên phiếu" }}</small></span><b>{{ "0" if ex.free_if_agree else ex.PA1.price|money }}</b></div></div>{% endfor %}
-<p class="rq-kv"><span>VAT 8%</span><b data-rq-vat data-base="{{ pv.extra_vat }}">{{ pv.vat|money }}</b></p>
+<p class="rq-kv"><span>VAT {{ default_vat_rate }}%</span><b data-rq-vat data-base="{{ pv.extra_vat }}">{{ pv.vat|money }}</b></p>
 <p class="rq-kv rq-profit"><span>{{ 'Tổng gửi khách' if rq_merge else 'Tổng cộng' }}</span><b data-rq-total data-base="{{ pv.extra_subtotal + pv.extra_vat }}">{{ pv.total|money }}</b></p>
 {% if rq.quoter and q.lines %}{# TUẤN duyệt mẫu STA8zzFHSzoMeKoxbfeohE 27/11/2026: bảo hành riêng phiếu, chọn sẵn theo gói. #}{% set fx=form if failed_action=='rq-apply' else {} %}{% set w_now=fx.get('bao_hanh', q.warranty if q.warranty is not none else '')|string %}
 <div class="field-group rq-warranty" role="group" data-rq-warranty data-table="{{ q.warranty_table if q.warranty_table is not none else '' }}"><p class="group-label">Bảo hành{% if q.warranty_table is not none %} <small>· theo gói: {{ 'không' if q.warranty_table==0 else q.warranty_table|string ~ ' tháng' }}</small>{% endif %}{% if q.warranty_custom is not none %} <span class="badge b-cho" data-rq-warranty-badge>Bảo hành riêng · {{ 'không' if q.warranty_custom==0 else q.warranty_custom|string ~ ' tháng' }}</span> <button type="button" class="btn btn-ghost" data-rq-warranty-reset>Về theo gói</button>{% endif %}</p>

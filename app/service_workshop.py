@@ -159,7 +159,7 @@ def _ready(session,user,t,action,before,note):
 
 
 def quote_decline(session,user,ident,version,mode,fee,reason):
-    from .config import DEFAULT_VAT_RATE
+    from .vat import current as vat_now
     from .schemas import ServiceCharges
     reason=(reason or '').strip()
     with _transaction(session):
@@ -170,7 +170,7 @@ def quote_decline(session,user,ident,version,mode,fee,reason):
         if mode=='FULL':
             amount=technician_work.money(fee)
             if amount<=0:raise BusinessError('CUSTOMER_AMOUNT_REQUIRED','Phí kiểm tra phải lớn hơn 0.')
-            lines.append(dict(kind='PHI',description='Phí kiểm tra',qty=1,unit_price=amount,vat_rate=DEFAULT_VAT_RATE))
+            lines.append(dict(kind='PHI',description='Phí kiểm tra',qty=1,unit_price=amount,vat_rate=vat_now()))
         service_charges.set_charges_in_tx(session,user,t,ServiceCharges(version=t.version,
             billing='MIEN_PHI' if mode=='FREE' else 'THU_TIEN',free_reason=reason if mode=='FREE' else '',
             billing_reason=reason,lines=lines))
@@ -233,7 +233,7 @@ def _repairing(session,user,ident,version):
 def extra_materials(session,user,t,extras):
     """Vật tư phát sinh không tính khách: dòng VAT_TU giá 0 trên phiếu; kho trừ khi chốt Sửa xong, giá vốn vào lãi phiếu,
     giá khách không đổi nên khách không phải đồng ý lại."""
-    from .config import DEFAULT_VAT_RATE
+    from .vat import current as vat_now
     from .models import Product, Warehouse
     from sqlalchemy import select
     rows=[]
@@ -254,7 +254,7 @@ def extra_materials(session,user,t,extras):
     start=max((x.line_no for x in t.lines),default=0)+1
     added=[ServiceLine(line_no=start+i,kind='VAT_TU',product_code=p.code,warehouse_code=wh,
                        description=f'{p.name} · phát sinh, không tính khách'[:500],qty=qty,unit_price=0,
-                       vat_rate=DEFAULT_VAT_RATE,amount=0,vat_amount=0) for i,(p,wh,qty) in enumerate(rows)]
+                       vat_rate=vat_now(),amount=0,vat_amount=0) for i,(p,wh,qty) in enumerate(rows)]
     t.lines.extend(added)
     t.version+=1
     return added

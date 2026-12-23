@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from . import audit, part_requests, service_tickets
-from .config import DEFAULT_VAT_RATE
+from .vat import current as vat_now
 from .errors import BusinessError
 from .models import AiKey, DotPermission, DotRequest, Product, User
 from .schemas import ServiceCharges, ServiceTicketIn
@@ -229,7 +229,7 @@ class InkLine(BaseModel):
     ma_hang: str = Field(min_length=1, max_length=16)
     so_luong: int = Field(strict=True, gt=0, le=1000)
     don_gia_chua_vat: int = Field(strict=True, ge=0, le=1_000_000_000)
-    # Bỏ trống = thuế suất mặc định của app (config.DEFAULT_VAT_RATE), như giá mực hợp đồng trên màn nhận đơn.
+    # Bỏ trống = thuế suất mặc định của app (Thiết lập tài chính > Thuế VAT mặc định), như giá mực hợp đồng trên màn nhận đơn.
     vat: int | None = None
 
     @field_validator('vat')
@@ -264,7 +264,7 @@ def create_ink_ticket(session, key: AiKey, request_id: str, body: InkTicketIn) -
         from .service_charges import set_charges_in_tx
         set_charges_in_tx(session, actor, t, ServiceCharges(billing='THU_TIEN', lines=[
             dict(kind='PHI', description=f'Mực định kỳ · {x.ma_hang} {names.get(x.ma_hang, "")}'.strip()[:500],
-                 qty=x.so_luong, unit_price=x.don_gia_chua_vat, vat_rate=DEFAULT_VAT_RATE if x.vat is None else x.vat)
+                 qty=x.so_luong, unit_price=x.don_gia_chua_vat, vat_rate=vat_now() if x.vat is None else x.vat)
             for x in body.dong]))
         net = sum(x.amount for x in t.lines)
         vat = sum(x.vat_amount for x in t.lines)

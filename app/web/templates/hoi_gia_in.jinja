@@ -47,6 +47,7 @@
 {% for x in trip %}{% set n.i = n.i + 1 %}<tr><td class="c">{{ n.i }}</td><td class="n">{{ x.name }}</td><td class="m" colspan="{{ ncol }}">{{ money(x.price) }}<span class="xv">chưa VAT {{ money(ex_vat(x.price)) }}</span></td><td class="c bh">—</td></tr>{% endfor %}
 </tbody></table>
 {% if vat_box %}<table class="hg-vat"><tr><td>Cộng tiền chưa VAT</td><td class="m">{{ money(vat_box.ex) }}</td></tr><tr><td>Thuế GTGT {{ vat_box.rate }}%</td><td class="m">{{ money(vat_box.vat) }}</td></tr><tr class="t"><td>Tổng chi phí sửa (đã gồm VAT)</td><td class="m">{{ money(vat_box.total) }}</td></tr></table>{% endif %}
+<p class="hg-pnote" style="font-size:11px">{{ vat_note }}</p>
 {# TUẤN 22/12/2026: phí kiểm tra máy không để chung với dịch vụ sửa chữa — khung riêng dưới bảng giá sửa. #}
 {% set checks = [] %}{% for g in groups %}{% for x in g.lines if x.fee %}{% do checks.append((g, x)) %}{% endfor %}{% endfor %}
 {% if checks %}<div class="hg-check"><h4>Phí kiểm tra máy</h4><table>{% for g, x in checks %}{% set q = x.qty or 1 %}<tr><td>{% if g.label %}<b>{{ g.label }}</b> · {% endif %}{{ x.name }}{% if q > 1 %} × {{ q }} máy{% endif %}</td><td class="m">{{ money(x.price * q) }}<span class="xv">chưa VAT {{ money(ex_vat(x.price * q)) }}</span></td></tr>{% endfor %}</table>

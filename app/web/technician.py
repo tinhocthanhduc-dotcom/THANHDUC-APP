@@ -108,7 +108,8 @@ def detail_context(session, user, ticket, ctx):
     eq = session.get(Equipment,ticket.serial) if ticket.serial else None
     product = session.get(Product,eq.product_code) if eq and eq.product_code else None
     from .. import technician_work
-    from ..config import get_settings,DEFAULT_VAT_RATE
+    from ..config import get_settings
+    from ..vat import current as vat_now
     from ..models import StockBalance
     shown=ctx.get('completion_form') or {}
     fee=sum(line.amount+line.vat_amount for line in ticket.lines)
@@ -145,7 +146,7 @@ def detail_context(session, user, ticket, ctx):
         for code,qty in issued.items():selected.setdefault(code,qty)
     materials=[dict(code=p.code,name=p.name,held=qty,qty=selected.get(p.code,'0'),issued=issued.get(p.code,0),extra=not issued.get(p.code) and not chosen(selected.get(p.code,'0')),ink=p.group_name in INK_GROUPS) for p,qty in held]
     materials.sort(key=lambda item:(item['extra'],item['code']))
-    ctx.update(tech_money=dict(customer_amount=amount,actual=actual,mode=mode,chosen='collection_mode' in shown or (ticket.kind=='MUC_DINH_KY' and fee>0 and mode==''),contract=ticket.kind=='MUC_DINH_KY' and any(l.description==service_tickets.INK_FEE_DESCRIPTION for l in ticket.lines),reason=reason,partial=shown.get('partial_amount',shown.get('amount','')),method=shown.get('method','TIEN_MAT')),tech_materials=materials,fee_suggestions=list(session.scalars(select(Product).where(Product.active.is_(True),Product.group_name==get_settings().service_fee_group).order_by(Product.code))),tech_vat=DEFAULT_VAT_RATE,transfer_technicians=list(session.scalars(select(User).where(User.active.is_(True),User.roles.contains(['technician']),User.id!=user.id).order_by(User.full_name))),can_tech_transfer=ticket.status in ('DA_GIAO','DA_NHAN','DA_HEN'))
+    ctx.update(tech_money=dict(customer_amount=amount,actual=actual,mode=mode,chosen='collection_mode' in shown or (ticket.kind=='MUC_DINH_KY' and fee>0 and mode==''),contract=ticket.kind=='MUC_DINH_KY' and any(l.description==service_tickets.INK_FEE_DESCRIPTION for l in ticket.lines),reason=reason,partial=shown.get('partial_amount',shown.get('amount','')),method=shown.get('method','TIEN_MAT')),tech_materials=materials,fee_suggestions=list(session.scalars(select(Product).where(Product.active.is_(True),Product.group_name==get_settings().service_fee_group).order_by(Product.code))),tech_vat=vat_now(),transfer_technicians=list(session.scalars(select(User).where(User.active.is_(True),User.roles.contains(['technician']),User.id!=user.id).order_by(User.full_name))),can_tech_transfer=ticket.status in ('DA_GIAO','DA_NHAN','DA_HEN'))
     from .. import service_charges
     return_job=service_charges.return_locked(ticket)
     machine_held=bool(eq and eq.custody_ticket_id==ticket.id and eq.custody_location in ('THO_GIU','KHO_KY_THUAT'))

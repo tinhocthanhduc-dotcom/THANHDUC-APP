@@ -12,7 +12,7 @@
 <div class="pnz-two">
 <div class="bgg-main">
 <form method="post" action="/bao-gia-gop/{{ g.id }}/tra-loi" class="card bgg-card form" data-busy><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
-<h2 class="qf-h">Từng máy <small class="mu">· giá gồm VAT 8%</small></h2>
+<h2 class="qf-h">Từng máy <small class="mu">· giá gồm VAT {{ vat_label(d.members|map(attribute='snapshot')|list) }}</small></h2>
 {% for v in d.members %}{% set s = v.snapshot %}{% set t = d.tickets[v.ticket_id] %}
 <div class="bgg-sec"><div class="bgg-sh"><b>{{ loop.index }}. {{ s.model }}{% if s.serial %} · {{ s.serial }}{% endif %}</b>
 <span><a href="/dich-vu/{{ v.ticket_id }}#gui-khach">{{ s.number }}</a> · lần {{ v.no }} <span class="badge {{ {'DONG_Y':'b-xong','CHO':'b-cho'}.get(v.status, 'b-huy') }}">{{ statuses[v.status] }}{% if v.reply_choice %} · {{ v.reply_choice }}{% endif %}</span></span></div>
@@ -26,7 +26,7 @@
 <p class="hint">Khách không sửa máy này: mở <a href="/dich-vu/{{ v.ticket_id }}">{{ s.number }}</a>, bấm Khách không sửa (thu phí kiểm tra hoặc miễn phí).</p>
 {% elif v.reply_reason %}<p class="hint">{{ v.reply_reason }}{% if v.reply_note %} · {{ v.reply_note }}{% endif %}</p>{% elif v.reply_person %}<p class="hint">{{ v.reply_person }} · {{ v.replied_at|vn_date if v.replied_at else '' }}</p>{% endif %}
 </div>{% endfor %}
-<div class="bgg-tot"><p class="rq-kv"><span>Tạm tính (chưa VAT)</span><b>{{ d.totals.chosen.subtotal|money }}</b></p><p class="rq-kv"><span>VAT 8%</span><b>{{ d.totals.chosen.vat|money }}</b></p>
+<div class="bgg-tot"><p class="rq-kv"><span>Tạm tính (chưa VAT)</span><b>{{ d.totals.chosen.subtotal|money }}</b></p><p class="rq-kv"><span>VAT {{ vat_label(d.members|map(attribute='snapshot')|list) }}</span><b>{{ d.totals.chosen.vat|money }}</b></p>
 <p class="rq-kv"><span><b>Tổng {{ d.members|length }} máy</b></span><b class="bgg-big">{{ d.totals.chosen.total|money }}</b></p>
 {% if d.totals.pa2 %}<p class="rq-kv mu"><span>Nếu chọn linh kiện chính hãng (máy có)</span><span>{{ d.totals.pa2|money }}</span></p>{% endif %}
 {% if d.totals.pa1 %}<p class="rq-kv mu"><span>Nếu chọn tiêu chuẩn</span><span>{{ d.totals.pa1|money }}</span></p>{% endif %}</div>

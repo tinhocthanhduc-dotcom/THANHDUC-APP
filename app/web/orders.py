@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from .. import customers, products, quotes, sales_orders as svc, sales_receipts, stock_reservations, vietqr
 from ..config import get_settings
-from ..config import DEFAULT_VAT_RATE
+from ..vat import current as vat_now
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import Customer, CustomerPhone, Product, Quote, ServiceTicket, SalesOrder, SalesDelivery, StockDoc, User, VAT_RATES, Warehouse
@@ -213,7 +213,7 @@ def _raw(form):
         line={key:str(values[i]) if i<len(values) else '' for key,values in fields.items()}
         line['counter_serials']=str(form.getlist('counter_serials')[i]) if i<len(form.getlist('counter_serials')) else ''
         line.update(kind=str(form.get(f'kind_{i}','HANG')),warehouse_code=str(form.get(f'warehouse_{i}','')),
-                    vat_rate=str(form.get(f'vat_{i}',str(DEFAULT_VAT_RATE))))
+                    vat_rate=str(form.get(f'vat_{i}',str(vat_now()))))
         lines.append(line)
     return dict(customer_code=str(form.get('customer_code','')),contact_name=str(form.get('contact_name','')),
                 delivery_address=str(form.get('delivery_address','')),note=str(form.get('note','')),promised_date=str(form.get('promised_date','')),

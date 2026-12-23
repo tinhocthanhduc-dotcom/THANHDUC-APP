@@ -1,0 +1,22 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}Chứng từ còn thuế cũ{% endblock %}
+{% block main %}<div class="page-wide">
+{# TUẤN duyệt 23/12/2026: đổi Thuế VAT mặc định thì chứng từ còn dở (làm xong / giao sau ngày đổi) phải tính thuế mới, giữ giá chưa VAT. #}
+{% call ui.page_head('Chứng từ còn thuế cũ', sub='Còn dở mà thuế khác thuế mặc định ' ~ d.rate ~ '% · thuế tính theo ngày làm xong / giao hàng', back='/ghep-tai-chinh#thue-vat') %}{% endcall %}
+{% if done %}{{ ui.toast(done ~ ': đã cập nhật thuế VAT ' ~ d.rate ~ '%.', 'ok') }}{% endif %}
+{% if error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+{% if not d.count %}<section class="card frame"><p>Không còn chứng từ dở nào mang thuế khác {{ d.rate }}%.</p></section>{% endif %}
+{% if d.tickets %}<section class="card frame" data-vat-tickets><h3>Phiếu dịch vụ chưa hoàn thành ({{ d.tickets|length }})</h3>
+<p class="hint">Bấm Cập nhật: giữ giá chưa VAT, tính lại tiền thuế {{ d.rate }}%. Không đổi kho, không phải duyệt lại báo giá.</p>
+<div class="table-scroll"><table class="list-table"><thead><tr><th>Phiếu</th><th>Thuế hiện tại</th><th class="num">Tổng hiện tại</th><th></th></tr></thead><tbody>
+{% for x in d.tickets %}<tr data-vat-ticket="{{ x.row.id }}"><td><a href="/dich-vu/{{ x.row.id }}"><b>{{ x.row.number }}</b></a></td><td>{{ x.old|join('%, ') }}%</td><td class="num">{{ x.money|money }}</td>
+<td><form method="post" action="/thue-vat/phieu/{{ x.row.id }}" data-busy><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ x.row.version }}"><button class="btn-ok">Cập nhật VAT {{ d.rate }}%</button></form></td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+{% for key, title, hint in [('quotes', 'Báo giá bán còn hiệu lực', 'Mở báo giá, bấm Sửa rồi chọn Thuế VAT cả báo giá ' ~ d.rate ~ '%. Báo giá đã gửi khách: gửi lại bản mới.'),
+                           ('orders', 'Đơn bán chưa giao hết', 'Đơn nháp: sửa ô Thuế VAT cả đơn. Đơn đã chốt chưa giao: Mở lại đơn rồi sửa thuế. Đơn giao một phần: Đóng phần còn lại rồi lập đơn mới cho phần đó.'),
+                           ('purchases', 'Đơn mua chưa nhận hết', 'Sửa thuế theo hóa đơn nhà cung cấp xuất cho lần nhận hàng.')] %}{% if d[key] %}
+<section class="card frame" data-vat-{{ key }}><h3>{{ title }} ({{ d[key]|length }})</h3><p class="hint">{{ hint }}</p>
+<div class="table-scroll"><table class="list-table"><thead><tr><th>Chứng từ</th><th>Thuế hiện tại</th><th class="num">Tổng</th></tr></thead><tbody>
+{% for x in d[key] %}<tr><td><a href="{{ x.href }}"><b>{{ x.row.number }}</b></a></td><td>{{ x.old|join('%, ') }}%</td><td class="num">{{ (x.row.total or 0)|money }}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}{% endfor %}
+</div>{% endblock %}

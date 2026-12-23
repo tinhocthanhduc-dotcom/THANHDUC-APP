@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from . import audit, doc_numbers
 from . import price_book as pb
 from .errors import BusinessError
+from .vat import current as vat_now
 from .models import Customer, PriceService, QuickQuote, RepairGroup, RepairPrice, RepairSymptom, ServiceTicket, User
 from .security import has_role
 from .service_sla import TZ
@@ -577,7 +578,7 @@ def create(session: Session, user: User, *, model_name: str = '', symptoms: list
     row = QuickQuote(number=doc_numbers.next_number(session, PREFIX, _now().date()), customer_code=customer.code if customer else None,
                      contact=' '.join(str(contact or '').split())[:200], place=q['place'],
                      note=str(note or '').strip()[:2000], lines=lines, price_mode=mode, token=secrets.token_urlsafe(18),
-                     text='', created_by=user.id, print_note=print_note, template=template(session), **result)
+                     text='', created_by=user.id, print_note=print_note, template=template(session), vat_rate=vat_now(session), **result)
     url = link(row)
     row.text = _with_link(_clean_text(text), url) if text is not None and str(text).strip() else quote_text(q, mode, url, print_note)
     session.add(row)
@@ -608,6 +609,7 @@ def update(session: Session, user: User, qid: int, *, model_name: str = '', symp
         setattr(row, k, v)
     row.place, row.note = q['place'], str(note or '').strip()[:2000]
     row.lines, row.price_mode, row.print_note, row.template = lines, mode, print_note, template(session)
+    row.vat_rate = vat_now(session)  # giá vừa tính lại từ bảng giá theo thuế suất hiện tại
     row.token = row.token or secrets.token_urlsafe(18)
     url = link(row)
     row.text = _with_link(_clean_text(text), url) if text is not None and str(text).strip() else quote_text(q, mode, url, print_note)
@@ -707,10 +709,9 @@ def machine_groups(row: QuickQuote) -> list[dict]:
     return out
 
 
-def ex_vat(price) -> int:
-    """Giá chưa VAT từ giá gồm VAT (làm tròn đồng), chỉ để hiện trên bản in/link khách."""
-    from .config import DEFAULT_VAT_RATE
-    base = 100 + DEFAULT_VAT_RATE
+def ex_vat(price, rate: int | None = None) -> int:
+    """Giá chưa VAT từ giá gồm VAT (làm tròn đồng), chỉ để hiện trên bản in/link khách. rate = thuế suất lưu trên phiếu."""
+    base = 100 + (vat_now() if rate is None else int(rate))
     return (int(price or 0) * 200 + base) // (2 * base)
 
 
@@ -718,7 +719,7 @@ def vat_total(row: QuickQuote) -> dict | None:
     """Khung tổng tiền trên bản in (TUẤN 22/12/2026 "mẫu in chưa thể hiện VAT"): chỉ khi mỗi dịch vụ một giá (một cấp),
     cộng dịch vụ + hạng mục ngoài (× số lượng máy) + phụ phí tận nơi; phí kiểm tra không cộng (miễn khi đồng ý sửa).
     Còn dòng nhiều cấp/khoảng giá thì không có khung tổng, mỗi ô giá vẫn ghi giá chưa VAT."""
-    from .config import DEFAULT_VAT_RATE
+    rate = row.vat_rate if row.vat_rate is not None else 8
     total = 0
     work = [ln for ln in row.lines if not ln.get('fee')]
     for ln in row.lines:
@@ -730,8 +731,8 @@ def vat_total(row: QuickQuote) -> dict | None:
         total += int(price or 0) * (int(ln.get('qty') or 1) if ln.get('may') is not None else 1)
     if not total:
         return None
-    ex = ex_vat(total)
-    return dict(total=total, ex=ex, vat=total - ex, rate=DEFAULT_VAT_RATE)
+    ex = ex_vat(total, rate)
+    return dict(total=total, ex=ex, vat=total - ex, rate=rate)
 
 
 def trip_lines(row: QuickQuote) -> list[dict]:

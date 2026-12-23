@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .config import DEFAULT_VAT_RATE
+from .vat import current as _vat_now
 
 
 class ProductionLineIn(BaseModel):
@@ -650,7 +650,7 @@ class ServiceLineIn(BaseModel):
     description: str = Field(default="", max_length=500)
     qty: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
     unit_price: int = Field(strict=True, ge=0, le=10_000_000_000)
-    vat_rate: Literal[0, 5, 8, 10] = DEFAULT_VAT_RATE
+    vat_rate: Literal[0, 5, 8, 10] = Field(default_factory=_vat_now)
     # Giá đã gồm VAT (thợ gõ tiền thu, giá mực hợp đồng): VAT = gross − amount nếu lệch công thức ≤ 1 đồng.
     gross: int | None = Field(default=None, strict=True, ge=0, le=20_000_000_000)
 
@@ -809,7 +809,7 @@ class QuoteLineIn(BaseModel):
     qty: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
     unit: str = Field(default='', max_length=32)
     unit_price: int | None = Field(default=None, strict=True, ge=0, le=9_223_372_036_854_775_807)
-    vat_rate: int = Field(default=DEFAULT_VAT_RATE, strict=True)
+    vat_rate: int = Field(default_factory=_vat_now, strict=True)
 
     @field_validator('vat_rate')
     @classmethod
@@ -1235,7 +1235,7 @@ class PurchaseOrderLineIn(BaseModel):
     warehouse_code: str = Field(min_length=1, max_length=16)
     qty: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
     unit_cost: int = Field(strict=True, ge=0, le=9_223_372_036_854_775_807)
-    vat_rate: Literal[0, 5, 8, 10] = DEFAULT_VAT_RATE
+    vat_rate: Literal[0, 5, 8, 10] = Field(default_factory=_vat_now)
 
 
 class PurchaseOrderIn(BaseModel):
