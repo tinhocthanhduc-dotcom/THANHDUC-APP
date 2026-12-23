@@ -75,7 +75,7 @@ def page(request,session,user,order,raw=None,error=None,code='',status=200):
         exp['rows']=[e for e in exp['rows'] if e.technician_id==user.id]
         exp['profit']=None
         return render(request,'tho_giao_don.jinja',technician_view=True,exp=exp,**ctx,shipments=shipments,photos=photos,lines=lines,suggested_amount=suggested,trip_ticket=trip_ticket,qr_url=qr_url,
-            raw=raw or {},error=error,error_code=code,status=status,**contact(ctx['customer'],address=order.delivery_address))
+            raw=raw or {},error=error,error_code=code,status=status,**contact(ctx['customer'],address=order.delivery_address,phone=order.recipient_phone))
     from .. import service_tickets, stock_reservations
     return render(request,'giao_don.jinja',technician_view=technician_view,**ctx,shipments=shipments,photos=photos,
         reservations=stock_reservations.for_order(session,order),effective_total=int(sales_orders.effective_total(order)),

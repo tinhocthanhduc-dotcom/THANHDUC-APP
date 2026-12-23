@@ -186,6 +186,7 @@ def failed(session,user,order_id,body):
         if body.reason=='HEN_LAI':order.promised_date=body.promised_date
         if body.reason=='SAI_DIA_CHI':
             order.delivery_address=address
+            order.delivery_site_id=None  # địa chỉ mới thợ ghi không còn là địa điểm đã lưu
             if body.promised_date:order.promised_date=body.promised_date
         order.version+=1
         session.flush()

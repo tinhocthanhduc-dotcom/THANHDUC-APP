@@ -947,7 +947,15 @@ class SalesOrderTerms(BaseModel):
     deposit_amount: int | None = Field(default=None, strict=True, ge=0, le=9_223_372_036_854_775_807)
 
 
-class SalesOrderIn(OrderLeadIn, SalesOrderTerms, OrderPricing):
+class SalesOrderShipTo(BaseModel):
+    """Giao tới (TUẤN duyệt 23/12/2026): địa điểm đã lưu của khách, SĐT người nhận, lưu địa chỉ gõ tay thành địa điểm."""
+    delivery_site_id: int | None = Field(default=None, gt=0)
+    recipient_phone: str | None = Field(default=None, max_length=32, pattern=r'^[0-9+().\s-]*$')
+    save_site: bool = False
+    site_name: str = Field(default='', max_length=200)
+
+
+class SalesOrderIn(OrderLeadIn, SalesOrderTerms, OrderPricing, SalesOrderShipTo):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     customer_code: str = Field(min_length=1, max_length=16)
     promised_date: date | None = None
@@ -971,7 +979,7 @@ class SalesOrderCancel(SalesOrderVersion):
     reason: str = Field(default='', max_length=2000)
 
 
-class SalesOrderFromQuote(OrderLeadIn, SalesOrderTerms, QuoteVersion):
+class SalesOrderFromQuote(OrderLeadIn, SalesOrderTerms, QuoteVersion, SalesOrderShipTo):
     """version là phiên bản báo giá; warehouses ánh xạ line_no sang kho xuất."""
     warehouses: dict[Annotated[int, Field(ge=1)], Annotated[str, Field(max_length=16)]] = Field(default_factory=dict, max_length=200)
     promised_date: date | None = None
@@ -994,7 +1002,7 @@ class SalesOrderConfirm(SalesOrderVersion):
     below_cost_reason: str = Field(default='', max_length=500)
 
 
-class SalesOrderUpdate(OrderLeadIn, SalesOrderOptions, OrderPricing):
+class SalesOrderUpdate(OrderLeadIn, SalesOrderOptions, OrderPricing, SalesOrderShipTo):
     promised_date: date | None = None
     contact_name: str | None = Field(default=None, max_length=200)
     delivery_address: str | None = Field(default=None, max_length=2000)
@@ -1026,6 +1034,8 @@ class SalesOrderOut(OrderLeadIn, SalesOrderTerms, OrderPricing):
     promised_date: date | None = None
     contact_name: str
     delivery_address: str
+    delivery_site_id: int | None = None
+    recipient_phone: str = ''
     note: str
     status: str
     cancel_reason: str
