@@ -42,7 +42,7 @@
 {% if state == 'ok' %}{% set c = s.chosen %}{% set phone = (co.hotline or co.phone or '')|replace(' ', '')|replace('.', '') %}
 <section class="doc"><span class="t">Báo giá sửa chữa</span><h2 class="m">{{ s.model if (s.model or '').lower().startswith('máy') else 'Máy in ' ~ s.model }}</h2>
 <div class="strip"><span>Số phiếu<b>{{ s.number }} · lần {{ v.no }}</b></span><span>Ngày lập<b>{{ v.created_at|vn_date }}</b></span><span>Hiệu lực đến<b>{{ v.valid_until|vn_date }}</b></span></div></section>
-<section class="pc"><h3>Khách hàng và máy</h3><div class="kv"><span>Khách hàng</span><b>{{ s.customer }}</b><span>Máy</span><b>{{ s.model }}</b>{% if s.serial %}<span>Serial</span><i>{{ s.serial }}</i>{% endif %}{% if s.symptom %}<span>Khách báo</span><i>{{ s.symptom }}</i>{% endif %}</div></section>
+<section class="pc"><h3>Khách hàng và máy</h3><div class="kv"><span>Khách hàng</span><b>{{ s.customer }}</b><span>Máy</span><b>{{ s.model }}</b>{% if s.serial %}<span>Serial</span><i>{{ s.serial }}</i>{% endif %}{% if s.symptom %}<span>Khách báo</span><i>{{ s.symptom }}</i>{% endif %}{% if s.loai %}<span>Hình thức</span><b>{{ s.loai }}</b>{% endif %}</div></section>
 
 {% macro qty(ln) %}{% set q = (ln.qty or '1')|string %}{{ (q.rstrip('0').rstrip('.') if '.' in q else q) }}{% endmacro %}
 <section class="pc"><h3>Hạng mục sửa chữa</h3>

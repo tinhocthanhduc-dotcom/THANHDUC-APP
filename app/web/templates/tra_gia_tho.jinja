@@ -16,12 +16,12 @@
 <div class="tg3-list">{% for x in services %}{% set lv_on = picked.get(x.id, x.default) %}
 <div class="tg3-g{{ ' on' if x.id in picked }}" {% if x.id not in picked %}hidden{% endif %} data-tg3-g data-sid="{{ x.id }}" data-name="{{ x.name|lower }}">
 <label class="tg3-h"><input type="checkbox" name="g" value="{{ x.id }}" class="tg3-chk" {% if x.id in picked %}checked{% endif %}><span class="tg3-bx" aria-hidden="true"></span><b>{{ x.name }}</b><small>{% if x.warranty %}BH {{ x.warranty }} th{% endif %}</small></label>
-<div class="tg3-lv" role="radiogroup" aria-label="Cấp sửa {{ x.name }}">{% for k in levels %}{% set c = x.cells[k] %}{% if c %}<label><input type="radio" name="cap_{{ x.id }}" value="{{ k }}" data-price="{{ c.price }}" {% if k == lv_on %}checked{% endif %}><span>{{ level_label[k] }}<b>{{ money(c.price) }}</b></span></label>{% else %}<span class="na">{{ level_label[k] }}<b>—</b></span>{% endif %}{% endfor %}</div>
+<div class="tg3-lv" role="radiogroup" aria-label="Loại giá {{ x.name }}">{% for k in levels %}{% set c = x.cells[k] %}{% if c %}<label><input type="radio" name="cap_{{ x.id }}" value="{{ k }}" data-price="{{ c.price }}" {% if k == lv_on %}checked{% endif %}><span>{{ level_label[k] }}<b>{{ money(c.price) }}</b></span></label>{% else %}<span class="na">{{ level_label[k] }}<b>—</b></span>{% endif %}{% endfor %}</div>
 </div>{% endfor %}</div>
 {% else %}<p class="alert warn"><b>Loại máy này chưa có gói sửa nào có giá.</b> Báo kỹ thuật trưởng để xác nhận giá, không tự báo khách.</p>{% endif %}
 <p class="tg2-step"><i>3</i>Phụ phí <small>· không bắt buộc</small></p>
 {% include 'tra_gia_phi.jinja' %}
-<p class="hint tg2-note">Giá đã gồm VAT, là giá báo khách. Cấp sửa chốt sau khi kiểm tra máy.</p>
+<p class="hint tg2-note">Giá đã gồm VAT, là giá báo khách. Tận nơi đã gồm công thợ, nhận/trả máy, bảo hành tận nơi; khách mang tới cửa hàng thì chọn Cửa hàng.</p>
 <a class="btn btn-ghost tg2-full" href="/tra-gia?model={{ m.name|urlencode }}">Làm lại</a>
 <noscript><button class="btn btn-ok tg2-full">Tính tổng</button></noscript>
 <div class="tg3-tot" aria-live="polite"><div class="tg3-tl"><span data-tg3-sum>{{ picked|length }} gói · Phụ phí {{ money(fee_total) }}</span><span>gồm VAT</span></div><div class="tg3-tt"><span>Tổng báo khách</span><b data-tg3-total>{{ money(total) }}</b></div></div>

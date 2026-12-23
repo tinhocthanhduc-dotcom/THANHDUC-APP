@@ -250,7 +250,14 @@ def snapshot(session: Session, t: ServiceTicket, row: RepairInspection, days: in
     return dict(number=t.number, customer=customer.name if customer else t.customer_code, model=row.model_name, serial=t.serial or '',
                 symptom=' '.join((t.symptom or '').split())[:300], lines=lines + extras, pick=pick, chosen=chosen, alt=alt,
                 alt_key=other if alt else '', missing=pv['missing'], days=days if days in LEAD_DAYS else None, terms=terms(session),
-                fee=pv['fee'] if pv['fee']['total'] else None)
+                fee=pv['fee'] if pv['fee']['total'] else None, loai=loai_text(row))
+
+
+def loai_text(row: RepairInspection) -> str:
+    """Hình thức sửa ghi trên báo giá (TUẤN 23/12/2026: giá theo Tại cửa hàng / Tận nơi). Bản chụp cũ không có khóa này."""
+    lv = row.items[0].level if row.items else None
+    return {1: 'Sửa tại cửa hàng (khách mang máy tới, nhận máy tại cửa hàng)',
+            2: 'Sửa tận nơi (đã gồm công thợ, nhận máy, trả máy, bảo hành tận nơi)'}.get(lv, '')
 
 
 def _matches_ticket(t: ServiceTicket, row: RepairInspection, snap: dict) -> bool:
@@ -262,6 +269,8 @@ def _matches_ticket(t: ServiceTicket, row: RepairInspection, snap: dict) -> bool
 
 def zalo_text(snap: dict, row: RepairQuoteVersion) -> str:
     out = [f'Dạ, Thành Đức gửi báo giá sửa máy {snap["model"]} ({snap["number"]}, lần {row.no}):']
+    if snap.get('loai'):
+        out.append(f'Hình thức: {snap["loai"]}.')
     for ln in snap['lines']:
         p = ln[ln['pick']]
         if ln.get('free_if_agree'):

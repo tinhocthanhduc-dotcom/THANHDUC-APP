@@ -42,7 +42,7 @@ def book(db, boss):
                                            opt_name_0='Thay bao lụa sấy', opt_main_0='1', opt_name_1='Thay rulo ép', opt_main_1='1',
                                            opt_name_2='Thay bạc ép',
                                            **{f'g{a4.id}_p1': '250.000', f'g{a4.id}_p2': '450.000', f'g{a4.id}_ch2': '600.000',
-                                              f'g{a4.id}_bh2': '3', f'g{a4.id}_p3': '650.000', f'g{a4.id}_bh3': '3'}))
+                                              f'g{a4.id}_bh2': '3'}))
     feed = pb.save_service(db, boss, dict(kind='GOI', name='Sửa chữa bộ kéo giấy', active='1', option_rows='0',
                                           **{f'g{a4.id}_p1': '150.000'}))
     pb.save_model(db, boss, 'Canon LBP 2900', a4.id)
@@ -50,8 +50,8 @@ def book(db, boss):
     return fuser, feed, opts
 
 
-def form(fuser, opts, picks=(), level='', reason='', parts=(), genuine=False, extra=(), model='canon lbp 2900', version=''):
-    items = [('model', model), ('dv', str(fuser.id)), ('cap_%d' % fuser.id, level), ('ly_do_%d' % fuser.id, reason), ('version', version)]
+def form(fuser, opts, picks=(), parts=(), genuine=False, extra=(), model='canon lbp 2900', version=''):
+    items = [('model', model), ('dv', str(fuser.id)), ('version', version)]
     items += [('opt_%d' % fuser.id, str(opts[p])) for p in picks]
     for code, qty in parts:
         items += [('lk_%d' % fuser.id, code), ('sl_%d' % fuser.id, str(qty))]
@@ -65,17 +65,25 @@ def test_inspection_levels_reason_and_permissions(db, workshop, make_user):
     boss = make_user('rq.boss', 'director')
     fuser, feed, opts = book(db, boss)
     tech = p['technician']
-    # Bỏ trống cấp: app tự ra cấp theo số phương án chính (1 chính + 1 phụ → cấp 2).
+    # TUẤN 23/12/2026: bỏ cấp. Loại giá theo luồng phiếu: thợ nhận máy mang về xưởng → Tận nơi (2); thợ không chọn.
     row = ri.save(db, tech, t.id, form(fuser, opts, ['Thay bao lụa sấy', 'Thay bạc ép'], parts=[('td-0001', 2)]))
     item = row.items[0]
     assert (row.model_name, row.model_id is not None) == ('Canon LBP 2900', True)
     assert (item.level_auto, item.level, item.options, item.parts) == (2, 2, ['Thay bao lụa sấy', 'Thay bạc ép'], [dict(code='TD-0001', qty=2)])
-    # Chọn cấp khác app tính mà không ghi lý do: chặn, giữ bản cũ.
-    err('LEVEL_REASON', ri.save, db, tech, t.id, form(fuser, opts, ['Thay bao lụa sấy'], level='3', version=str(row.version)))
+    assert ri.price_type(t) == 2 and ri.current_type(row) == 2
+    # Thợ, kho không đổi loại giá; kinh doanh/GĐ đổi khi duyệt giá (ghi lý do tự động), thợ lưu lại vẫn giữ loại đã đổi.
+    assert err('FORBIDDEN', ri.set_price_type, db, tech, t.id, t.version, 1).status == 403
     db.rollback()
-    assert db.get(RepairInspection, t.id).items[0].level == 2
-    row = ri.save(db, tech, t.id, form(fuser, opts, ['Thay bao lụa sấy'], level='3', reason='Cháy cả cụm, thay cụm', version=str(row.version)))
-    assert (row.items[0].level_auto, row.items[0].level, row.items[0].level_reason) == (2, 3, 'Cháy cả cụm, thay cụm')
+    err('BAD_TYPE', ri.set_price_type, db, boss, t.id, t.version, 3)
+    db.rollback()
+    v = row.version
+    row = ri.set_price_type(db, boss, t.id, t.version, 1, 'Khách tự mang máy tới lấy')
+    assert (row.items[0].level_auto, row.items[0].level, row.items[0].level_reason) == (2, 1, 'Khách tự mang máy tới lấy')
+    assert row.version > v and db.scalar(select(AuditLog).where(AuditLog.action == 'repair_inspection.price_type'))
+    row = ri.save(db, tech, t.id, form(fuser, opts, ['Thay bao lụa sấy'], version=str(row.version)))
+    assert (row.items[0].level_auto, row.items[0].level) == (2, 1)
+    row = ri.set_price_type(db, boss, t.id, t.version, 2)
+    assert (row.items[0].level, row.items[0].level_reason) == (2, '')
     # Phiên bản cũ: không ghi đè người vừa sửa.
     err('STALE', ri.save, db, tech, t.id, form(fuser, opts, [], version='1'))
     db.rollback()
@@ -125,10 +133,9 @@ def test_apply_writes_one_package_line_keeps_others_and_reapplies(db, workshop, 
     # Thợ sửa kết quả sau khi báo giá: phải áp lại.
     row = ri.save(db, p['technician'], t.id, form(fuser, opts, ['Thay bao lụa sấy', 'Thay rulo ép']))
     assert row.applied_at is None
-    # Thiếu giá (kéo giấy chỉ có cấp 1, chọn cấp 2): không áp, phiếu giữ nguyên.
+    # Thiếu giá (kéo giấy chỉ có giá tại cửa hàng, phiếu tận nơi): không áp, phiếu giữ nguyên.
     before = sorted((x.description, x.unit_price) for x in t.lines)
-    ri.save(db, p['technician'], t.id, FormData([('model', 'Canon LBP 2900'), ('dv', str(feed.id)), ('cap_%d' % feed.id, '2'),
-                                                   ('ly_do_%d' % feed.id, 'Mòn bánh xe, thay cả bộ')]))
+    ri.save(db, p['technician'], t.id, FormData([('model', 'Canon LBP 2900'), ('dv', str(feed.id))]))
     err('NO_PRICE', ri.apply, db, disp, t.id, t.version, {})
     db.rollback()
     db.refresh(t)
@@ -161,10 +168,7 @@ def test_web_technician_inspects_dispatcher_applies_margin_hidden(client, db, wo
     page = client.get(f'/kiem-tra-may/{t.id}')
     assert page.status_code == 200 and 'Sửa chữa cụm sấy' in page.text and 'Thay bao lụa sấy' in page.text
     assert '450.000' not in page.text  # thợ không thấy giá
-    r = client.post(f'/kiem-tra-may/{t.id}', data={'csrf': csrf, 'model': 'Canon LBP 2900', 'dv': str(fuser.id),
-                                                   f'opt_{fuser.id}': str(opts['Thay bao lụa sấy']), f'cap_{fuser.id}': '3'},
-                    follow_redirects=False)
-    assert r.status_code == 400 and 'LEVEL_REASON' in r.text and 'Thay bao lụa sấy' in r.text
+    assert 'Cấp độ' not in page.text and 'giá tận nơi' in page.text
     r = client.post(f'/kiem-tra-may/{t.id}', data={'csrf': csrf, 'model': 'Canon LBP 2900', 'dv': str(fuser.id),
                                                    f'opt_{fuser.id}': str(opts['Thay bao lụa sấy']), f'lk_{fuser.id}': 'TD-0001',
                                                    f'sl_{fuser.id}': '1'}, follow_redirects=False)
@@ -182,9 +186,19 @@ def test_web_technician_inspects_dispatcher_applies_margin_hidden(client, db, wo
     r = client.post(f'/kiem-tra-may/{t.id}/ap-gia', data={'csrf': csrf, 'version': '1'}, follow_redirects=False)
     assert r.status_code == 409 and 'VERSION_CONFLICT' in r.text
     client.cookies.clear()
-    service_login(client, boss)
+    csrf = service_login(client, boss)
     page = client.get(f'/dich-vu/{t.id}')
     assert 'Lãi trực tiếp' in page.text and 'vốn' in page.text
+    # GĐ/kinh doanh đổi Tận nơi → Tại cửa hàng ngay trên khung Duyệt giá: phải duyệt lại giá.
+    assert f'action="/kiem-tra-may/{t.id}/loai-gia"' in page.text and 'Tận nơi đã gồm công thợ' in page.text
+    db.refresh(t)
+    r = client.post(f'/kiem-tra-may/{t.id}/loai-gia', data={'csrf': csrf, 'version': str(t.version), 'loai_gia': '1'},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    row = db.get(RepairInspection, t.id)
+    assert row.items[0].level == 1 and row.applied_at is None
+    assert 'Loại giá: Tận nơi → Tại cửa hàng' in client.get(f'/dich-vu/{t.id}').text
     client.cookies.clear()
     service_login(client, p['sales'])
     assert client.get('/kiem-tra-may').status_code == 200  # Bảng xưởng 17/11: kinh doanh xem để duyệt báo giá
@@ -228,6 +242,7 @@ def test_codex_drafts_customer_description_with_safety_checks(db, workshop, make
     fuser, feed, opts = book(db, boss)
     two = FormData([('model', 'Canon LBP 2900'), ('dv', str(fuser.id)), ('opt_%d' % fuser.id, str(opts['Thay bao lụa sấy'])),
                     ('dv', str(feed.id))])
+    # Kéo giấy chỉ có giá tại cửa hàng: kinh doanh/GĐ đổi phiếu sang Tại cửa hàng trước khi áp (bên dưới).
     # Z2 tắt: không gửi lượt, dùng mẫu bảng giá, lưu vẫn được.
     monkeypatch.setattr(zalo_agent, 'z2_alive', lambda s: False)
     row = ri.save(db, p['technician'], t.id, two)
@@ -247,6 +262,7 @@ def test_codex_drafts_customer_description_with_safety_checks(db, workshop, make
     # Điều phối sửa mô tả rồi áp: bản duyệt được lưu, lưu lại kiểm tra không đổi thì giữ bản duyệt.
     db.query(ZaloAiJob).filter_by(id=job.id).update(dict(answer='{"1": "Cụm sấy hoạt động lại bình thường."}'))
     db.commit()
+    ri.set_price_type(db, boss, t.id, t.version, 1)
     ri.apply(db, p['dispatcher'], t.id, t.version, {}, {fuser.id: 'Cụm sấy được sửa, máy in lại bình thường.'})
     row = db.get(RepairInspection, t.id)
     notes = {i.service_id: i.customer_note for i in row.items}
@@ -277,25 +293,25 @@ def test_package_used_on_inspection_cannot_be_deleted(db, workshop, make_user):
 
 
 def test_internal_inspection_print_has_details_no_prices(client, db, workshop, make_user):
-    """TUẤN 16/11/2026: nút In kết quả kiểm tra nội bộ: gói, cấp, lý do đổi cấp, việc cần làm, linh kiện; không giá, không lãi."""
+    """TUẤN 16/11/2026: nút In kết quả kiểm tra nội bộ: gói, loại giá, việc cần làm, linh kiện; không giá, không lãi."""
     p, a, b, t, eq = workshop
     boss = make_user('rq.print.boss', 'director')
     fuser, feed, opts = book(db, boss)
-    ri.save(db, p['technician'], t.id, form(fuser, opts, picks=['Thay bao lụa sấy'], level='3', reason='Rulo ép mòn nặng',
+    ri.save(db, p['technician'], t.id, form(fuser, opts, picks=['Thay bao lụa sấy'],
                                            parts=[('TD-0001', 1)], extra=[('note', 'Máy kẹt giấy ở cụm sấy')]))
     service_login(client, boss)
     page = client.get(f'/dich-vu/{t.id}')
     assert page.status_code == 200 and f'href="/kiem-tra-may/{t.id}/in"' in page.text and 'In kết quả kiểm tra' in page.text
     r = client.get(f'/kiem-tra-may/{t.id}/in')
     assert r.status_code == 200
-    for text in ('KẾT QUẢ KIỂM TRA MÁY', t.number, 'Sửa chữa cụm sấy', 'Cấp 3', 'Rulo ép mòn nặng', 'Thay bao lụa sấy',
+    for text in ('KẾT QUẢ KIỂM TRA MÁY', t.number, 'Sửa chữa cụm sấy', 'Tận nơi', 'loại giá', 'Thay bao lụa sấy',
                  'TD-0001', 'Máy kẹt giấy ở cụm sấy', 'PA1 · Tiêu chuẩn'):
         assert text in r.text, text
     # TUẤN 20/11/2026: một khung Tình trạng máy (Thợ ghi → Kết quả kiểm tra sơ bộ), linh kiện dự kiến dòng riêng dưới gói.
     for text in ('Tình trạng máy', 'Kết quả kiểm tra sơ bộ', 'class="kt-lk"', 'Linh kiện dự kiến:'):
         assert text in r.text, text
     assert 'Thợ ghi' not in r.text and 'Không cần linh kiện' not in r.text
-    for text in ('650.000', 'Lãi trực tiếp', 'vốn'):
+    for text in ('450.000', 'Lãi trực tiếp', 'vốn'):
         assert text not in r.text, text
     client.cookies.clear()
     service_login(client, p['sales'])

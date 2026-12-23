@@ -68,6 +68,17 @@
   }
   form.addEventListener('change', function (event) {
     var n = (event.target.name || '').replace(/^m\d+_/, '');
+    if (n === 'noi') {
+      // TUẤN 23/12/2026: đổi nơi sửa thì ô giá đang bật chuyển theo (Tại cửa hàng ⇄ Tận nơi), giữ ô Chính hãng.
+      var from = event.target.value === 'TAN_NOI' ? ':1' : ':2', to = from === ':1' ? ':2' : ':1';
+      form.querySelectorAll('input[name$="cap"]:checked').forEach(function (cb) {
+        if (cb.value.slice(-2) !== from) return;
+        var other = form.querySelector('input[name="' + cb.name + '"][value="' + cb.value.slice(0, -2) + to + '"]');
+        if (!other) return;
+        cb.checked = false;
+        other.checked = true;
+      });
+    }
     if (n === 'ht' || n === 'ht_khac' || n === 'noi' || n === 'model' || n === 'sl') refresh();
     else if (n === 'cap' || n === 'cach' || n === 'ghi_chu_in' || /^(gia|hm|ten|mt|bh|pten|pgia)_/.test(n)) {
       if (n === 'cap') event.target.closest('.hg-cb').classList.toggle('on', event.target.checked);

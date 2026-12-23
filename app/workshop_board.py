@@ -15,6 +15,7 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
+from . import price_book as pb
 from . import repair_quotes as rq
 from .models import Customer, Equipment, EquipmentCustody, RepairInspection, ServiceStep, ServiceTicket, User
 from .security import has_role
@@ -158,7 +159,7 @@ def build(session, user) -> dict:
         if r and r.items:
             from .models import PriceService
             first = session.get(PriceService, r.items[0].service_id)
-            sub_bits.append(f'{first.name if first else "Gói sửa"} · Cấp {r.items[0].level}' + (f' +{len(r.items) - 1}' if len(r.items) > 1 else ''))
+            sub_bits.append(f'{first.name if first else "Gói sửa"} · {pb.level_label(r.items[0].level)}' + (f' +{len(r.items) - 1}' if len(r.items) > 1 else ''))
         elif t.symptom:
             sub_bits.append(' '.join(t.symptom.split())[:60])
         wait = pending.get(t.serial) if t.serial else None

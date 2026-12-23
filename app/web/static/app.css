@@ -4742,7 +4742,7 @@ main:has(> .sbt-page) { max-width: 1240px; }
 .bg-price-grid th[scope=row] { min-width: 150px; text-align: left; }
 .bg-cell { display: grid; gap: 4px; min-width: 120px; }
 .bg-cell input { min-height: 36px; }
-.bg-model-levels { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0,1fr)); margin: 8px 0; }
+.bg-model-levels { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0,1fr)); margin: 8px 0; }
 .bg-inline { display: flex; gap: 6px; align-items: center; margin: 0; }
 .bg-inline select { min-width: 160px; }
 .bg-excel { margin-top: 16px; }
@@ -5105,7 +5105,8 @@ main:has(> .sbt-page) { max-width: 1240px; }
 .tgdv-row.on { border-color: var(--accent); background: var(--info-bg); }
 .tg2-tab3 a { padding-left: 2px; padding-right: 2px; font-size: 15px; }
 /* Sửa gói gọn (TUẤN duyệt mẫu 15/11/2026) */
-.bg-lv3 { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bg-lv3 { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.bg-lv small.hint, .bgn-lv small.hint { display: block; margin: -2px 0 6px; }
 .bg-lv { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 8px; background: var(--bg); }
 @media (max-width: 760px) { .bg-lv3 { grid-template-columns: minmax(0, 1fr); } }
 .bg-goi-table td input { width: 100%; min-width: 110px; text-align: right; }
@@ -5322,11 +5323,11 @@ main:has(> .sbt-page) { max-width: 1240px; }
 .gm-legend i { display: inline-block; width: 22px; height: 14px; border-radius: 4px; vertical-align: -2px; margin-right: 4px; border: 1px solid var(--line); background: var(--surface); }
 .gm-legend i.own, .gm-cell input.gm-own { border: 2px solid var(--accent); background: var(--info-bg); font-weight: 700; }
 .gm-legend i.chg, .gm-cell input.gm-chg { border: 2px solid var(--ok-solid); background: var(--ok-bg); font-weight: 700; }
-.gm-head, .gm-row { display: grid; gap: 8px 10px; grid-template-columns: minmax(0,1.4fr) repeat(3, minmax(0,1fr)) 130px; align-items: start; }
+.gm-head, .gm-row { display: grid; gap: 8px 10px; grid-template-columns: minmax(0,1.4fr) repeat(2, minmax(0,1fr)) 130px; align-items: start; }
 .gm-head { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border-bottom: 1px solid var(--line); padding: 4px 0 8px; }
 .gm-head span:not(:first-child) { text-align: right; }
 .gm-row { border-bottom: 1px solid var(--line); padding: 8px 0; }
-.gm-row.gm-one { grid-template-columns: minmax(0,1.4fr) minmax(0,1fr) minmax(0,2fr) 130px; }
+.gm-row.gm-one { grid-template-columns: minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) 130px; }
 .gm-name { padding-top: 6px; min-width: 0; }
 .gm-name small { display: block; color: var(--muted); font-size: .78rem; }
 .gm-cell { display: grid; gap: 3px; min-width: 0; }
@@ -5340,12 +5341,12 @@ main:has(> .sbt-page) { max-width: 1240px; }
 .gm-act .btn { white-space: nowrap; }
 .gm-ch { display: none; grid-column: 1 / -1; grid-template-columns: inherit; gap: inherit; }
 .gm-ch-l { padding-top: 8px; color: var(--muted); font-size: .85rem; }
-.gm-sheet:has(input[name="co_ch"]:checked) .gm-ch { display: grid; grid-template-columns: minmax(0,1.4fr) repeat(3, minmax(0,1fr)) 130px; }
+.gm-sheet:has(input[name="co_ch"]:checked) .gm-ch { display: grid; grid-template-columns: minmax(0,1.4fr) repeat(2, minmax(0,1fr)) 130px; }
 .gm-bar { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); }
 .gm-bar .btn-ok { min-width: 240px; }
 @media (max-width: 760px) {
   .gm-head { display: none; }
-  .gm-row, .gm-row.gm-one, .gm-sheet:has(input[name="co_ch"]:checked) .gm-ch { grid-template-columns: repeat(3, minmax(0,1fr)); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
+  .gm-row, .gm-row.gm-one, .gm-sheet:has(input[name="co_ch"]:checked) .gm-ch { grid-template-columns: repeat(2, minmax(0,1fr)); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
   .gm-sheet:has(input[name="co_ch"]:checked) .gm-ch { border: 0; padding: 0; margin: 0; }
   .gm-name, .gm-act, .gm-ch-l { grid-column: 1 / -1; padding-top: 0; }
   .gm-row.gm-one .gm-cell { grid-column: 1 / -1; }
@@ -5998,7 +5999,7 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .bg-row-act .bg-del { color: var(--bad, #b42318); }
 .bgn-form { display: grid; gap: 12px; max-width: 900px; }
 .bgn-form .doc-h { margin-top: 6px; }
-.bgn-levels { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0,1fr)); }
+.bgn-levels { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0,1fr)); }
 .bgn-lv { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
 .bgn-lv input { text-align: right; }
 .bgn-lv .bg-vat { display: block; font-size: 12px; color: var(--muted); min-height: 16px; text-align: right; }
@@ -6239,3 +6240,9 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .gt-tick input { width: 20px; height: 20px; min-height: 0; }
 .gt-save .hint { margin: 4px 0 0; }
 .gt-sites span { flex-wrap: wrap; gap: 2px 6px; }
+/* Loại giá báo giá sửa (TUẤN 23/12/2026): Tại cửa hàng / Tận nơi trên khung Duyệt giá. */
+.rq-type { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.rq-type .rq-kv { align-items: center; flex-wrap: wrap; gap: 6px; }
+.rq-type-seg { display: inline-flex; gap: 6px; }
+.rq-type-seg .btn { min-height: 40px; }
+.rq-type .hint { margin: 6px 0 0; }

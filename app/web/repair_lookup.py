@@ -1,6 +1,6 @@
 """Bảng giá màn thợ, 3 tab (TUẤN duyệt mẫu M1–M4 và D1–D3, 15/11/2026).
 
-Giá sửa 3 bước: B1 chọn model → B2 chọn gói sửa chữa (chọn cấp 1/2/3/chính hãng) → B3 chọn phụ phí; tổng gồm VAT.
+Giá sửa 3 bước: B1 chọn model → B2 chọn gói sửa chữa (chọn Tại cửa hàng / Tận nơi / linh kiện hãng, từ 23/12/2026) → B3 chọn phụ phí; tổng gồm VAT.
 Giá dịch vụ: B1 model → B2 dịch vụ (ô xổ xuống, −/+ số lượng; dịch vụ theo model chỉ hiện khi có giá cho máy đó) → B3 phụ phí.
 Giá mực (trước là Giá sản phẩm): chỉ hộp mực; thêm hàng (−/+) + phụ phí; tổng gồm VAT.
 Chỉ xem để báo khách, không ghi phiếu, không giá vốn/số tồn.
@@ -57,13 +57,13 @@ def _matches(session, q: str) -> list:
     return [m for m in pb.models(session, q) if m.active][:8] if len(q) >= 2 else []
 
 
-LEVELS = ('1', '2', '3', 'CH')
-LEVEL_LABEL = {'1': 'Cấp 1', '2': 'Cấp 2', '3': 'Cấp 3', 'CH': 'C.hãng'}
+LEVELS = ('1', '2', 'H1', 'H2')  # H = linh kiện chính hãng theo loại giá
+LEVEL_LABEL = {'1': 'Cửa hàng', '2': 'Tận nơi', 'H1': 'LK hãng · CH', 'H2': 'LK hãng · TN'}
 MAX_QTY = 99
 
 
 def model_services(session: Session, m) -> list[dict]:
-    """Gói sửa có giá cho model (giá riêng model hoặc giá nhóm máy), mỗi gói đủ ô cấp 1/2/3/chính hãng gồm VAT."""
+    """Gói sửa có giá cho model (giá riêng model hoặc giá nhóm máy), mỗi gói ô Cửa hàng / Tận nơi / LK hãng gồm VAT."""
     sids = set(session.scalars(select(RepairPrice.service_id).where(
         or_(RepairPrice.group_id == m.group_id, RepairPrice.model_id == m.id))))
     out = []
@@ -72,7 +72,7 @@ def model_services(session: Session, m) -> list[dict]:
             continue
         cells = {}
         for k in LEVELS:
-            r = pb.lookup(session, s.id, m.name, 2 if k == 'CH' else int(k), genuine=k == 'CH')
+            r = pb.lookup(session, s.id, m.name, int(k[-1]), genuine=k.startswith('H'))
             cells[k] = dict(price=r['price_vat'], warranty=r['warranty'] or 0) if r['ok'] else None
         prices = [c['price'] for c in cells.values() if c]
         if not prices:

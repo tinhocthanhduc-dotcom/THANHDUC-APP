@@ -116,7 +116,7 @@ def test_director_form_list_and_excel_columns(client, db, make_user):
     head = ','.join(pb.CSV_HEAD['goi'])
     plan = pb.plan_import(db, 'goi', f'{head}\nNạp mực,{a4.name},1,120000,,0\n'.encode())
     assert not plan['errors'] and plan['changes'][0]['old'] == 100_000 and plan['changes'][0]['new'] == 120_000
-    assert 'chỉ ghi cấp 1' in pb.plan_import(db, 'goi', f'{head}\nNạp mực,{a4.name},2,120000,,0\n'.encode())['errors'][0]
+    assert 'cột Loại giá ghi 1 hoặc để trống' in pb.plan_import(db, 'goi', f'{head}\nNạp mực,{a4.name},2,120000,,0\n'.encode())['errors'][0]
     assert pb.apply_import(db, boss, 'goi', f'{head}\nNạp mực,{a4.name},1,120000,,0\n'.encode()) == 1
     assert pb.service_price(db, ink, pb.find_model(db, 'Canon LBP 2900'))['price'] == 120_000
     # Cột Loại: đổi loại qua Excel; file cũ 4 cột vẫn nhập được (giữ loại cũ, mới thì đoán theo tên).

@@ -1,4 +1,4 @@
-// Kiểm tra máy (mẫu M3 14/11/2026): tick phương án là app tự chọn cấp (0 chính → C1, 1 → C2, từ 2 → C3); chọn cấp khác thì hiện ô lý do.
+// Kiểm tra máy (mẫu M3 14/11/2026). Từ 23/12/2026 bỏ cấp: loại giá Tại cửa hàng / Tận nơi theo luồng phiếu, thợ không chọn.
 // Mẫu K1 15/11/2026: đổi model là dịch vụ của nhóm máy lên đầu ngay, thêm dòng linh kiện, khung tóm tắt bên phải cập nhật theo lựa chọn.
 (function () {
   var form = document.querySelector('[data-rq-form]');
@@ -17,8 +17,8 @@
     form.querySelectorAll('[data-rq-svc]').forEach(function (box) {
       if (!box.querySelector('[data-rq-on]').checked) return;
       any = true;
-      var cap = box.querySelector('[data-rq-cap]:checked'), h = (box.dataset.hours || '').split(' ');
-      if (cap) hours += Number(h[Number(cap.value) - 1] || 0);
+      var h = (box.dataset.hours || '').split(' ');
+      hours += Number(h[Number(box.dataset.type || 2) - 1] || 0);
       box.querySelectorAll('.ktm-part').forEach(function (row) {
         var code = (row.querySelector('[data-ktm-code]').value || '').trim().toUpperCase();
         if (code) need[code] = (need[code] || 0) + Math.max(1, parseInt(row.querySelector('input[name^="sl_"]').value, 10) || 1);
@@ -40,14 +40,13 @@
     sum.textContent = '';
     form.querySelectorAll('[data-rq-svc]').forEach(function (box) {
       if (!box.querySelector('[data-rq-on]').checked) return;
-      var cap = box.querySelector('[data-rq-cap]:checked');
       var parts = [].filter.call(box.querySelectorAll('[data-ktm-code]'), function (i) { return i.value.trim(); }).length;
       var li = el('li');
       li.appendChild(el('b', '', box.querySelector('.ktm-svc-head b').textContent));
-      var bits = [cap ? cap.dataset.label : 'chưa chọn cấp'];
+      var bits = [];
       if (box.querySelector('[data-ktm-ch]').checked) bits.push('chính hãng');
       if (parts) bits.push(parts + ' linh kiện');
-      li.appendChild(el('small', '', bits.join(' · ')));
+      if (bits.length) li.appendChild(el('small', '', bits.join(' · ')));
       sum.appendChild(li);
     });
     if (!sum.children.length) sum.appendChild(el('li', 'mu', 'Chưa chọn dịch vụ'));
@@ -55,33 +54,7 @@
   }
 
   form.querySelectorAll('[data-rq-svc]').forEach(function (box) {
-    var caps = box.querySelectorAll('[data-rq-cap]'), reason = box.querySelector('[data-rq-reason]');
-    var text = box.querySelector('[data-rq-auto-text]'), tag = box.querySelector('[data-ktm-tag]'), touched = false;
-    function auto() {
-      var n = box.querySelectorAll('input[data-main]:checked').length;
-      return n === 0 ? 1 : n === 1 ? 2 : 3;
-    }
-    function picked() {
-      var c = box.querySelector('[data-rq-cap]:checked');
-      return c ? Number(c.value) : 0;
-    }
-    function sync() {
-      var a = auto();
-      if (!touched || !picked()) caps.forEach(function (c) { c.checked = Number(c.value) === a; });
-      if (text) text.textContent = '· app tính cấp ' + a;
-      reason.hidden = picked() === a;
-      var input = reason.querySelector('input');
-      if (input) input.required = !reason.hidden && box.querySelector('[data-rq-on]').checked;
-      var c = box.querySelector('[data-rq-cap]:checked');
-      if (tag) tag.textContent = c ? c.dataset.label : '';
-    }
-    if (picked() && picked() !== auto()) touched = true;
-    box.addEventListener('change', function (e) {
-      if (e.target.matches('[data-rq-cap]')) touched = true;
-      sync();
-      summary();
-    });
-    sync();
+    box.addEventListener('change', function () { summary(); });
 
     // Linh kiện: hiện tên hàng dưới mã, nút thêm dòng (bản không JS vẫn có một dòng trống).
     var list = box.querySelector('[data-ktm-parts]'), add = box.querySelector('[data-ktm-add]');

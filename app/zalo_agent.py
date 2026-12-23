@@ -249,20 +249,22 @@ def tool_repair_prices(session: Session, model: str, q: str = '', customer_code:
         if r['empty'] or not s.active or not all(w in fold(s.name + ' ' + (s.customer_name or '')) for w in needle):
             continue
         cells, contract = {}, None
-        for key, lv, gen in (('cap_1', 1, False), ('cap_2', 2, False), ('cap_3', 3, False), ('chinh_hang_cap_2', 2, True)):
+        for key, lv, gen in (('tai_cua_hang', 1, False), ('tan_noi', 2, False), ('chinh_hang_tai_cua_hang', 1, True),
+                             ('chinh_hang_tan_noi', 2, True)):
             x = cq.lookup(session, code, s.id, m.name, lv, genuine=gen) if code else pb.lookup(session, s.id, m.name, lv, genuine=gen)
             if x['ok']:
                 cells[key] = x['price_vat']
                 contract = contract or (x.get('contract') or {}).get('number')
         if not cells:
             continue
-        row = dict(goi=pb.customer_name(s, m.name), gia_gom_vat=cells, bao_hanh_thang=r['levels'][2].warranty_months if 2 in r['levels'] else None)
+        row = dict(goi=pb.customer_name(s, m.name), gia_gom_vat=cells, bao_hanh_thang=next((r['levels'][lv].warranty_months for lv in (1, 2) if lv in r['levels']), None))
         if contract:
             row['gia_hop_dong'] = contract
         out.append(row)
     if not out:
         return dict(model=m.name, ket_qua=[], ghi_chu='Nhóm máy của model chưa có giá gói nào' + (' khớp từ khóa.' if needle else '.'))
-    return dict(model=m.name, ket_qua=out[:12], ghi_chu='Giá trọn gói công + linh kiện, đã gồm VAT. Cấp do kỹ thuật kiểm tra máy rồi chọn.',
+    return dict(model=m.name, ket_qua=out[:12], ghi_chu='Giá trọn gói công + linh kiện, đã gồm VAT. Tại cửa hàng: khách mang máy tới. '
+                'Tận nơi: đã gồm công thợ, nhận máy, trả máy, bảo hành tận nơi.',
                 link=zalo_tra_cuu._url('/bang-gia/tra-gia?' + urllib.parse.urlencode(dict(model=m.name)) + '#tra-gia'))
 
 
@@ -352,8 +354,8 @@ def _fn(name, desc, props, required):
 
 T_STOCK = _fn('tra_ton', 'Tra tồn kho theo mã hoặc tên hàng (không dấu cũng được). Trả tối đa 6 mã khớp, tồn từng kho, hàng đang về.',
               dict(tu_khoa=dict(type='string')), ['tu_khoa'])
-T_REPAIR = _fn('tra_gia_sua', 'Tra giá GÓI SỬA CHỮA máy in theo model (Bảng giá chung): từng gói, giá Cấp 1 Nhẹ / Cấp 2 Trung bình / '
-               'Cấp 3 Nặng / Chính hãng, gồm VAT, bảo hành. Có mã khách thì ô nào khách có hợp đồng đã ký sẽ ra giá hợp đồng.',
+T_REPAIR = _fn('tra_gia_sua', 'Tra giá GÓI SỬA CHỮA máy in theo model (Bảng giá chung): từng gói, giá Tại cửa hàng (khách mang máy tới) / '
+               'Tận nơi (gồm công thợ, nhận/trả máy, bảo hành tận nơi) / Chính hãng, gồm VAT, bảo hành. Có mã khách thì ô nào khách có hợp đồng đã ký sẽ ra giá hợp đồng.',
                dict(model=dict(type='string', description='Tên model máy, vd Canon LBP 2900'),
                     tu_khoa=dict(type='string', description='Lọc tên gói, vd sấy, nguồn; trống = mọi gói'),
                     ma_khach=dict(type='string', description='Mã KTD nếu hỏi giá cho khách cụ thể; trống nếu không')),

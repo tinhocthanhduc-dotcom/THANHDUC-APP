@@ -14,7 +14,7 @@ from ..security import has_role
 from . import checked_form, render, web_user
 
 router = APIRouter(include_in_schema=False)
-LEVELS = {1: 'Cấp 1 · Nhẹ', 2: 'Cấp 2 · Trung bình', 3: 'Cấp 3 · Nặng'}
+LEVELS = {1: 'Tại cửa hàng', 2: 'Tận nơi', 3: 'Cấp 3 (cũ)'}  # loại giá (TUẤN 23/12/2026); 3 chỉ còn ở phiếu cũ đã đóng
 
 
 def _services(session, model_name, chosen_ids):
@@ -35,8 +35,7 @@ def _form_view(session, t, row, form=None):
     if form is not None:
         model = str(form.get('model', '') or '')
         chosen = [int(v) for v in form.getlist('dv') if str(v).isdigit()]
-        get = lambda sid: dict(opts=[str(v) for v in form.getlist(f'opt_{sid}')], cap=str(form.get(f'cap_{sid}', '') or ''),
-                               reason=str(form.get(f'ly_do_{sid}', '') or ''), genuine=str(form.get(f'ch_{sid}', '')) == '1',
+        get = lambda sid: dict(opts=[str(v) for v in form.getlist(f'opt_{sid}')], genuine=str(form.get(f'ch_{sid}', '')) == '1',
                                parts=[dict(code=c, qty=q) for c, q in zip(form.getlist(f'lk_{sid}'), form.getlist(f'sl_{sid}')) if str(c).strip()])
         note = str(form.get('note', '') or '')
     else:
@@ -47,12 +46,11 @@ def _form_view(session, t, row, form=None):
         def get(sid):
             i = items.get(sid)
             if i is None:
-                return dict(opts=[], cap='', reason='', genuine=False, parts=[])
+                return dict(opts=[], genuine=False, parts=[])
             names = set(i.options)
-            return dict(opts=[str(o.id) for o in pb.options(session, sid) if o.name in names], cap=str(i.level), reason=i.level_reason,
-                        genuine=i.genuine, parts=i.parts)
+            return dict(opts=[str(o.id) for o in pb.options(session, sid) if o.name in names], genuine=i.genuine, parts=i.parts)
         note = row.note if row else ''
-    return dict(model=model, chosen=chosen, item=get, note=note)
+    return dict(model=model, chosen=chosen, item=get, note=note, type=ri.current_type(row) or ri.price_type(t))
 
 
 def _inspect_page(request, session, user, ticket_id, form=None, error='', error_code='', status=200):
@@ -191,7 +189,8 @@ def panel_context(session, user, t, picks=None) -> dict:
     group = rg.for_ticket(session, t.id)
     siblings = sum(1 for r in rg.candidates(session, t.customer_code) if r['ready']) if has_role(user, 'dispatcher') else 0
     from .. import service_tickets as _st
-    return dict(rq=dict(row=row, q=q, finance=finance, levels=LEVELS, director='director' in user.roles, quoter=_st.can_quote(user), group=group, siblings=siblings,
+    return dict(rq=dict(row=row, q=q, finance=finance, levels=LEVELS, ptype=ri.current_type(row), auto_type=ri.price_type(t),
+                        can_type=_st.can_quote(user) and ri.is_waiting(t), director='director' in user.roles, quoter=_st.can_quote(user), group=group, siblings=siblings,
                         current=bool(row.applied_at), versions=vers, send=send, next_no=(vers[0].no + 1) if vers else 1, lead_days=rqs.LEAD_DAYS,
                         can_send=_st.can_quote(user) and pv['ready'] and (open_v is None or send['stale']), pv=pv,
                         linked=bool(linked_chat(session, t.customer_code)), via=rqs.VIA, reasons=rqs.REASONS,
@@ -224,6 +223,24 @@ def apply_quote(request: Request, ticket_id: int, form=Depends(checked_form), se
         from .services import _detail
         return _detail(request, session, user, ticket_id, form={k: str(v) for k, v in form.items() if k not in ('csrf',)}, failed_action='rq-apply', error=exc.message, error_code=exc.code, status=exc.status)
     return RedirectResponse(f'/dich-vu/{ticket_id}?da_ap_gia=1', status_code=303)
+
+
+@router.post('/kiem-tra-may/{ticket_id}/loai-gia')
+def change_price_type(request: Request, ticket_id: int, form=Depends(checked_form), session: Session = Depends(get_session)):
+    """TUẤN 23/12/2026: kinh doanh/GĐ đổi Tại cửa hàng ⇄ Tận nơi khi Duyệt giá (vd khách mang tới nhưng muốn trả máy tận nơi)."""
+    user = request.state.user
+    version = str(form.get('version', '') or '')
+    try:
+        ri.set_price_type(session, user, ticket_id, int(version) if version.isdigit() else None, form.get('loai_gia'),
+                          str(form.get('ly_do_loai', '') or ''))
+    except BusinessError as exc:
+        session.rollback()
+        if exc.status in (403, 404):
+            session.refresh(user)
+            raise
+        from .services import _detail
+        return _detail(request, session, user, ticket_id, form={k: str(v) for k, v in form.items() if k not in ('csrf',)}, failed_action='rq-type', error=exc.message, error_code=exc.code, status=exc.status)
+    return RedirectResponse(f'/dich-vu/{ticket_id}?doi_loai_gia=1#bao-gia', status_code=303)
 
 
 # ---------- Đợt 4: gửi khách, khách trả lời (mẫu M5 14/11/2026) ----------

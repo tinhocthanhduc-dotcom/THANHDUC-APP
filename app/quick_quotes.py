@@ -1,7 +1,7 @@
 """Báo giá nhanh HG (TUẤN duyệt mẫu B1 14/11/2026, đợt 2 quy trình báo giá sửa chữa).
 
 Khách hỏi giá qua Zalo/điện thoại khi chưa gửi máy. Nhân viên chọn model, hiện tượng, sửa ở đâu:
-- App chỉ hiện các dịch vụ + cấp đã khai báo ở tab Hiện tượng (không tự lấy cấp 1 đến cấp 3), giá gồm VAT lấy thẳng
+- (Từ 23/12/2026) App hiện các dịch vụ khớp hiện tượng, ô giá Tại cửa hàng / Tận nơi / Chính hãng theo nơi sửa; giá gồm VAT lấy thẳng
   từ bảng giá chung (price_book.lookup: model ghi đè → giá nhóm). Không có giá thì "Cần kỹ thuật xác nhận", không đoán.
 - Các dịch vụ thay thế nhau tùy nguyên nhân, không cộng lại. Tin gửi khách không có linh kiện.
 - Tận nơi: thêm phụ phí có chữ "tận nơi". Phí kiểm tra (dịch vụ có chữ "kiểm tra") luôn ghi trong tin.
@@ -72,11 +72,36 @@ def _fee(session: Session, *words) -> list[PriceService]:
     return [s for s in pb.services(session, 'PHI', active_only=True) if any(w in fold(s.name) for w in words)]
 
 
-LEVEL_KEYS = ('1', '2', '3', 'CH')
-LEVEL_NAMES = {'1': 'cấp 1', '2': 'cấp 2', '3': 'cấp 3', 'CH': 'chính hãng'}
-LEVEL_SHORT = {'1': 'Cấp 1', '2': 'Cấp 2', '3': 'Cấp 3', 'CH': 'Chính hãng'}
-LEVEL_HINT = {'1': 'Nhẹ', '2': 'Trung bình', '3': 'Nặng', 'CH': 'LK hãng · cấp 2'}
-MODES = {'KHOANG': 'Khoảng giá (từ – đến)', 'CAP': 'Từng cấp'}
+def _trip_fees(session: Session) -> list[PriceService]:
+    """Phụ phí đi lại khi sửa tận nơi. Từ 23/12/2026 giá Tận nơi đã gồm đi lại nội thành nên chỉ còn phụ phí ngoài nội thành
+    (vd "Phụ phí tận nơi ngoại thành"); phụ phí có chữ "nội thành" không tự cộng nữa."""
+    return [s for s in _fee(session, 'tan noi') if 'noi thanh' not in fold(s.name)]
+
+
+# TUẤN 23/12/2026: bỏ 3 cấp, giá gói theo 2 loại. Ô '1' = Tại cửa hàng, '2' = Tận nơi, 'CH' = linh kiện chính hãng
+# theo nơi sửa của phiếu. Phiếu lưu trước đó (dòng không có khóa 'loai') vẫn hiện nhãn cấp cũ: xem labels(row).
+LEVEL_KEYS = ('1', '2', 'CH')
+LEVEL_NAMES = {'1': 'tại cửa hàng', '2': 'tận nơi', 'CH': 'chính hãng'}
+LEVEL_SHORT = {'1': 'Tại cửa hàng', '2': 'Tận nơi', 'CH': 'Chính hãng'}
+LEVEL_HINT = {'1': 'khách mang máy tới', '2': 'gồm công thợ, nhận/trả máy', 'CH': 'LK hãng'}
+LEGACY_KEYS = ('1', '2', '3', 'CH')
+LEGACY_NAMES = {'1': 'cấp 1', '2': 'cấp 2', '3': 'cấp 3', 'CH': 'chính hãng'}
+LEGACY_SHORT = {'1': 'Cấp 1', '2': 'Cấp 2', '3': 'Cấp 3', 'CH': 'Chính hãng'}
+LEGACY_HINT = {'1': 'Nhẹ', '2': 'Trung bình', '3': 'Nặng', 'CH': 'LK hãng · cấp 2'}
+PLACE_KEY = {'CUA_HANG': '1', 'TAN_NOI': '2'}
+MODES = {'KHOANG': 'Khoảng giá (từ – đến)', 'CAP': 'Từng loại giá'}
+
+
+def is_legacy(row) -> bool:
+    """Phiếu lưu khi còn 3 cấp: có dòng dịch vụ có lưới ô nhưng không đánh dấu 'loai'."""
+    return any(ln.get('cells') and not ln.get('loai') and not ln.get('fee') for ln in (row.lines or []))
+
+
+def labels(row=None) -> dict:
+    """Khóa + nhãn ô giá để hiện/in một phiếu (phiếu cũ giữ nhãn cấp cũ)."""
+    if row is not None and is_legacy(row):
+        return dict(level_keys=LEGACY_KEYS, level_short=LEGACY_SHORT, level_hint=LEGACY_HINT)
+    return dict(level_keys=LEVEL_KEYS, level_short=LEVEL_SHORT, level_hint=LEVEL_HINT)
 MAX_CUSTOM = 5
 MAX_PRICE = 500_000_000
 MAX_LABEL = 200
@@ -174,9 +199,9 @@ def check_customs(customs: list[dict]) -> list[dict]:
 
 def compute(session: Session, model_name: str, symptoms: list[str], place: str, picks: dict | None = None,
             overrides: dict | None = None, customs: list[dict] | None = None, edits: dict | None = None) -> dict:
-    """Giá tham khảo cho các hiện tượng đã chọn. Mỗi dịch vụ một dòng với đủ ô cấp 1/2/3/chính hãng có giá;
-    mặc định bật đúng cấp đã khai (level_min..level_max). picks {service_id: {'1','CH'..}} thay mặc định cho dịch vụ đã thấy,
-    overrides {(service_id, cấp): giá gồm VAT} là giá giám đốc sửa riêng cho phiếu."""
+    """Giá tham khảo cho các hiện tượng đã chọn. Mỗi dịch vụ một dòng với ô Tại cửa hàng / Tận nơi / Chính hãng có giá;
+    mặc định bật ô đúng nơi sửa (TUẤN 23/12/2026: tận nơi đã gồm công thợ, nhận/trả máy nên không cộng phụ phí đi lại nội thành).
+    picks {service_id: {'1','CH'..}} thay mặc định cho dịch vụ đã thấy, overrides {(service_id, ô): giá gồm VAT} là giá GĐ sửa."""
     model_name = ' '.join(str(model_name or '').split())[:160]
     place = place if place in PLACES else 'CUA_HANG'
     picks, overrides = picks or {}, overrides or {}
@@ -198,10 +223,10 @@ def compute(session: Session, model_name: str, symptoms: list[str], place: str, 
         for r in rows:
             if model is not None and r.group_id is not None and r.group_id != model.group_id:
                 continue
-            lo, hi = ranges.get(r.service_id, (r.level_min, r.level_max))
-            ranges[r.service_id] = (min(lo, r.level_min), max(hi, r.level_max))
+            ranges.setdefault(r.service_id, True)
     lines, overridden = [], []
-    for sid, (lo, hi) in ranges.items():
+    own = int(PLACE_KEY[place])
+    for sid in ranges:
         s = session.get(PriceService, sid)
         if s is None or s.kind != 'GOI' or not s.active:
             continue
@@ -210,12 +235,12 @@ def compute(session: Session, model_name: str, symptoms: list[str], place: str, 
             continue  # nhóm máy này không làm dịch vụ (cả 3 cấp trống, không giá riêng model): không hiện
         want = picks.get(sid)
         if want is None:
-            want = {str(lv) for lv in range(lo, hi + 1)}
+            want = {PLACE_KEY[place]}
         cells, reason = {}, ''
         for key in LEVEL_KEYS:
-            r = pb.lookup(session, sid, model.name if model else model_name, 2 if key == 'CH' else int(key), genuine=key == 'CH')
+            r = pb.lookup(session, sid, model.name if model else model_name, own if key == 'CH' else int(key), genuine=key == 'CH')
             if not r['ok']:
-                if key != 'CH' and lo <= int(key) <= hi:
+                if key != 'CH' and int(key) == own:
                     reason = reason or r['reason']
                 cells[key] = None
                 continue
@@ -238,7 +263,7 @@ def compute(session: Session, model_name: str, symptoms: list[str], place: str, 
         label = (e.get('label') or '').strip()
         line = dict(service_id=sid, name=label if len(label) >= 2 else s.name, base_name=s.name, desc=e.get('desc') or '',
                     bh=e.get('bh'), hidden=bool(e.get('hidden')), sort=s.sort, cells=cells, levels=[int(k) for k in on if k != 'CH'],
-                    genuine='CH' in on, declared=[lo, hi], ok=bool(prices), low=min(prices) if prices else None,
+                    genuine='CH' in on, declared=[own, own], loai=own, ok=bool(prices), low=min(prices) if prices else None,
                     high=max(prices) if prices else None, reason='' if prices else (reason or VERIFY))
         lines.append(line)
     lines.sort(key=lambda x: (not x['ok'], x['sort'], fold(x['base_name'])))
@@ -246,7 +271,7 @@ def compute(session: Session, model_name: str, symptoms: list[str], place: str, 
     if order:  # thứ tự người làm xếp trên màn (↑ ↓); dòng mới thêm theo hiện tượng xếp cuối
         lines.sort(key=lambda x: order.index(x['service_id']) if x['service_id'] in order else len(order))
     fees = [_fee_line(f, 'check', fee_edits, overridden) for f in _fee(session, 'kiem tra')]
-    trip = sorted((_fee_line(f, 'trip', fee_edits, overridden) for f in _fee(session, 'tan noi')), key=lambda x: x['base']) if place == 'TAN_NOI' else []
+    trip = sorted((_fee_line(f, 'trip', fee_edits, overridden) for f in _trip_fees(session)), key=lambda x: x['base']) if place == 'TAN_NOI' else []
     extra = check_customs(customs or [])
     return dict(model_name=model.name if model else model_name, model=model, group=group, symptoms=chosen, place=place,
                 lines=lines, customs=extra, check_fees=fees, trip_fees=trip, overridden=overridden,
@@ -278,6 +303,9 @@ def range_text(line: dict) -> str:
 def levels_text(line: dict) -> str:
     if line.get('custom'):
         return 'ngoài bảng giá'
+    if line.get('loai'):
+        on = [LEVEL_SHORT[k] for k in LEVEL_KEYS if (line.get('cells') or {}).get(k) and line['cells'][k]['on']]
+        return ' + '.join(on)
     lv = line['levels'] or ([] if line.get('genuine') else list(range(line['declared'][0], line['declared'][1] + 1)))
     text = '' if not lv else (f'C{lv[0]}' if len(lv) == 1 else f'C{lv[0]}–C{lv[-1]}')
     if line.get('genuine'):
@@ -286,9 +314,10 @@ def levels_text(line: dict) -> str:
 
 
 def levels_list_text(line: dict) -> str:
-    """Từng cấp: "cấp 1 486.000đ · cấp 2 675.000đ"."""
+    """Từng loại: "tại cửa hàng 486.000đ · tận nơi 680.000đ" (phiếu cũ: "cấp 1 … · cấp 2 …")."""
     cells = line.get('cells') or {}
-    return ' · '.join(f"{LEVEL_NAMES[k]} {money(cells[k]['price'])}đ" for k in LEVEL_KEYS if cells.get(k) and cells[k]['on'])
+    keys, names = (LEVEL_KEYS, LEVEL_NAMES) if line.get('loai') else (LEGACY_KEYS, LEGACY_NAMES)
+    return ' · '.join(f"{names[k]} {money(cells[k]['price'])}đ" for k in keys if cells.get(k) and cells[k]['on'])
 
 
 def zalo_text(result: dict, mode: str = 'KHOANG', link: str = '', note: str = '') -> str:
@@ -430,13 +459,13 @@ def compute_quote(session: Session, machines: list[dict], place: str, shared_edi
         qty = m.get('qty') or 1
         if not 1 <= qty <= MAX_QTY:
             raise BusinessError('BAD_QTY', f'Máy {i + 1}: số lượng 1–{MAX_QTY}.')
-        r = compute(session, m.get('model') or '', m.get('symptoms') or [], 'CUA_HANG', o.get('picks'), o.get('overrides'),
+        r = compute(session, m.get('model') or '', m.get('symptoms') or [], place, o.get('picks'), o.get('overrides'),
                     o.get('customs'), o.get('edits'))
         r['qty'], r['index'] = qty, i
         overridden += r['overridden']
         out.append(r)
     fee_edits = (shared_edits or {}).get('fees') or {}
-    trip = sorted((_fee_line(f, 'trip', fee_edits, overridden) for f in _fee(session, 'tan noi')), key=lambda x: x['base']) \
+    trip = sorted((_fee_line(f, 'trip', fee_edits, overridden) for f in _trip_fees(session)), key=lambda x: x['base']) \
         if place == 'TAN_NOI' else []
     return dict(machines=out, trip_fees=trip, place=place, overridden=overridden)
 
@@ -714,21 +743,32 @@ def trip_lines(row: QuickQuote) -> list[dict]:
 TEMPLATE_KEY = 'MAU_HOI_GIA'
 DEFAULT_TEMPLATE = dict(
     title='BÁO GIÁ DỊCH VỤ SỬA CHỮA MÁY IN', subtitle='Báo giá tham khảo trước khi kiểm tra máy', days=VALID_DAYS, show_levels=True,
-    levels={'1': 'Chỉnh, vệ sinh, thay chi tiết nhỏ; không thay linh kiện chính.', '2': 'Thay 1 linh kiện chính của cụm.',
-            '3': 'Thay từ 2 linh kiện chính hoặc thay cả cụm.', 'CH': 'Linh kiện chính hãng, mức cấp 2.'},
-    terms=['Giá tham khảo khi chưa kiểm tra máy. Kỹ thuật Thành Đức kiểm tra rồi báo cấp sửa, chi phí và thời gian cụ thể; '
+    levels={'1': 'Khách mang máy tới cửa hàng, nhận máy tại cửa hàng.',
+            '2': 'Đã gồm công thợ, nhận máy, trả máy và bảo hành tận nơi (nội thành).',
+            'CH': 'Dùng linh kiện chính hãng.'},
+    terms=['Giá tham khảo khi chưa kiểm tra máy. Kỹ thuật Thành Đức kiểm tra rồi báo chi phí và thời gian cụ thể; '
            'chỉ sửa khi khách hàng đồng ý.',
            'Bảo hành tính từ ngày bàn giao máy, cho hạng mục đã sửa. Không bảo hành hư hỏng do cháy nổ, vào nước, rơi vỡ, '
            'dùng mực hoặc giấy không đúng chuẩn.',
            'Thanh toán khi nhận máy: tiền mặt hoặc chuyển khoản.',
            'Báo giá có hiệu lực đến hết ngày {hạn}.'],
-    table_note='Đơn vị: đồng, đã bao gồm thuế GTGT 8%. Các dịch vụ thay thế nhau tùy nguyên nhân hỏng, không cộng dồn.')
+    table_note='Đơn vị: đồng, đã bao gồm thuế GTGT 8%. Các dịch vụ thay thế nhau tùy nguyên nhân hỏng, không cộng dồn.',
+    loai2=True)  # mẫu theo 2 loại giá (23/12/2026)
 MAX_TERMS = 12
 
 
-def _merge_template(data: dict | None) -> dict:
-    t = dict(DEFAULT_TEMPLATE, levels=dict(DEFAULT_TEMPLATE['levels']), terms=list(DEFAULT_TEMPLATE['terms']))
-    for k, v in (data or {}).items():
+LEGACY_LEVEL_TEXT = {'1': 'Chỉnh, vệ sinh, thay chi tiết nhỏ; không thay linh kiện chính.', '2': 'Thay 1 linh kiện chính của cụm.',
+                     '3': 'Thay từ 2 linh kiện chính hoặc thay cả cụm.', 'CH': 'Linh kiện chính hãng, mức cấp 2.'}
+
+
+def _merge_template(data: dict | None, legacy: bool = False) -> dict:
+    """Mẫu lưu trước 23/12/2026 (không có loai2) có giải thích 3 cấp: phiếu mới bỏ phần đó, lấy giải thích 2 loại giá gốc;
+    phiếu cũ (legacy) giữ đúng giải thích cấp đã chụp."""
+    data = dict(data or {})
+    t = dict(DEFAULT_TEMPLATE, levels=dict(LEGACY_LEVEL_TEXT if legacy else DEFAULT_TEMPLATE['levels']), terms=list(DEFAULT_TEMPLATE['terms']))
+    if not legacy and not data.get('loai2'):
+        data.pop('levels', None)
+    for k, v in data.items():
         if k in t and v not in (None, ''):
             t[k] = dict(t['levels'], **v) if k == 'levels' else v
     return t
@@ -748,7 +788,7 @@ def template(session: Session) -> dict:
 
 def row_template(row: QuickQuote) -> dict:
     """Mẫu in của phiếu: phiếu cũ chưa chụp mẫu thì in như bản 2 (mẫu gốc)."""
-    return _merge_template(row.template if isinstance(row.template, dict) else {})
+    return _merge_template(row.template if isinstance(row.template, dict) else {}, legacy=is_legacy(row))
 
 
 def save_template(session: Session, user: User, form) -> dict:
@@ -767,7 +807,7 @@ def save_template(session: Session, user: User, form) -> dict:
     terms = [' '.join(str(t or '').split())[:400] for t in getlist('term') if str(t or '').strip()][:MAX_TERMS]
     data = dict(title=title, subtitle=' '.join(str(get('subtitle', '') or '').split())[:200], days=days,
                 show_levels=str(get('show_levels', '')) == '1',
-                levels={k: ' '.join(str(get(f'level_{k}', '') or '').split())[:200] or DEFAULT_TEMPLATE['levels'][k] for k in LEVEL_KEYS},
+                levels={k: ' '.join(str(get(f'level_{k}', '') or '').split())[:200] or DEFAULT_TEMPLATE['levels'][k] for k in LEVEL_KEYS}, loai2=True,
                 terms=terms, table_note=' '.join(str(get('table_note', '') or '').split())[:400])
     return _store_template(session, user, data)
 

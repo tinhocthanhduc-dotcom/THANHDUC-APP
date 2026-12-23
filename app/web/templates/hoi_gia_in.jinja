@@ -53,7 +53,7 @@
 <p>{{ (checks|first)[1].note or 'Miễn phí nếu khách đồng ý sửa.' }} Phí này không cộng vào tổng chi phí sửa.</p></div>{% endif %}
 {% if tpl.table_note %}<p class="hg-note"><b>{{ tpl.table_note }}</b></p>{% endif %}
 {% if row.print_note %}<p class="hg-pnote"><b>Ghi chú:</b> {{ row.print_note }}</p>{% endif %}
-{% if tpl.show_levels %}<div class="hg-lv">{% for k in level_keys %}<div><b>{{ level_short[k] }}{% if k != 'CH' %} · {{ level_hint[k] }}{% endif %}</b>{{ tpl.levels[k] }}</div>{% endfor %}</div>{% endif %}
+{% if tpl.show_levels %}<div class="hg-lv">{% for k in level_keys %}<div><b>{{ level_short[k] }}{% if k != 'CH' and '3' in level_keys %} · {{ level_hint[k] }}{% endif %}</b>{{ tpl.levels[k] }}</div>{% endfor %}</div>{% endif %}
 {% if tpl.terms %}<div class="hg-terms"><h4>Điều khoản</h4><ol>{% for t in tpl.terms %}<li>{{ term_text(t, until) }}</li>{% endfor %}</ol></div>{% endif %}
 {% endblock %}
 {% block signatures %}<div class="in-sd">Thành phố Hồ Chí Minh, {{ (row.updated_at or row.created_at)|vn_long_date }}</div>

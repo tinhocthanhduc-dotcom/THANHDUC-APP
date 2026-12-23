@@ -42,7 +42,7 @@
 {% elif q.status == 'DA_KY' %}
 <section class="card hd-card"><h2 class="qf-h">Giá hợp đồng {% if st == 'DA_KY' %}<span class="badge b-xong">Đang áp</span>{% else %}<span class="badge b-huy">Hết thời hạn</span>{% endif %}</h2>
 <dl class="svn-dl"><dt>Ký</dt><dd>{{ q.signed_on.strftime('%d/%m/%Y') }} · {{ users.get(q.signed_by, '') }}</dd><dt>Áp giá đến</dt><dd>{{ q.apply_until.strftime('%d/%m/%Y') }}</dd>{% if q.signed_note %}<dt>Ghi chú</dt><dd>{{ q.signed_note }}</dd>{% endif %}</dl>
-<p class="hint">Máy của khách có model trong bảng vào xưởng: khung Báo giá sửa chữa lấy đúng ô giá này. Cấp hoặc chính hãng không có trên bảng thì theo bảng giá chung.</p>
+<p class="hint">Máy của khách có model trong bảng vào xưởng: khung Báo giá sửa chữa lấy đúng ô giá này. Loại giá hoặc chính hãng không có trên bảng thì theo bảng giá chung.</p>
 <p class="rq-link" data-rq-link>{{ link }}</p></section>
 {% else %}
 <section class="card hd-card"><h2 class="qf-h">Đã ngừng áp giá</h2><p>{{ q.stop_reason }}</p><p class="hint">{{ users.get(q.stopped_by, '') }} · {{ q.stopped_at|vn_time }} {{ q.stopped_at|vn_date }}</p></section>

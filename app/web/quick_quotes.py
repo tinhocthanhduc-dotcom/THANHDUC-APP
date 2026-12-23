@@ -206,7 +206,7 @@ def create(request: Request, form=Depends(checked_form), session: Session = Depe
 
 @router.get('/hoi-gia/mau')
 def template_page(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
-    """Mẫu báo giá chung (bản 3 đợt 2, chỉ giám đốc): tiêu đề, giải thích cấp, điều khoản, hiệu lực."""
+    """Mẫu báo giá chung (bản 3 đợt 2, chỉ giám đốc): tiêu đề, giải thích loại giá, điều khoản, hiệu lực."""
     if not qq.is_director(user):
         raise BusinessError('FORBIDDEN', 'Chỉ giám đốc sửa mẫu báo giá.', status=403)
     return _template_page(request, session, qq.template(session), saved=request.query_params.get('da_luu') == '1')
@@ -267,7 +267,7 @@ def _vat_rate():
 def _print_ctx(session, row):
     from ..config import get_settings
     return dict(row=row, customer=session.get(Customer, row.customer_code) if row.customer_code else None, company=get_settings(),
-                places=qq.PLACES, level_keys=qq.LEVEL_KEYS, level_short=qq.LEVEL_SHORT, level_hint=qq.LEVEL_HINT,
+                places=qq.PLACES, **qq.labels(row),
                 maker=session.get(User, row.created_by), until=qq.valid_until(row), money=qq.money,
                 groups_of=qq.machine_groups, trip_of=qq.trip_lines, tpl_of=qq.row_template, term_text=qq.term_text,
                 ex_vat=qq.ex_vat, vat_box=qq.vat_total(row), vat_rate=_vat_rate())
@@ -305,9 +305,9 @@ def _detail(request, session, user, qid, error='', error_code='', status=200, te
     if err and not error:
         error, error_code = ('Khách chưa chọn hoặc chưa gắn Zalo công ty, chưa gửi được. Hãy Sao chép rồi gửi bằng Zalo cá nhân.'
                              if err == 'NOT_LINKED' else 'Zalo chưa gửi được. Báo giá đã lưu, hãy thử lại hoặc Sao chép.'), err
-    return render(request, 'hoi_gia_chi_tiet.jinja', row=row, customer=customer, link=qq.link(row), level_keys=qq.LEVEL_KEYS,
+    return render(request, 'hoi_gia_chi_tiet.jinja', row=row, customer=customer, link=qq.link(row), **qq.labels(row),
                   groups=qq.machine_groups(row), trip=qq.trip_lines(row), director=qq.is_director(user),
-                  level_short=qq.LEVEL_SHORT, level_hint=qq.LEVEL_HINT, modes=qq.MODES, until=qq.valid_until(row), ticket=ticket, ticket_href=ticket_href, linked=bool(qq.linked_chat(session, row.customer_code)),
+                  modes=qq.MODES, until=qq.valid_until(row), ticket=ticket, ticket_href=ticket_href, linked=bool(qq.linked_chat(session, row.customer_code)),
                   statuses=qq.STATUSES, places=qq.PLACES, range_text=qq.range_text, levels_text=qq.levels_text, money=qq.money,
                   open=row.status in qq.OPEN, conv=_can_convert(user), text=row.text if text is None else text,
                   saved=request.query_params.get('da_luu') == '1', copy=request.query_params.get('chep') == '1',

@@ -30,7 +30,7 @@ def test_board_moves_through_steps_and_owner_buttons(db, workshop, make_user):
     ri.save(db, tech, t.id, form(fuser, opts, ['Thay bao lụa sấy']))
     r = row(db, disp, t)
     assert r['stage'] == 's2' and r['mine'] and r['action']['label'] == 'Duyệt · gửi'
-    assert 'Sửa chữa cụm sấy · Cấp 2' in r['sub']
+    assert 'Sửa chữa cụm sấy · Tận nơi' in r['sub']
     assert row(db, tech, t)['action'] is None  # thợ không duyệt giá
     assert row(db, kho, t)['action'] is None and row(db, kho, t)['who'] == 'Kinh doanh hoặc giám đốc'
     assert row(db, sales, t)['action'] is None  # kinh doanh không có quyền điều phối thì không mở được khung xưởng
