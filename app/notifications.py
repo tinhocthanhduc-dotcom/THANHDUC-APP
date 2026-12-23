@@ -58,6 +58,10 @@ def items(session, user, tho=False):
     for row in session.scalars(select(AttendanceRequest).where(AttendanceRequest.user_id == user.id, AttendanceRequest.status.in_(tuple(REQUEST)),
                                                                AttendanceRequest.decided_at >= since)):
         out.append(_item('attendance_' + row.status.lower(), row.id, REQUEST[row.status], row.number, '/cham-cong', info=True))
+    # Kết quả duyệt các đề nghị khác (TUẤN 23/12/2026): hoàn tiền, chi phí phát sinh, sửa phiếu, kiểm quỹ, hủy hàng, trả NCC, kiểm kê.
+    from . import ket_qua_duyet
+    for row in ket_qua_duyet.bell_items(session, user, my_work._now()):
+        out.append(_item(row['key'], row['id'], row['title'], row['text'], row['link'], info=True))
     # Điều phối sửa thông tin phiếu của thợ (mô tả lỗi, ưu tiên, địa điểm) trong 3 ngày, phiếu còn mở.
     if 'technician' in user.roles:
         from .service_tickets import OPEN
