@@ -54,7 +54,7 @@
 {% for ln in s.lines %}{% set p = ln[ln.pick] %}<tr><td class="c">{{ loop.index }}</td><td><b>{{ ln.name }}</b>{% if ln.pick == 'PA2' %} (linh kiện chính hãng){% endif %}{% if ln.description %}<small>{{ ln.description }}</small>{% endif %}{% if ln.free_if_agree %}<small>Miễn phí khi anh/chị đồng ý sửa; không sửa thu {{ (p.price + p.vat)|money }}đ gồm VAT.</small>{% endif %}</td><td class="c">{{ qty(ln) }}</td><td class="r">{{ (ln.unit if ln.extra and ln.unit is defined else p.price)|money }}</td><td class="r">{{ "Miễn phí" if ln.free_if_agree else p.price|money }}</td></tr>{% endfor %}
 </tbody></table>
 {% if bh_text %}<p class="bhl">Thời gian bảo hành: <b>{{ bh_text }}</b></p>{% endif %}
-<div class="sum"><div><span>Cộng chưa VAT</span><span>{{ c.subtotal|money }}</span></div><div><span>Thuế GTGT 8%</span><span>{{ c.vat|money }}</span></div><div class="g"><span>Tổng thanh toán</span><b>{{ c.total|money }}đ</b></div></div>
+<div class="sum"><div><span>Cộng chưa VAT</span><span>{{ c.subtotal|money }}</span></div><div><span>Thuế GTGT {{ vat_label(s) }}</span><span>{{ c.vat|money }}</span></div><div class="g"><span>Tổng thanh toán</span><b>{{ c.total|money }}đ</b></div><p class="vat-note" style="margin:6px 0 0;font-size:12px;color:#6b7280">{{ vat_note }}</p></div>
 {% if s.fee %}<p class="fee">Nếu không sửa: thu phí kiểm tra <b>{{ s.fee.total|money }}đ</b> (gồm VAT).</p>{% endif %}
 {% if words %}<p class="words">Bằng chữ: {{ words }}.</p>{% endif %}
 {% if s.alt %}<div class="alt">Phương án {{ 'linh kiện chính hãng' if s.alt_key == 'PA2' else 'tiêu chuẩn' }}: tổng <b>{{ s.alt.total|money }}đ</b>{% if s.alt.warranty %}, bảo hành {{ s.alt.warranty }} tháng{% endif %}.</div>{% endif %}</section>

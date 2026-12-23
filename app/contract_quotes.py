@@ -114,11 +114,22 @@ def discounted(price: int, pct: int) -> int:
 
 def ex_vat_for(total: int) -> int:
     """Giá chưa VAT sao cho giá gồm VAT đúng số đã nhập; không tách tròn được thì lấy số gần nhất."""
-    guess = int((Decimal(total) * 100 / 108).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    from .vat import current as vat_now
+    guess = int((Decimal(total) * 100 / (100 + vat_now())).quantize(Decimal(1), rounding=ROUND_HALF_UP))
     for p in sorted(range(guess - 3, guess + 4), key=lambda x: abs(x - guess)):
         if p > 0 and pb.with_vat(p) == total:
             return p
     return max(1, guess)
+
+
+def _vat() -> int:
+    from .vat import current as vat_now
+    return vat_now()
+
+
+def vat_rate(q: ContractQuote | None) -> int:
+    """Thuế suất của bản chụp hợp đồng (hợp đồng lập trước 23/12/2026 = 8%)."""
+    return int(((q.snapshot if q is not None else None) or {}).get('vat_rate', 8))
 
 
 def _cell(price: int, warranty: int, base: int) -> dict:
@@ -284,7 +295,7 @@ def create(session: Session, user: User, d: dict) -> ContractQuote:
                       contact_name=d['lien_he'], contact_phone=d['dien_thoai'], status='CHO', levels=b['shown'],
                       discount_pct=d['giam'], valid_until=today + timedelta(days=d['hieu_luc']), apply_months=d['ap_thang'],
                       free_check=d['free_check'], payment_terms=_payment(d),
-                      snapshot=dict(models=b['models'], extras=b['extras'], loai=2), token=secrets.token_urlsafe(18),
+                      snapshot=dict(models=b['models'], extras=b['extras'], loai=2, vat_rate=_vat()), token=secrets.token_urlsafe(18),
                       created_by=user.id, created_at=_now(), updated_at=_now())
     q.text = zalo_text(q, b['customer'])
     session.add(q)
@@ -321,7 +332,7 @@ def update(session: Session, user: User, qid: int, version, d: dict) -> Contract
     q.levels, q.discount_pct, q.apply_months, q.free_check = b['shown'], d['giam'], d['ap_thang'], d['free_check']
     q.valid_until = _today() + timedelta(days=d['hieu_luc'])
     q.payment_terms = _payment(d)
-    q.snapshot = dict(models=b['models'], extras=b['extras'], loai=2)
+    q.snapshot = dict(models=b['models'], extras=b['extras'], loai=2, vat_rate=_vat())
     q.text = zalo_text(q, b['customer'])
     q.updated_at = _now()
     audit.record(session, user, 'contract_quote.update', 'contract_quote', q.number, before, _summary(q))
@@ -337,8 +348,10 @@ def set_cells(session: Session, user: User, qid: int, version, form) -> Contract
     _check_version(q, version)
     if q.status != 'CHO':
         raise BusinessError('BAD_STATUS', 'Chỉ sửa giá báo giá chưa ký.', status=409)
+    if vat_rate(q) != _vat():
+        raise BusinessError('VAT_CHANGED', f'Báo giá lập lúc thuế VAT {vat_rate(q)}%, nay thuế mặc định {_vat()}%: bấm Sửa báo giá để tính lại giá theo thuế mới rồi mới sửa từng ô.', status=409)
     snap = {'models': [dict(m, rows=[dict(r, cells=dict(r['cells'])) for r in m['rows']]) for m in q.snapshot['models']],
-            'extras': q.snapshot.get('extras', [])}
+            'extras': q.snapshot.get('extras', []), 'vat_rate': vat_rate(q)}
     if not is_legacy(q):
         snap['loai'] = 2
     short = labels(q)['level_short']
@@ -572,6 +585,8 @@ def lookup(session: Session, customer_code: str, service_id, model: str, level: 
     c = contract_cell(q, m.id, int(service_id), lv, genuine)
     if c is None:
         return base
-    return {**base, 'ok': True, 'price': c['price'], 'price_vat': c['price'] + c['vat'], 'warranty': c['warranty'],
+    # Giữ giá chưa VAT theo hợp đồng (TUẤN 23/12/2026): hợp đồng ký lúc thuế khác thì tiền thuế tính lại theo thuế hiện tại.
+    gross = c['price'] + c['vat'] if vat_rate(q) == _vat() else pb.with_vat(c['price'])
+    return {**base, 'ok': True, 'price': c['price'], 'price_vat': gross, 'warranty': c['warranty'],
             'source': 'hop_dong', 'reason': '', 'contract': dict(id=q.id, number=q.number, signed_on=q.signed_on,
                                                                   discount=q.discount_pct, base=c.get('base'))}

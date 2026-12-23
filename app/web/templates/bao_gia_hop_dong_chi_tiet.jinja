@@ -5,7 +5,7 @@
 {% block main %}<div class="page-wide hd-page">
 {# Mẫu H2–H3 duyệt 14/11/2026: bản khách, link, Zalo, in A4; Khách đã ký → giá hợp đồng tự áp khi máy vào xưởng. #}
 {% set tone = {'CHO': 'cho', 'DA_KY': 'xong', 'NGUNG': 'huy', 'HET_HAN': 'huy', 'HET_AP': 'huy'}[st] %}
-{% call ui.page_head(q.number ~ ' · ' ~ customer.name, sub=(q.snapshot.models|length) ~ ' model · giá gồm VAT 8%' ~ (' · giảm ' ~ q.discount_pct ~ '%' if q.discount_pct else '') ~ ' · lập ' ~ (q.created_at|vn_date) ~ ' bởi ' ~ users.get(q.created_by, ''), back='/bao-gia-hop-dong', badge_label=statuses[st], badge_tone=tone) %}<a class="btn btn-ghost" href="/bao-gia-hop-dong/{{ q.id }}/in">In A4</a>{% if q.status == 'CHO' %}<a class="btn btn-ghost" href="/bao-gia-hop-dong/{{ q.id }}/sua">Sửa</a>{% endif %}{% endcall %}
+{% call ui.page_head(q.number ~ ' · ' ~ customer.name, sub=(q.snapshot.models|length) ~ ' model · giá gồm VAT ' ~ vat_label(q.snapshot) ~ (' · giảm ' ~ q.discount_pct ~ '%' if q.discount_pct else '') ~ ' · lập ' ~ (q.created_at|vn_date) ~ ' bởi ' ~ users.get(q.created_by, ''), back='/bao-gia-hop-dong', badge_label=statuses[st], badge_tone=tone) %}<a class="btn btn-ghost" href="/bao-gia-hop-dong/{{ q.id }}/in">In A4</a>{% if q.status == 'CHO' %}<a class="btn btn-ghost" href="/bao-gia-hop-dong/{{ q.id }}/sua">Sửa</a>{% endif %}{% endcall %}
 {% if saved %}{{ ui.toast('Đã lưu ' ~ q.number) }}{% endif %}
 {% if done %}{{ ui.toast({'gia': 'Đã lưu giá từng ô.', 'da-gui': 'Đã ghi đã gửi khách.', 'gui-zalo': 'Đã gửi Zalo công ty.', 'da-ky': 'Đã ghi khách ký. Giá hợp đồng bắt đầu áp.', 'ngung': 'Đã ngừng áp giá.'}.get(done, 'Đã lưu.')) }}{% endif %}
 {% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}">{{ error }}</p>{% endif %}

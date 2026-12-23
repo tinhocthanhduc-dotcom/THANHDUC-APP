@@ -26,7 +26,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from . import audit
 from . import contract_quotes as cq
 from . import price_book as pb
-from .config import DEFAULT_VAT_RATE
+from .vat import current as vat_now
 from .errors import BusinessError
 from .models import (CommissionRule, Employee, EmployeeSalaryVersion, Equipment, PriceService, Product, RepairInspection,
                      RepairInspectionItem, RepairModel, ServiceTicket, User)
@@ -580,7 +580,7 @@ def apply(session: Session, user: User, ticket_id: int, version, choices: dict, 
         old = set(row.applied_lines or [])
         keep = [ServiceLineIn(**service_charges.line_input(x)) for x in t.lines if not (x.kind == 'PHI' and x.stock_doc_id is None and x.description in old)]
         new = [ServiceLineIn(kind='PHI', description=ln['customer_name'][:500], qty=Decimal(1), unit_price=ln['pick']['price'],
-                             vat_rate=DEFAULT_VAT_RATE, gross=ln['pick']['price_vat']) for ln in q['lines']]
+                             vat_rate=vat_now(), gross=ln['pick']['price_vat']) for ln in q['lines']]
         body = ServiceCharges(billing='THU_TIEN', lines=keep + new, version=t.version)
         service_charges.set_charges_in_tx(session, user, t, body)
         before = snapshot(row)

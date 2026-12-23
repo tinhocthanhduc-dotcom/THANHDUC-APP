@@ -143,13 +143,13 @@ def _ink(session, user, t, ink, ink_price=None):
         part_requests.add_ink_in_tx(session, user, t, ink)
     if ink_price:
         # TUẤN 27/10: giá hợp đồng mỗi lần giao (đã gồm VAT) thành dòng phí của phiếu; màn thợ điền sẵn, mỗi phiếu ghi nợ riêng.
-        from .config import DEFAULT_VAT_RATE
+        from .vat import current as vat_now
         from .schemas import ServiceCharges
         from .service_charges import set_charges_in_tx
         from .technician_work import net_from_gross
-        net, _ = net_from_gross(ink_price, DEFAULT_VAT_RATE)
+        net, _ = net_from_gross(ink_price, vat_now())
         set_charges_in_tx(session, user, t, ServiceCharges(billing='THU_TIEN', lines=[dict(kind='PHI', description=INK_FEE_DESCRIPTION,
-                                                                                        qty=1, unit_price=net, vat_rate=DEFAULT_VAT_RATE, gross=ink_price)]))
+                                                                                        qty=1, unit_price=net, vat_rate=vat_now(), gross=ink_price)]))
 
 
 def create(session: Session, user: User, body: ServiceTicketIn, ink=None, ink_price=None, self_claim: bool = False) -> ServiceTicket:

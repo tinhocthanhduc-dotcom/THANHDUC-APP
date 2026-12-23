@@ -24,7 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from . import audit
-from .config import DEFAULT_VAT_RATE
+from .vat import current as vat_now
 from .errors import BusinessError
 from .models import (AuditLog, PriceService, Product, RepairGroup, RepairModel, RepairOption, RepairPrice,
                      RepairSymptom, StockBalance, User, Warehouse)
@@ -72,7 +72,7 @@ def require_edit(user):
 # ---------- số ----------
 
 def with_vat(price: int | None) -> int:
-    return (int(price or 0) * (100 + DEFAULT_VAT_RATE) + 50) // 100
+    return (int(price or 0) * (100 + vat_now()) + 50) // 100
 
 
 def tan_noi_pct(price: int) -> int:

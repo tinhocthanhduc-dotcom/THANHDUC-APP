@@ -3009,6 +3009,9 @@ class QuickQuote(Base):
     # 0135 bản 3 đợt 2: nhiều máy một báo giá (mỗi máy model/hiện tượng/số lượng/sửa dòng; lines gắn "may") + mẫu in đã chụp.
     machines: Mapped[list] = mapped_column(JSONB, default=list, server_default='[]')
     template: Mapped[dict] = mapped_column(JSONB, default=dict, server_default='{}')
+    # 0138: thuế suất lúc lập/sửa phiếu (TUẤN 23/12/2026). Phiếu lưu giá gồm VAT nên tách chưa VAT/thuế theo đúng số này,
+    # đổi Thuế VAT mặc định không làm phiếu đã gửi hiện khác đi. Phiếu cũ = 8.
+    vat_rate: Mapped[int] = mapped_column(Integer, default=8, server_default='8')
 
 
 class RepairInspection(Base):
@@ -3045,7 +3048,7 @@ class RepairInspectionItem(Base):
         CheckConstraint('level between 1 and 3 and level_auto between 1 and 3', name='ck_repair_inspection_items_level'),
         CheckConstraint("level = level_auto or btrim(level_reason) <> ''", name='ck_repair_inspection_items_reason'),
         CheckConstraint("custom_price is null or (custom_price > 0 and btrim(custom_reason) <> '')", name='ck_repair_inspection_items_custom'),
-        CheckConstraint('custom_gross is null or (custom_price is not null and abs(custom_gross - custom_price * 1.08) <= 1)', name='ck_repair_inspection_items_custom_gross'),
+        CheckConstraint('custom_gross is null or (custom_price is not null and custom_gross >= custom_price and custom_gross <= custom_price * 1.1 + 1)', name='ck_repair_inspection_items_custom_gross'),
         UniqueConstraint('ticket_id', 'service_id', name='uq_repair_inspection_items_service'),
     )
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)

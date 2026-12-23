@@ -58,8 +58,8 @@ def render_html(session, quote) -> str:
         raise BusinessError('QUOTE_NOT_PUBLISHED', 'Chỉ xuất PDF báo giá đã phát hành (Đã gửi hoặc Chấp nhận).', status=409)
     from .web import templates
     from .web.quotes import print_context
-    from .config import DEFAULT_VAT_RATE
-    ctx = dict(print_context(session, quote), back=None, default_vat_rate=DEFAULT_VAT_RATE)
+    from .vat import current as vat_now
+    ctx = dict(print_context(session, quote), back=None, default_vat_rate=vat_now())
     if ctx['watermark']:  # phòng xa: báo giá đã phát hành không bao giờ có dấu
         raise BusinessError('QUOTE_NOT_PUBLISHED', 'Báo giá chưa phát hành.', status=409)
     return inline_assets(templates.env.get_template('bao_gia_in.jinja').render(ctx))

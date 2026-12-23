@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from . import ai_agent, audit
 from .below_cost import quote_cost
-from .config import DEFAULT_VAT_RATE
+from .vat import current as vat_now
 from .db import get_session
 from .errors import BusinessError
 from .models import AiKey, Customer, Product, StockBalance, StockMinLevel, Warehouse
@@ -99,7 +99,7 @@ def product_rows(session: Session, since: datetime | None = None, cursor=None, l
     more = len(rows) > limit
     rows = rows[:limit]
     items = [dict(code=p.code, name=p.name, group=p.group_name or '', unit=p.unit, sale_price=int(p.sale_price or 0),
-                  price_includes_vat=False, vat_rate=DEFAULT_VAT_RATE, sale_price_with_vat=with_vat(p.sale_price),
+                  price_includes_vat=False, vat_rate=vat_now(), sale_price_with_vat=with_vat(p.sale_price),
                   warranty_months=p.warranty_months or 0, active=bool(p.active), updated_at=_iso(p.updated_at),
                   data_version=p.version) for p in rows]
     nxt = f'{rows[-1].updated_at.isoformat()}|{rows[-1].code}' if more and rows else None

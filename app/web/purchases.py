@@ -12,7 +12,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import purchase_returns, supplier_debts, inventory_catalogs, products, purchase_orders as svc, purchase_receipts as receipts, quotes
-from ..config import DEFAULT_VAT_RATE, get_settings
+from ..config import get_settings
+from ..vat import current as vat_now
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import Product, PurchaseOrder, PurchaseOrderLine, PurchaseReceipt, StockBalance, StockDoc, Supplier, User, Warehouse, VAT_RATES
@@ -113,7 +114,7 @@ def _form(request, session, row=None, data=None, error=None, code='', status=200
     picked = {line.get('warehouse_code') for line in data['lines'] if line.get('warehouse_code')}
     default_warehouse = picked.pop() if len(picked) == 1 else ('*' if picked else (kho[0].code if kho else ''))
     rates = {str(line.get('vat_rate')) for line in data['lines']}
-    default_vat = rates.pop() if len(rates) == 1 else ('*' if rates else str(DEFAULT_VAT_RATE))
+    default_vat = rates.pop() if len(rates) == 1 else ('*' if rates else str(vat_now()))
     if receive_data is None and row:
         receive_data=dict(receipt_date=quotes._today().isoformat(),version=row.version,quantities={str(l.id):_quantity(l.qty-l.received_qty) for l in row.lines if l.received_qty<l.qty})
     return render(request, 'don_mua_form.jinja', o=row, d=data, statuses=STATUSES, vat_rates=VAT_RATES,
@@ -156,7 +157,7 @@ def _raw(form):
     lines=[]
     for i in range(max((len(v) for v in fields.values()), default=0)):
         line={k:str(v[i]) if i<len(v) else '' for k,v in fields.items()}
-        line.update(warehouse_code=str(form.get(f'warehouse_{i}','')), vat_rate=str(form.get(f'vat_{i}',DEFAULT_VAT_RATE)))
+        line.update(warehouse_code=str(form.get(f'warehouse_{i}','')), vat_rate=str(form.get(f'vat_{i}',vat_now())))
         lines.append(line)
     return {**{k:str(form.get(k,'')) for k in ('supplier_code','order_date','expected_date','note','version','price_includes_vat')}, 'lines':lines}
 
@@ -274,7 +275,7 @@ def new(request: Request, user: User=Depends(purchase_user), session: Session=De
         seen.add(code)
         qty = re.sub(r'\D', '', qtys[i] if i < len(qtys) else '')[:6].lstrip('0') or '1'
         kho = khos[i] if i < len(khos) and khos[i] in active_kho else ''
-        lines.append(dict(product_code=code, warehouse_code=kho, qty=qty, unit_cost=money(svc.suggest_cost(session, user, code) or 0), vat_rate=DEFAULT_VAT_RATE))
+        lines.append(dict(product_code=code, warehouse_code=kho, qty=qty, unit_cost=money(svc.suggest_cost(session, user, code) or 0), vat_rate=vat_now()))
     data, note = None, ''
     if lines:
         found = last_suppliers(session, [l['product_code'] for l in lines])

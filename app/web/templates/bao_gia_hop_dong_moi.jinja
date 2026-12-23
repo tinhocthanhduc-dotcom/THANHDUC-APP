@@ -3,7 +3,7 @@
 {% block title %}{{ q.number ~ ' · sửa' if q else 'Lập báo giá hợp đồng' }}{% endblock %}
 {% block main %}<div class="page-wide hd-page">
 {# Mẫu H1 bản 3 duyệt 14/11/2026: khách, nhiều model, chọn chung gói, chọn cấp chung và từng gói, giảm % chỉ giám đốc. Từ 23/12/2026 chọn loại giá thay cấp. #}
-{% call ui.page_head('Sửa ' ~ q.number if q else 'Lập báo giá hợp đồng', sub='Giá lấy từ Bảng giá chung (giá riêng model nếu có), in cho khách giá gồm VAT 8%.', back=('/bao-gia-hop-dong/' ~ q.id) if q else '/bao-gia-hop-dong') %}{% endcall %}
+{% call ui.page_head('Sửa ' ~ q.number if q else 'Lập báo giá hợp đồng', sub='Giá lấy từ Bảng giá chung (giá riêng model nếu có), in cho khách giá gồm VAT ' ~ default_vat_rate ~ '%.', back=('/bao-gia-hop-dong/' ~ q.id) if q else '/bao-gia-hop-dong') %}{% endcall %}
 {% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}"><b>Chưa lưu được.</b> {{ error }}</p>{% endif %}
 <form method="post" action="{{ ('/bao-gia-hop-dong/' ~ q.id ~ '/sua') if q else '/bao-gia-hop-dong/moi' }}" class="form pnz-two hd-form" data-hd-form>
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">{% if q %}<input type="hidden" name="version" value="{{ q.version }}">{% endif %}

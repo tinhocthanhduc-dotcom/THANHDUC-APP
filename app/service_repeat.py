@@ -42,6 +42,13 @@ def _price(t):
     for x in t.lines:
         if x.kind == 'PHI' and x.description == INK_FEE_DESCRIPTION:
             gross = int(x.amount or 0) + int(x.vat_amount or 0)
+            from .vat import current as vat_now
+            rate = vat_now()
+            if x.vat_rate and x.vat_rate != rate:
+                # Lần trước tính thuế khác (vd 8% năm 2026): giữ giá chưa VAT, tính lại thuế mới (TUẤN 23/12/2026).
+                from .service_charges import _round
+                from decimal import Decimal
+                return int(x.amount or 0) + _round(Decimal(int(x.amount or 0)) * rate / 100)
             # Giá gồm VAT gõ lúc nhận đơn (vd 520.000) tách ra net + thuế làm tròn có thể lệch 1–2 đ; trả lại số tròn đã gõ.
             near = round(gross / 1000) * 1000
             return near if abs(near - gross) <= 2 else gross

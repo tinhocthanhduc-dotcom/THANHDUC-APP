@@ -67,7 +67,7 @@ SITES = {
                 ('Web', (('/dang-web', 'Đăng web', ''),))),
         allow=('/so-lieu', '/bao-cao', '/bao-cao-mua-hang', '/cham-cong/duyet', '/cham-cong/bang', '/cham-cong/ngay-le', '/kpi/tong',
                '/kpi/muc-tieu', '/hoa-hong/thang', '/hoa-hong/quy-tac', '/luong', '/nhom-hang', '/kho', '/ton-dau-ky',
-               '/ghep-tai-chinh', '/quy', '/danh-muc-thu-chi', '/dieu-chinh', '/han-muc-duyet', '/so-quy-tac', '/nhan-su', '/tai-khoan',
+               '/ghep-tai-chinh', '/thue-vat', '/quy', '/danh-muc-thu-chi', '/dieu-chinh', '/han-muc-duyet', '/so-quy-tac', '/nhan-su', '/tai-khoan',
                '/doi-ai', '/nhan-vien-ao', '/tro-ly-ai', '/zalo/tro-ly', '/zalo/tin-nhan', '/zalo/bao-cao-sang',
                '/zalo/nhac-no', '/toc-do', '/ui/quy-chuan', '/dang-web'),
     ),
