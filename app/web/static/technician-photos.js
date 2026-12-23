@@ -1,5 +1,11 @@
 (function () {
   const changed = () => document.dispatchEvent(new Event("tech-photo-change"));
+  // Ảnh đang tải lên: form nhỏ tải lại trang chờ xong rồi mới gửi (technician-report.js), tối đa 60 giây.
+  const pending = new Set();
+  window.thoPhotosDone = () => Promise.race([
+    Promise.all(Array.from(pending)).catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, 60000)),
+  ]);
   // Nén ảnh dùng chung đoạn của ui.js (cạnh dài 1280px, JPEG).
   const compress = (file) => (window.tdShrinkPhoto ? window.tdShrinkPhoto(file) : Promise.resolve(file));
   document.querySelectorAll("[data-tech-photos]").forEach((box) => {
@@ -108,8 +114,14 @@
               changed();
             }
           }
-          retry.addEventListener("click", upload);
-          uploads.push(upload());  // tải song song các ảnh vừa chọn, không chờ từng ảnh
+          const track = () => {
+            const job = upload();
+            pending.add(job);
+            job.finally(() => pending.delete(job));
+            return job;
+          };
+          retry.addEventListener("click", track);
+          uploads.push(track());  // tải song song các ảnh vừa chọn, không chờ từng ảnh
         }
         await Promise.all(uploads);
       }));

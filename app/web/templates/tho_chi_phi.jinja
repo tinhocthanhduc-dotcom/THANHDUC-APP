@@ -1,5 +1,6 @@
 {# TUẤN 30/10/2026 (mẫu DuHangChiPhi 2a), mở rộng 16/11/2026: Việc khác › Chi phí phát sinh. Một khoản mỗi lần. #}
-{% import '_chi_phi.jinja' as cp %}{% set efail=failed_action=='expense' %}<form id="service-expense" method="post" action="/tho/phieu/{{ t.id }}/chi-phi" enctype="multipart/form-data" class="form">
+{# TUẤN 23/12/2026: lưu chi phí không tải lại trang (chi-phi-tai-cho.js), để báo cáo, tiền, ảnh đang nhập trên phiếu không mất. #}
+{% import '_chi_phi.jinja' as cp %}{% set efail=failed_action=='expense' %}<div id="tho-chi-phi-form" data-inline-part><form id="service-expense" method="post" action="/tho/phieu/{{ t.id }}/chi-phi" enctype="multipart/form-data" class="form" data-inline-submit data-inline-close="#viec-khac" data-inline-show="tho-chi-phi-list" data-inline-ok="Đã lưu chi phí. Thông tin và ảnh trên phiếu vẫn giữ nguyên.">
 {% include 'tho_return.jinja' %}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
 {{ cp.fields(form if efail and form else {}, expense_kinds, expense_payers, expense_vat_rates, tech=true) }}
-<button class="btn-ok">Lưu chi phí</button></form>
+<button class="btn-ok">Lưu chi phí</button></form></div>
