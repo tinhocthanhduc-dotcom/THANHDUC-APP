@@ -4,7 +4,7 @@
 
 {% macro model_info(r) %}{% if r.group %}<span class="badge b-lam" data-hg-group>{{ r.group.name }}</span>{% elif r.unknown_model %}<p class="hg-warn" data-hg-group>Model chưa có trong bảng giá: giá sẽ là <b>Cần kỹ thuật xác nhận</b>.</p>{% endif %}{% endmacro %}
 
-{# Bản 2 (mẫu HG1–HG2 duyệt 14/11/2026): lưới cấp 1/2/3/chính hãng, bấm ô bật/tắt; giám đốc sửa giá riêng phiếu. #}
+{# Bản 2 (mẫu HG1–HG2 duyệt 14/11/2026): lưới ô giá bấm bật/tắt; giám đốc sửa giá riêng phiếu. Từ 23/12/2026 ô Tại cửa hàng / Tận nơi / Chính hãng. #}
 {% macro grid(lines, edit=True, p='') %}
 {# Bản 3 đợt 1 (mẫu duyệt 22/12/2026): mỗi dòng một tbody để ↑ ↓; ✎ mở khung sửa tên in, mô tả, bảo hành; Bỏ dòng không in. #}
 <div class="table-scroll hg-grid-wrap"><table class="list-table hg-grid"><thead><tr><th>Dịch vụ</th>{% for k in level_keys %}<th class="num">{{ level_short[k] }}<span class="lt-sub">{{ level_hint[k] }}</span></th>{% endfor %}</tr></thead>
@@ -51,7 +51,7 @@
 {{ fees(r.check_fees, p) }}
 {% else %}
 {{ grid(r.lines, True, p) }}
-<p class="hint">Ô xanh là cấp đưa vào tin và bản in.{% if director %} Giám đốc sửa số trong ô để đổi giá riêng cho phiếu này.{% else %} Giá lấy đúng bảng giá chung.{% endif %} Bấm ✎ Sửa để đổi tên in, mô tả, bảo hành, thứ tự; Bỏ để không in dòng đó. Các dịch vụ thay thế nhau tùy nguyên nhân, không cộng lại.</p>
+<p class="hint">Ô xanh là giá đưa vào tin và bản in.{% if director %} Giám đốc sửa số trong ô để đổi giá riêng cho phiếu này.{% else %} Giá lấy đúng bảng giá chung.{% endif %} Bấm ✎ Sửa để đổi tên in, mô tả, bảo hành, thứ tự; Bỏ để không in dòng đó. Các dịch vụ thay thế nhau tùy nguyên nhân, không cộng lại.</p>
 {{ fees(r.check_fees, p) }}
 {% endif %}{% endmacro %}
 
@@ -67,7 +67,7 @@
 {# TUẤN 22/12/2026: hiện tượng gõ tay (ngoài danh sách bảng giá); nhiều hiện tượng cách nhau dấu ; hoặc dấu phẩy. #}
 {% set nl = (names or [])|map('lower')|list %}{% set extra = [] %}{% for h in (m.ht or []) %}{% if h|lower not in nl %}{% do extra.append(h) %}{% endif %}{% endfor %}
 <label class="hg-htk"><b>Hiện tượng khác</b> <small class="mu">· gõ tay, nhiều hiện tượng cách nhau dấu ;</small><input name="{{ p }}ht_khac" value="{{ extra|join('; ') }}" maxlength="400" autocomplete="off" placeholder="vd: Máy kêu lạch cạch khi kéo giấy"></label>
-<p class="group-label"><b>Dịch vụ có thể cần</b> <small class="mu">· bấm ô cấp để bật/tắt</small></p>
+<p class="group-label"><b>Dịch vụ có thể cần</b> <small class="mu">· bấm ô giá để bật/tắt</small></p>
 <div data-slot="{{ p }}result" aria-live="polite">{{ result(r, p) }}</div>
 {% set rows_c = (m.options or {}).get('customs') or [] %}
 <div class="hg-customs" data-hg-customs data-max="{{ max_custom }}"><p class="group-label"><b>Hạng mục ngoài bảng giá</b> <small class="mu">· tự nhập, giá gồm VAT</small></p>

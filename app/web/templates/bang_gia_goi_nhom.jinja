@@ -18,20 +18,20 @@
 <label><input type="radio" name="nguon" value="moi" {% if val('nguon', 'co-san' if pickable else 'moi') == 'moi' %}checked{% endif %} data-bgn-src><span>Gói mới</span></label></fieldset>
 <label class="bgn-pick" data-bgn-pick>Gói có sẵn<select name="id" aria-label="Gói có sẵn"><option value="">Chọn gói…</option>{% for p in pickable %}<option value="{{ p.id }}" {% if val('id')|string == p.id|string %}selected{% endif %}>{{ p.name }}{% if p.where %} · đang ở {{ p.where }}{% endif %}</option>{% endfor %}</select></label>
 <label class="bgn-new" data-bgn-new>Tên gói mới<input name="name" value="{{ val('name') }}" placeholder="vd: Vệ sinh đầu phun" maxlength="160"></label>
-<p class="hint">Gói mới chỉ có ở nhóm này. Phạm vi từng cấp, phương án kỹ thuật thêm sau ở Sửa đầy đủ.</p>
+<p class="hint">Gói mới chỉ có ở nhóm này. Phạm vi, phương án kỹ thuật thêm sau ở Sửa đầy đủ.</p>
 {% else %}
 <label>Tên gói<input name="name" value="{{ val('name', s.name) }}" required maxlength="160" data-bgn-name data-old="{{ s.name }}"></label>
 {% if other_groups %}<fieldset class="bgn-rename" data-bgn-rename {% if val('name', s.name) == s.name %}hidden{% endif %}><legend>Gói này còn ở {{ other_groups|length }} nhóm khác ({{ other_groups|join(', ') }}). Đổi tên cho:</legend>
 <label class="bg-check"><input type="radio" name="doi_ten" value="rieng" {% if val('doi_ten', 'rieng') == 'rieng' %}checked{% endif %}> Chỉ nhóm này <span class="hint">(tách thành gói riêng, nhóm khác giữ tên cũ)</span></label>
 <label class="bg-check"><input type="radio" name="doi_ten" value="tat-ca" {% if val('doi_ten') == 'tat-ca' %}checked{% endif %}> Mọi nhóm</label></fieldset>{% endif %}
 {% endif %}
-<h2 class="doc-h">Giá cho {{ g.name }} <span class="hint">· chưa VAT · để trống = nhóm này không làm cấp đó</span></h2>
-<div class="bgn-levels">{% for lv, label in levels.items() %}{% set p = cur.get(lv) %}<div class="bgn-lv" data-level="{{ lv }}"><b>Cấp {{ lv }} · {{ label }}</b>
-<label>Giá<input name="p{{ lv }}" value="{{ money_val('p' ~ lv, p.price if p else 0) }}" inputmode="numeric" data-money data-vat-src placeholder="—"><span class="bg-vat" data-vat>{% if p %}gồm VAT {{ with_vat(p.price)|money }}{% endif %}</span></label>
-<label>Chính hãng <span class="hint">(nếu có)</span><input name="ch{{ lv }}" value="{{ money_val('ch' ~ lv, p.price_genuine if p else 0) }}" inputmode="numeric" data-money data-vat-src placeholder="—"><span class="bg-vat" data-vat>{% if p and p.price_genuine %}gồm VAT {{ with_vat(p.price_genuine)|money }}{% endif %}</span></label>
+<h2 class="doc-h">Giá cho {{ g.name }} <span class="hint">· chưa VAT · gõ giá cửa hàng thì giá tận nơi tự điền (+50% / 40% / 30% theo mức giá), sửa được · để trống = nhóm này không làm loại đó</span></h2>
+<div class="bgn-levels">{% for lv, label in levels.items() %}{% set p = cur.get(lv) %}<div class="bgn-lv" data-level="{{ lv }}"><b>{{ label }}</b><small class="hint">{{ level_note[lv] }}</small>
+<label>Giá<input name="p{{ lv }}" value="{{ money_val('p' ~ lv, p.price if p else 0) }}" inputmode="numeric" data-money data-vat-src placeholder="—" {% if lv == 1 %}data-tn-src="p"{% else %}data-tn-dst="p"{% endif %}><span class="bg-vat" data-vat>{% if p %}gồm VAT {{ with_vat(p.price)|money }}{% endif %}</span></label>
+<label>Chính hãng <span class="hint">(nếu có)</span><input name="ch{{ lv }}" value="{{ money_val('ch' ~ lv, p.price_genuine if p else 0) }}" inputmode="numeric" data-money data-vat-src placeholder="—" {% if lv == 1 %}data-tn-src="ch" data-tn-base="p"{% else %}data-tn-dst="ch"{% endif %}><span class="bg-vat" data-vat>{% if p and p.price_genuine %}gồm VAT {{ with_vat(p.price_genuine)|money }}{% endif %}</span></label>
 <label>Bảo hành (tháng)<input name="bh{{ lv }}" value="{{ val('bh' ~ lv, p.warranty_months if p else default_bh.get(lv, '')) }}" inputmode="numeric" placeholder="0"></label>
 </div>{% endfor %}</div>
-<p class="hint">Chỉ đổi giá, bảo hành của nhóm này. Giá cấp sau từ giá cấp trước trở lên.{% if s %} Phạm vi cấp, phương án kỹ thuật, giá riêng model: <a href="/bang-gia/dich-vu/{{ s.id }}">Sửa đầy đủ ›</a>{% endif %}</p>
+<p class="hint">Chỉ đổi giá, bảo hành của nhóm này. Giá tận nơi từ giá tại cửa hàng trở lên.{% if s %} Phạm vi, phương án kỹ thuật, giá riêng model: <a href="/bang-gia/dich-vu/{{ s.id }}">Sửa đầy đủ ›</a>{% endif %}</p>
 <div class="action-bar bg-save"><button class="btn-ok">{{ 'Lưu cho nhóm này' if s and in_group else 'Thêm vào nhóm' }}</button></div>
 </form>
 {% if s and in_group %}

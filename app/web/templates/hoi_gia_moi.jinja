@@ -23,7 +23,7 @@
 </div>
 <label>Hoặc ghi tên, số điện thoại người hỏi<input name="lien_he" value="{{ d.lien_he }}" maxlength="200" placeholder="vd: Anh Nam 0909…"></label>
 <p class="group-label"><b>Sửa ở đâu</b></p>
-<div class="seg hg-seg">{% for k, label in places.items() %}<label><input type="radio" name="noi" value="{{ k }}" {% if d.noi == k %}checked{% endif %}><span>{{ label }}{% if k == 'TAN_NOI' %} (+ phí đi lại){% endif %}</span></label>{% endfor %}</div>
+<div class="seg hg-seg">{% for k, label in places.items() %}<label><input type="radio" name="noi" value="{{ k }}" {% if d.noi == k %}checked{% endif %}><span>{{ label }}{% if k == 'TAN_NOI' %} (gồm đi lại nội thành){% endif %}</span></label>{% endfor %}</div>
 <label>Ghi chú thêm <small class="mu">(nội bộ, không in)</small><input name="ghi_chu" value="{{ d.ghi_chu }}" maxlength="2000" placeholder="vd: máy dùng 3 năm, đã thay mực"></label>
 <noscript><button class="btn btn-ghost" formmethod="get" formaction="/hoi-gia/moi" formnovalidate>Xem giá</button></noscript>
 </section>

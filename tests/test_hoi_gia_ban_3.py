@@ -34,7 +34,10 @@ def book(db, make_user):
 
 def test_edit_lines_order_hide_and_fees(db, book):
     boss, sales, fuser, feed = book
-    check, trip = fee_id(db, 'kiểm tra'), fee_id(db, 'tận nơi')
+    # Từ 23/12/2026 giá tận nơi đã gồm đi lại nội thành: phụ phí đi lại còn lại là ngoại thành.
+    from app import price_book as pb
+    pb.save_service(db, boss, dict(kind='PHI', name='Phụ phí tận nơi ngoại thành', price='70.000', active='1'))
+    check, trip = fee_id(db, 'kiểm tra'), fee_id(db, 'ngoại thành')
     kw = dict(model_name='Canon LBP 2900', symptoms=['Kẹt giấy'], place='TAN_NOI')
     items = [('cap_sid', str(fuser.id)), ('cap_sid', str(feed.id)), ('cap', f'{fuser.id}:2'), ('cap', f'{feed.id}:1'),
              ('ten_%d' % fuser.id, 'Sửa cụm sấy (lô ép, bao film)'), ('mt_%d' % fuser.id, 'Thay bao film + lô ép'),
@@ -57,12 +60,12 @@ def test_edit_lines_order_hide_and_fees(db, book):
               ('an_%d' % feed.id, '1'), ('phi_id', str(check)), ('phi_id', str(trip))]
     row = qq.update(db, sales, row.id, options=opts(items2), **kw)
     assert [ln['service_id'] for ln in row.lines if not ln.get('fee')] == [fuser.id]
-    assert 'kéo giấy' not in row.text and 'Phụ phí sửa tận nơi nội thành: 54.000đ' in row.text and row.print_note == ''
+    assert 'kéo giấy' not in row.text and 'Phụ phí tận nơi ngoại thành: 75.600đ' in row.text and row.print_note == ''
     d = qq.from_row(row)
     assert d['options']['edits']['order'] == [feed.id, fuser.id] and d['options']['edits']['lines'][feed.id]['hidden']
     # Cổng ONE cộng tổng: dòng đã bỏ không tính.
     from app.one_api_more import quick_quote_totals
-    assert quick_quote_totals(row.lines) == (486000 + 54000 + 108000, 486000 + 54000 + 108000)
+    assert quick_quote_totals(row.lines) == (486000 + 75600 + 108000, 486000 + 75600 + 108000)
 
 
 def test_fee_price_director_only_and_bad_warranty(db, book):

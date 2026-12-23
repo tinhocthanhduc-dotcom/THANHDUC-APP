@@ -20,7 +20,7 @@ def _form_page(request, session, user, d, q=None, error=None, status=200, previe
     customer = session.get(Customer, d['khach']) if d['khach'] else None
     from .. import price_book as pb
     return render(request, 'bao_gia_hop_dong_moi.jinja', d=d, q=q, customer=customer, rows=cq.catalog(session, d),
-                  levels=cq.LEVELS, level_labels=cq.LEVEL_LABELS, level_short=cq.LEVEL_SHORT, valid_choices=cq.VALID_CHOICES,
+                  levels=cq.LEVELS, level_labels=cq.LEVEL_LABELS, level_short=cq.LEVEL_SHORT, level_hint=cq.LEVEL_HINT, valid_choices=cq.VALID_CHOICES,
                   fees=cq.fee_services(session), director=cq.is_director(user), default_payment=cq.DEFAULT_PAYMENT,
                   model_names=[m.name for m in pb.models(session) if m.active], with_vat=pb.with_vat, discounted=cq.discounted,
                   max_models=cq.MAX_MODELS, preview=preview,
@@ -81,7 +81,7 @@ def _detail(request, session, user, qid, error=None, status=200, text=None):
     flag = request.query_params
     return render(request, 'bao_gia_hop_dong_chi_tiet.jinja', q=q, customer=customer, st=cq.state(q), statuses=cq.STATUSES,
                   link=cq.link(q), text=q.text if text is None else text, linked=bool(tg.linked_chat(session, q.customer_code)),
-                  levels=cq.LEVELS, level_short=cq.LEVEL_SHORT, level_hint=cq.LEVEL_HINT, director=cq.is_director(user), sent_via=cq.SENT_VIA,
+                  levels=cq.LEVELS, **cq.labels(q), director=cq.is_director(user), sent_via=cq.SENT_VIA,
                   users={u.id: u.full_name for u in session.query(User).filter(User.id.in_([x for x in (q.created_by, q.signed_by, q.sent_by, q.stopped_by) if x]))},
                   today=cq._today().isoformat(), done=flag.get('xong', ''), saved=flag.get('da_luu') == '1',
                   error=error.message if error else None, error_code=error.code if error else '', status=status)
@@ -161,7 +161,7 @@ def print_page(request: Request, qid: int, user: User = Depends(web_user), sessi
 
 def _print_ctx(session, q):
     return dict(q=q, s=q.snapshot, customer=session.get(Customer, q.customer_code), company=get_settings(), levels=q.levels,
-                level_short=cq.LEVEL_SHORT, level_hint=cq.LEVEL_HINT, maker=session.get(User, q.created_by), st=cq.state(q))
+                **cq.labels(q), maker=session.get(User, q.created_by), st=cq.state(q))
 
 
 @public_router.get('/bgh/{token}')

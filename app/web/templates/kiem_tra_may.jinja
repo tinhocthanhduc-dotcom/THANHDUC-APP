@@ -2,7 +2,7 @@
 {% import '_ui.jinja' as ui %}
 {% block title %}Kiểm tra máy · {{ t.number }}{% endblock %}
 {% block main %}<div class="page-wide ktm-page">
-{# TUẤN duyệt mẫu M3 14/11/2026: thợ chọn dịch vụ, tick phương án; app tự ra cấp. Chọn cấp khác ghi lý do. Thợ không thấy giá.
+{# TUẤN duyệt mẫu M3 14/11/2026: thợ chọn dịch vụ, tick phương án. Từ 23/12/2026 bỏ cấp: loại giá theo luồng phiếu (Tại cửa hàng / Tận nơi). Thợ không thấy giá.
    Mẫu K1 15/11/2026 (làm lại trên máy tính theo quy trình): 2 cột, dịch vụ là hàng gọn trong một khung, tóm tắt + bước tiếp bên phải. TUẤN 15/11: máy tính bấm nút, điện thoại giữ vuốt. #}
 {% call ui.page_head('Kiểm tra máy', sub=t.number ~ ' · ' ~ (customer.name if customer else t.customer_code), back='/kiem-tra-may') %}{% endcall %}
 {{ ui.steps([('Nhận máy', 'done'), ('Kho kiểm tra', 'cur'), ('Duyệt báo giá', ''), ('Khách trả lời', ''), ('Sửa & trả máy', '')]) }}
@@ -33,15 +33,12 @@
 </section>
 
 {% macro service(s) %}{% set g = v.item(s.id) %}{% set on = s.id in v.chosen %}
-<div class="ktm-svc" data-rq-svc data-priced="{{ priced.get(s.id, '') }}" data-hours="{{ s.hours_1 }} {{ s.hours_2 }} {{ s.hours_3 }}">
-<div class="ktm-svc-head"><input type="checkbox" name="dv" value="{{ s.id }}" {% if on %}checked{% endif %} data-rq-on aria-label="Làm {{ s.name }}"><b>{{ s.name }}</b><span class="ktm-cap-tag" data-ktm-tag></span><button type="button" class="btn btn-ghost ktm-del" data-ktm-del aria-label="Bỏ {{ s.name }}">Bỏ</button></div>
+<div class="ktm-svc" data-rq-svc data-priced="{{ priced.get(s.id, '') }}" data-hours="{{ s.hours_1 }} {{ s.hours_2 }}" data-type="{{ v.type }}">
+<div class="ktm-svc-head"><input type="checkbox" name="dv" value="{{ s.id }}" {% if on %}checked{% endif %} data-rq-on aria-label="Làm {{ s.name }}"><b>{{ s.name }}</b><button type="button" class="btn btn-ghost ktm-del" data-ktm-del aria-label="Bỏ {{ s.name }}">Bỏ</button></div>
 <div class="ktm-svc-body">
 <div class="ktm-col">
 {% if opts[s.id] %}<p class="ktm-label"><b>Phương án kỹ thuật</b> <span class="badge b-cho">Nội bộ</span></p>
 <div class="ktm-opts">{% for o in opts[s.id] %}<label class="ktm-opt"><input type="checkbox" name="opt_{{ s.id }}" value="{{ o.id }}" {% if o.id|string in g.opts %}checked{% endif %} {% if o.is_main %}data-main{% endif %}><span>{{ o.name }}{% if o.is_main %} <small class="ktm-main-tag">chính</small>{% endif %}{% if o.part_hint %}<small class="mu"> · {{ o.part_hint }}</small>{% endif %}</span></label>{% endfor %}</div>{% endif %}
-<p class="ktm-label"><b>Cấp độ</b> <span class="hint" data-rq-auto-text>· app tự chọn theo phương án</span></p>
-<div class="ktm-levels">{% for n, label in levels.items() %}<label class="ktm-level"><input type="radio" name="cap_{{ s.id }}" value="{{ n }}" {% if g.cap == n|string %}checked{% endif %} data-rq-cap data-label="{{ label }}"><span><b>Cấp {{ n }}</b> {{ label.split(' · ')[-1] }}{% if s['scope_' ~ n] %}<small>{{ s['scope_' ~ n] }}</small>{% endif %}</span></label>{% endfor %}</div>
-<label class="ktm-reason" data-rq-reason><b>Lý do chọn cấp khác app tính</b><input name="ly_do_{{ s.id }}" value="{{ g.reason }}" maxlength="500" placeholder="vd: cụm sấy cháy cả hai đầu, phải thay cả cụm"></label>
 </div>
 <div class="ktm-col">
 <p class="ktm-label"><b>Linh kiện dự kiến</b> <span class="badge b-cho">Nội bộ</span></p>
@@ -51,7 +48,7 @@
 </div>
 </div></div>{% endmacro %}
 <section class="card ktm-sec ktm-svcs">
-<h2 class="ktm-h"><span class="ktm-no">2</span>Dịch vụ cần làm <small class="hint">· chọn dịch vụ, tick phương án, app tự ra cấp</small></h2>
+<h2 class="ktm-h"><span class="ktm-no">2</span>Dịch vụ cần làm <small class="hint">· chọn dịch vụ, tick phương án · giá {{ levels[v.type]|lower }}</small></h2>
 <label class="ktm-pick"><span class="sr-only">Thêm dịch vụ cần làm</span><select data-ktm-pick aria-label="Thêm dịch vụ cần làm">
 <option value="">+ Chọn dịch vụ cần làm…</option>
 <optgroup label="Dịch vụ của nhóm máy này" data-ktm-og-main>{% for s in main %}<option value="{{ s.id }}" data-priced="{{ priced.get(s.id, '') }}">{{ s.name }}</option>{% endfor %}</optgroup>

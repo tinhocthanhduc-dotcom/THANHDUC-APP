@@ -2904,9 +2904,12 @@ class PriceService(Base):
 
 
 class RepairPrice(Base):
-    """0092 Giá gói một cấp (1 Nhẹ, 2 TB, 3 Nặng) của dịch vụ GOI cho một nhóm máy, hoặc giá riêng cho một model."""
+    """0092 Giá gói của dịch vụ GOI cho một nhóm máy, hoặc giá riêng cho một model.
+
+    0137 (TUẤN duyệt 23/12/2026): bỏ 3 cấp, level là LOẠI GIÁ: 1 = Tại cửa hàng (khách mang máy tới),
+    2 = Tận nơi (gồm công thợ, nhận/trả máy, bảo hành tận nơi). Dịch vụ PHI theo model chỉ dùng level 1."""
     __tablename__ = 'repair_prices'
-    __table_args__ = (CheckConstraint('level between 1 and 3', name='ck_repair_prices_level'),
+    __table_args__ = (CheckConstraint('level between 1 and 2', name='ck_repair_prices_level'),
                       CheckConstraint('price > 0', name='ck_repair_prices_price'),
                       CheckConstraint('price_genuine is null or price_genuine > 0', name='ck_repair_prices_genuine'),
                       CheckConstraint('warranty_months between 0 and 60', name='ck_repair_prices_warranty'),
@@ -2925,8 +2928,18 @@ class RepairPrice(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class Repair3CapArchive(Base):
+    """0137 Bản cất giá gói 3 cấp cũ (repair_prices + phạm vi/giờ chuẩn của gói) trước khi đổi sang 2 loại giá.
+    Chỉ để đối chiếu và để downgrade trả lại; app không đọc. kind: PRICE | SERVICE | SPLIT (gói "Thay …" tách ra)."""
+    __tablename__ = 'repair_3cap_archive'
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8))
+    data: Mapped[dict] = mapped_column(JSONB)
+    archived_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class RepairOption(Base):
-    """0092 Phương án kỹ thuật của một dịch vụ gói (nội bộ). Số phương án "chính" quyết định cấp: 0→1, 1→2, từ 2→3."""
+    """0092 Phương án kỹ thuật của một dịch vụ gói (nội bộ). Từ 0137 chỉ để ghi việc kỹ thuật, không quyết định giá."""
     __tablename__ = 'repair_options'
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     service_id: Mapped[int] = mapped_column(ForeignKey('price_services.id', ondelete='CASCADE'), index=True)
@@ -3024,7 +3037,9 @@ class RepairInspection(Base):
 
 
 class RepairInspectionItem(Base):
-    """0095 Một dịch vụ gói thợ chọn khi kiểm tra: phương án, cấp tự tính, cấp chọn (khác thì có lý do), linh kiện dự kiến."""
+    """0095 Một dịch vụ gói thợ chọn khi kiểm tra: phương án, cấp tự tính, cấp chọn (khác thì có lý do), linh kiện dự kiến.
+    Từ 0137: level/level_auto là loại giá (1 Tại cửa hàng, 2 Tận nơi; 3 chỉ còn ở phiếu cũ). level_auto theo luồng phiếu,
+    level khác level_auto khi kinh doanh/GĐ đổi loại lúc Duyệt giá (level_reason ghi lý do)."""
     __tablename__ = 'repair_inspection_items'
     __table_args__ = (
         CheckConstraint('level between 1 and 3 and level_auto between 1 and 3', name='ck_repair_inspection_items_level'),

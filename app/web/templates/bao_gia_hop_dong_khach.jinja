@@ -31,7 +31,7 @@
 <div class="lv">{% for lv in levels %}{% set c = r.cells.get(lv) %}{% if c %}<span>{{ level_short[lv] }} <b>{{ (c.price + c.vat)|money }}đ</b></span>{% endif %}{% endfor %}</div>
 {% if r.note %}<p>{{ r.note }}</p>{% endif %}</div>{% endfor %}</section>{% endfor %}
 {% if s.extras %}<section class="card">{% for x in s.extras %}<div class="kv"><span>{{ x.name }}</span><b>{{ ((x.price + x.vat)|money ~ 'đ') if x.price else 'Miễn phí' }}</b></div>{% endfor %}</section>{% endif %}
-<section class="card"><p class="sub" style="margin:0">Kỹ thuật kiểm tra máy rồi báo cấp sửa theo bảng này, anh/chị đồng ý mới sửa. Cấp 1 Nhẹ: không thay linh kiện chính · Cấp 2: thay 1 linh kiện chính · Cấp 3: thay từ 2 linh kiện chính.</p>
+<section class="card"><p class="sub" style="margin:0">{% if legacy %}Kỹ thuật kiểm tra máy rồi báo cấp sửa theo bảng này, anh/chị đồng ý mới sửa. Cấp 1 Nhẹ: không thay linh kiện chính · Cấp 2: thay 1 linh kiện chính · Cấp 3: thay từ 2 linh kiện chính.{% else %}Kỹ thuật kiểm tra máy rồi báo giá theo bảng này, anh/chị đồng ý mới sửa. Tại cửa hàng: anh/chị mang máy tới · Tận nơi: đã gồm công thợ, nhận máy, trả máy, bảo hành tận nơi.{% endif %}</p>
 <a class="prt" href="#" onclick="window.print();return false">In / Lưu PDF</a>
 {% if co.company_hotline %}<a class="call" href="tel:{{ co.company_hotline|replace(' ', '')|replace('.', '') }}">Gọi {{ co.company_hotline }}</a>{% endif %}</section>
 {% else %}

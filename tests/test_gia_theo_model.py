@@ -14,7 +14,7 @@ from test_tk_tai_khoan import web_login
 
 def setup(db, boss):
     a4 = group(db, 'LASER_A4_DON')
-    s = fuser_package(db, boss)  # A4 đơn năng 250k/450k/650k, CH 600k/850k
+    s = fuser_package(db, boss)  # A4 đơn năng cửa hàng 250k / tận nơi 450k, CH tận nơi 600k
     ink = pb.save_service(db, boss, dict(kind='PHI', loai='DV', cach='MODEL', name='Nạp mực', unit='hộp', warranty_months='0', active='1',
                                          **{f'g{a4.id}_p1': '80.000'}))
     m = pb.save_model(db, boss, 'Canon LBP 6030', a4.id)
@@ -26,14 +26,14 @@ def test_sheet_shows_group_and_own_and_saves_per_cell(db, make_user):
     s, ink, m = setup(db, boss)
     sheet = pb.model_sheet(db, m)
     row = next(r for r in sheet['packages'] if r['service'].id == s.id)
-    assert row['status'] == 'nhom' and row['group'][2].price == 450_000 and not row['own'] and row['warranty'] == {1: 1, 2: 3, 3: 3}
+    assert row['status'] == 'nhom' and row['group'][2].price == 450_000 and not row['own'] and row['warranty'] == {1: 1, 2: 3}
     assert next(r for r in sheet['services'] if r['service'].id == ink.id)['status'] == 'nhom'
-    # Sửa cấp 2 gói + giá nạp mực; cấp 1, 3 để trống = vẫn theo nhóm.
-    n = pb.save_model_sheet(db, boss, m.id, {f's{s.id}_p1': '', f's{s.id}_p2': '600.000', f's{s.id}_p3': '', f's{ink.id}_p1': '90.000'})
+    # Sửa giá tận nơi + giá nạp mực; tại cửa hàng để trống = vẫn theo nhóm.
+    n = pb.save_model_sheet(db, boss, m.id, {f's{s.id}_p1': '', f's{s.id}_p2': '600.000', f's{ink.id}_p1': '90.000'})
     assert n == 2
     r2 = pb.lookup(db, s.id, 'Canon LBP 6030', 2)
     assert r2['price'] == 600_000 and r2['source'] == 'model' and r2['warranty'] == 3
-    assert pb.lookup(db, s.id, 'Canon LBP 6030', 3)['source'] == 'nhom'
+    assert pb.lookup(db, s.id, 'Canon LBP 6030', 1)['source'] == 'nhom'
     assert pb.service_price(db, ink, m)['price'] == 90_000
     assert db.scalar(select(AuditLog).where(AuditLog.action == 'repair_price.save', AuditLog.entity_id == str(s.id))) is not None
     # Lưu lại y nguyên: không đổi gì, không ghi lịch sử thêm.
@@ -53,7 +53,7 @@ def test_sheet_validation_and_permission(db, make_user):
     with pytest.raises(BusinessError) as exc:
         pb.save_model_sheet(db, sales, m.id, {f's{s.id}_p2': '500.000'})
     assert exc.value.code == 'FORBIDDEN'
-    # Cấp 1 riêng cao hơn cấp 2 của nhóm: chặn (so cả giá nhóm), không lưu dòng nào.
+    # Giá tại cửa hàng riêng cao hơn giá tận nơi của nhóm: chặn (so cả giá nhóm), không lưu dòng nào.
     with pytest.raises(BusinessError) as exc:
         pb.save_model_sheet(db, boss, m.id, {f's{ink.id}_p1': '90.000', f's{s.id}_p1': '500.000'})
     assert exc.value.code == 'BAD_PRICE' and 'tính cả giá nhóm' in exc.value.message
@@ -84,7 +84,7 @@ def test_web_sheet_page_save_reset_and_view_only(client, db, make_user):
     assert 'value="600.000"' in page and 'riêng · nhóm 450.000' in page and 'Về giá nhóm' in page
     assert 'Giá riêng 1' in client.get('/bang-gia/gia-model?model=Canon+LBP+6030&loc=rieng').text
     bad = client.post('/bang-gia/gia-model/luu', data={'csrf': csrf, 'model_id': str(m.id), f's{s.id}_p1': '900.000'})
-    assert bad.status_code == 400 and 'không thấp hơn cấp trước' in bad.text and 'value="900.000"' in bad.text
+    assert bad.status_code == 400 and 'giá tận nơi không thấp hơn giá tại cửa hàng' in bad.text and 'value="900.000"' in bad.text
     r = client.post('/bang-gia/gia-model/luu', data={'csrf': csrf, 'model_id': str(m.id), f's{s.id}_p2': '600.000', 've_nhom': str(s.id)},
                     follow_redirects=False)
     assert r.status_code == 303

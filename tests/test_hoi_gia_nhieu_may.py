@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 from starlette.datastructures import FormData
 
+from app import price_book as pb
 from app import quick_quotes as qq
 from app.errors import BusinessError
 from app.models import AuditLog, QuickQuote
@@ -31,6 +32,8 @@ def two_machines(qty=3):
 
 def test_multi_machine_quote_lines_fees_text_and_reload(db, book):
     boss, sales = book
+    # Từ 23/12/2026 giá tận nơi đã gồm đi lại nội thành: chỉ phụ phí ngoại thành còn tính (một lần cho cả phiếu).
+    pb.save_service(db, boss, dict(kind='PHI', name='Phụ phí tận nơi ngoại thành', price='70.000', active='1'))
     row = qq.create(db, sales, machines=two_machines(), place='TAN_NOI', options=qq.parse_options(FormData([])))
     assert len(row.machines) == 2 and row.machines[0]['qty'] == 3 and 'Canon LBP 2900 ×3' in row.model_name
     m0 = [ln for ln in row.lines if ln.get('may') == 0]
@@ -39,7 +42,7 @@ def test_multi_machine_quote_lines_fees_text_and_reload(db, book):
     assert m0 and m1 and all(ln['qty'] == 3 for ln in m0) and all(ln['qty'] == 1 for ln in m1)
     # Phí kiểm tra theo từng máy; phụ phí tận nơi một lần, không gắn máy.
     assert any(ln.get('fee') for ln in m0) and any(ln.get('fee') for ln in m1)
-    assert trip and all(ln.get('may') is None for ln in trip)
+    assert [ln['name'] for ln in trip] == ['Phụ phí tận nơi ngoại thành'] and all(ln.get('may') is None for ln in trip)
     assert 'báo giá tham khảo 4 máy' in row.text and 'Máy 1. Canon LBP 2900 × 3' in row.text and 'Máy 2. Canon LBP 6230dn' in row.text
     assert not qq.text_is_custom(row)
     groups = qq.machine_groups(row)
@@ -164,7 +167,7 @@ def test_print_shows_vat(client, db, service_people):  # noqa: F811
     assert client.post('/hoi-gia/luu', data=data, follow_redirects=False).status_code == 303
     row = db.scalars(select(QuickQuote)).one()
     box = qq.vat_total(row)
-    assert box['total'] == 486000 + 54000 and box['ex'] + box['vat'] == box['total']
+    assert box['total'] == 486000 and box['ex'] + box['vat'] == box['total']  # tận nơi đã gồm đi lại nội thành
     pr = client.get(f'/hoi-gia/{row.id}/in').text
     assert 'chưa VAT 450.000' in pr and 'Cộng tiền chưa VAT' in pr and qq.money(box['vat']) in pr and 'hg-check' in pr and pr.index('Phí kiểm tra máy</h4>') > pr.index('Cộng tiền chưa VAT')
     assert 'Phí kiểm tra máy</td>' not in pr.split('</tbody>')[0]

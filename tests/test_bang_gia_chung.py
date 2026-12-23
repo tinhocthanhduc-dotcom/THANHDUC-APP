@@ -24,15 +24,15 @@ def group(db, code):
 
 
 def fuser_package(db, boss, **extra):
-    """Gói Sửa chữa cụm sấy: Laser A4 đơn năng 250k/450k/650k (CH 600k/850k), Laser A3 cấp 2–3."""
+    """Gói Sửa chữa cụm sấy (2 loại giá từ 23/12/2026): Laser A4 đơn năng tại cửa hàng 250k / tận nơi 450k (CH tận nơi 600k),
+    Laser A3 chỉ tận nơi 900k."""
     a4, a3 = group(db, 'LASER_A4_DON'), group(db, 'LASER_A3')
     form = dict(kind='GOI', name='Sửa chữa cụm sấy', description='Khắc phục lỗi cụm sấy.', technical_note='Kiểm tra nhiệt',
-                scope_1='Vệ sinh, chỉnh', hours_1='1', scope_2='Thay 1 linh kiện chính', hours_2='1,5', scope_3='Thay từ 2', hours_3='2,5',
+                scope_1='Vệ sinh, chỉnh', hours_1='1', scope_2='Thay 1 linh kiện chính', hours_2='1,5',
                 option_rows='3', opt_name_0='Thay bao lụa sấy', opt_hint_0='bao lụa', opt_main_0='1', opt_name_1='Thay rulo ép',
                 opt_main_1='1', opt_name_2='Thay bạc ép', active='1',
                 **{f'g{a4.id}_p1': '250.000', f'g{a4.id}_bh1': '1', f'g{a4.id}_p2': '450.000', f'g{a4.id}_ch2': '600.000', f'g{a4.id}_bh2': '3',
-                   f'g{a4.id}_p3': '650.000', f'g{a4.id}_ch3': '850.000', f'g{a4.id}_bh3': '3',
-                   f'g{a3.id}_p2': '900.000', f'g{a3.id}_bh2': '3', f'g{a3.id}_p3': '1.300.000', f'g{a3.id}_bh3': '3'})
+                   f'g{a3.id}_p2': '900.000', f'g{a3.id}_bh2': '3'})
     form.update(extra)
     return pb.save_service(db, boss, form)
 
@@ -44,7 +44,9 @@ def test_seed_groups_and_lookup_priority_model_then_group_then_verify(db, make_u
                                                'Máy in kim, in nhiệt']
     s = fuser_package(db, boss)
     assert [(o.name, o.is_main) for o in pb.options(db, s.id)] == [('Thay bao lụa sấy', True), ('Thay rulo ép', True), ('Thay bạc ép', False)]
-    assert [pb.level_by_options(n) for n in (0, 1, 2, 3)] == [1, 2, 3, 3]
+    assert pb.LEVELS == {1: 'Tại cửa hàng', 2: 'Tận nơi'}
+    assert [pb.tan_noi(p) for p in (250_000, 299_000, 300_000, 1_000_000, 1_000_001, 2_000_000)] == \
+        [380_000, 450_000, 420_000, 1_400_000, 1_300_000, 2_600_000]
     a4 = group(db, 'LASER_A4_DON')
     pb.save_model(db, boss, 'Canon LBP 2900', a4.id)
     pb.save_model(db, boss, 'HP LaserJet M402', a4.id)
@@ -53,15 +55,15 @@ def test_seed_groups_and_lookup_priority_model_then_group_then_verify(db, make_u
     r = pb.lookup(db, s.id, 'canon lbp 2900', 2)
     assert r['ok'] and r['price'] == 450_000 and r['price_vat'] == 486_000 and r['warranty'] == 3 and r['source'] == 'nhom'
     assert r['name'] == 'Sửa chữa cụm sấy máy Canon LBP 2900'
-    assert pb.lookup(db, s.id, 'Canon LBP 2900', 3, genuine=True)['price'] == 850_000
+    assert pb.lookup(db, s.id, 'Canon LBP 2900', 2, genuine=True)['price'] == 600_000
     # Cấp 1 không có giá chính hãng: không lấy giá thường thay, phải xác minh.
     r = pb.lookup(db, s.id, 'Canon LBP 2900', 1, genuine=True)
     assert not r['ok'] and 'chính hãng' in r['reason']
-    # Model ghi đè chỉ cấp 2; cấp 3 vẫn theo nhóm.
+    # Model ghi đè chỉ tận nơi; tại cửa hàng vẫn theo nhóm.
     pb.save_model_price(db, boss, s.id, 'HP LaserJet M402', {'m_p2': '550.000', 'm_bh2': '3'})
     assert pb.lookup(db, s.id, 'HP LaserJet M402', 2)['price'] == 550_000
     assert pb.lookup(db, s.id, 'HP LaserJet M402', 2)['source'] == 'model'
-    assert pb.lookup(db, s.id, 'HP LaserJet M402', 3)['price'] == 650_000
+    assert pb.lookup(db, s.id, 'HP LaserJet M402', 1)['price'] == 250_000
     # Nhóm A3 không có cấp 1; nhóm phun không làm dịch vụ; model lạ → Cần xác minh, không đoán.
     assert not pb.lookup(db, s.id, 'Canon LBP 3500', 1)['ok']
     assert pb.lookup(db, s.id, 'Canon LBP 3500', 2)['price'] == 900_000
@@ -99,14 +101,14 @@ def test_history_records_every_price_change(db, make_user):
     a4 = group(db, 'LASER_A4_DON')
     pb.save_service(db, boss, dict(id=str(s.id), version=str(s.version), kind='GOI', name='Sửa chữa cụm sấy', active='1',
                                    **{f'g{a4.id}_p1': '300.000', f'g{a4.id}_p2': '450.000', f'g{a4.id}_ch2': '600.000',
-                                      f'g{a4.id}_bh2': '3', f'g{a4.id}_p3': '650.000', f'g{a4.id}_ch3': '850.000', f'g{a4.id}_bh3': '3'}))
+                                      f'g{a4.id}_bh2': '3'}))
     log = db.scalars(select(AuditLog).where(AuditLog.action == 'repair_price.save').order_by(AuditLog.id)).all()
     last = log[-1]
     assert last.before['levels']['1']['price'] == 250_000 and last.after['levels']['1']['price'] == 300_000
     # Lưu nhóm A3 không đổi gì → không ghi thêm dòng rác. Nhóm không gửi lên form thì giữ nguyên.
-    assert db.scalar(select(RepairPrice).where(RepairPrice.group_id == group(db, 'LASER_A3').id, RepairPrice.level == 3)).price == 1_300_000
+    assert db.scalar(select(RepairPrice).where(RepairPrice.group_id == group(db, 'LASER_A3').id, RepairPrice.level == 2)).price == 900_000
     rows, total = pb.history(db)
-    assert total >= 3 and any('C1 250.000 → 300.000' in r['what'] for r in rows)
+    assert total >= 3 and any('Cửa hàng 250.000 → 300.000' in r['what'] for r in rows)
 
 
 def stocked(db, boss, code, name, group_name, price, cost, qty=5, serial=False):
@@ -167,17 +169,16 @@ def test_web_director_edits_package_model_symptom_and_lookup(client, db, make_us
     assert 'Sửa chữa nguồn máy Canon LBP 2900' in page and 'value="450.000"' in page
     bad = client.post('/bang-gia/dich-vu/luu', data=dict(csrf=csrf, id=str(s.id), version=str(s.version), kind='GOI', name='Sửa chữa nguồn',
                                                          **{f'g{a4.id}_p1': '900.000', f'g{a4.id}_p2': '450.000'}))
-    assert bad.status_code == 400 and 'không thấp hơn cấp trước' in bad.text and 'value="900.000"' in bad.text
+    assert bad.status_code == 400 and 'giá tận nơi không thấp hơn giá tại cửa hàng' in bad.text and 'value="900.000"' in bad.text
     assert client.post('/bang-gia/model-may/luu', data=dict(csrf=csrf, name='Canon LBP 2900', group_id=str(a4.id)),
                        follow_redirects=False).status_code == 303
     assert client.post(f'/bang-gia/dich-vu/{s.id}/gia-model', data=dict(csrf=csrf, model='Canon LBP 2900', m_p2='500.000', m_bh2='6'),
                        follow_redirects=False).status_code == 303
     res = client.get(f'/bang-gia/tra-gia?dv={s.id}&model=Canon+LBP+2900&cap=2').text
     assert 'data-lookup="ok"' in res and '540.000' in res and 'Giá riêng của model' in res
-    res = client.get(f'/bang-gia/tra-gia?dv={s.id}&model=Canon+LBP+2900&cap=3').text
+    res = client.get(f'/bang-gia/tra-gia?dv={s.id}&model=Canon+LBP+2900&cap=2&ch=1').text
     assert 'data-lookup="xac-minh"' in res and 'Cần kỹ thuật xác nhận' in res
-    assert client.post('/bang-gia/hien-tuong/luu', data=dict(csrf=csrf, name='Bật không lên nguồn', service_id=str(s.id), level_min='1',
-                                                              level_max='2'), follow_redirects=False).status_code == 303
+    assert client.post('/bang-gia/hien-tuong/luu', data=dict(csrf=csrf, name='Bật không lên nguồn', service_id=str(s.id)), follow_redirects=False).status_code == 303
     assert 'Bật không lên nguồn' in client.get('/bang-gia?tab=hien-tuong').text
     assert 'Sửa chữa nguồn' in client.get('/bang-gia/lich-su').text
     csrf = web_login(client, sales)
@@ -191,8 +192,8 @@ def test_excel_roundtrip_preview_then_apply(client, db, make_user):
     s = fuser_package(db, boss)
     a4 = group(db, 'LASER_A4_DON')
     text = pb.export_csv(db, 'goi')
-    assert text.startswith('﻿') and 'Sửa chữa cụm sấy,Máy in Laser đen trắng A4 đơn năng,2,450000,600000,3' in text
-    edited = text.replace('Sửa chữa cụm sấy,Máy in Laser đen trắng A4 đơn năng,2,450000,600000,3', 'Sửa chữa cụm sấy;Máy in Laser đen trắng A4 đơn năng;2;480000;600000;3')
+    assert text.startswith('﻿') and 'Sửa chữa cụm sấy,Máy in Laser đen trắng A4 đơn năng,Tận nơi,450000,600000,3' in text
+    edited = text.replace('Sửa chữa cụm sấy,Máy in Laser đen trắng A4 đơn năng,Tận nơi,450000,600000,3', 'Sửa chữa cụm sấy;Máy in Laser đen trắng A4 đơn năng;Tận nơi;480000;600000;3')
     edited = edited.replace(',', ';')
     plan = pb.plan_import(db, 'goi', edited.encode('utf-8'))
     assert not plan['errors'] and [c['new'] for c in plan['changes']] == [480_000]
@@ -277,55 +278,56 @@ def test_sample_price_book_script_adds_once_and_never_overwrites(db, make_user):
                                                RepairPrice.group_id == group(db, 'LASER_A4_DON').id)).price == 450_000
     assert pb.find_model(db, 'Canon LBP 2900').group_id == group(db, 'LASER_A4_DON').id
     nguon = db.scalar(select(PriceService).where(PriceService.name == 'Sửa chữa nguồn'))
-    assert pb.lookup(db, nguon.id, 'Canon LBP 3500', 2)['price'] == 810_000  # A3 hệ số 1,8
-    assert pb.lookup(db, nguon.id, 'Epson L3110', 1)['price'] == 300_000
+    assert pb.lookup(db, nguon.id, 'Canon LBP 3500', 1)['price'] == 810_000  # A3 hệ số 1,8
+    assert pb.lookup(db, nguon.id, 'Canon LBP 3500', 2)['price'] == 1_130_000  # tận nơi +40%
     head = db.scalar(select(PriceService).where(PriceService.name == 'Sửa chữa cụm đầu phun'))
     assert not pb.lookup(db, head.id, 'Canon LBP 2900', 1)['ok']  # máy laser không có gói đầu phun
-    assert pb.lookup(db, head.id, 'Epson L3110', 3, genuine=True)['price'] == 1_000_000
+    assert pb.lookup(db, head.id, 'Epson L3110', 2)['ok']
     assert len(pb.symptoms(db)) == len(bang_gia_mau.SYMPTOMS)
     assert bang_gia_mau.run(db, boss, apply=True) == []
 
 
 def test_compact_package_form_level_warranty_and_genuine_toggle(client, db, make_user):
-    """TUẤN duyệt mẫu gọn 15/11: bảo hành nhập một lần mỗi cấp (áp mọi nhóm máy); mỗi nhóm 3 ô giá + gồm VAT; chính hãng ẩn sau ô tick."""
+    """TUẤN duyệt mẫu gọn 15/11 (2 loại giá từ 23/12): bảo hành nhập một lần mỗi loại (áp mọi nhóm); mỗi nhóm 2 ô giá + gồm VAT; CH ẩn sau tick."""
     boss = make_user('bg.gon', 'director')
     a4, a3 = group(db, 'LASER_A4_DON'), group(db, 'LASER_A3')
     csrf = web_login(client, boss)
     r = client.post('/bang-gia/dich-vu/luu', data=dict(csrf=csrf, kind='GOI', name='Sửa cụm quang', active='1', option_rows='0',
-                                                       bh_1='1', bh_2='3', bh_3='6', co_ch='1',
+                                                       bh_1='1', bh_2='6', co_ch='1',
                                                        **{f'g{a4.id}_p1': '250.000', f'g{a4.id}_p2': '450.000', f'g{a4.id}_ch2': '600.000',
-                                                          f'g{a4.id}_p3': '650.000', f'g{a3.id}_p3': '1.300.000'}), follow_redirects=False)
+                                                          f'g{a3.id}_p2': '1.300.000'}), follow_redirects=False)
     assert r.status_code == 303
     s = db.scalar(select(PriceService).where(PriceService.name == 'Sửa cụm quang'))
     rows = {(x.group_id, x.level): x for x in db.scalars(select(RepairPrice).where(RepairPrice.service_id == s.id))}
-    assert (rows[(a4.id, 1)].warranty_months, rows[(a4.id, 2)].warranty_months, rows[(a3.id, 3)].warranty_months) == (1, 3, 6)
+    assert (rows[(a4.id, 1)].warranty_months, rows[(a4.id, 2)].warranty_months, rows[(a3.id, 2)].warranty_months) == (1, 6, 6)
     assert rows[(a4.id, 2)].price_genuine == 600_000
     page = client.get(f'/bang-gia/dich-vu/{s.id}').text
-    assert 'name="bh_3" value="6"' in page and 'gồm VAT 486.000' in page and 'gồm VAT 648.000' in page
+    assert 'name="bh_2" value="6"' in page and 'gồm VAT 486.000' in page and 'gồm VAT 648.000' in page
+    assert 'data-tn-src="g' in page and 'data-tn-dst="g' in page and 'Gồm công thợ, nhận máy' in page
     assert 'data-co-ch checked' in page and 'class="bg-ch-row"' in page and 'khác nhau giữa các nhóm máy' not in page
     assert 'BH th' not in page and 'placeholder="CH"' not in page  # hết các ô không nhãn của bản cũ
-    # Giá riêng model không nhập bảo hành: lấy bảo hành của cấp đó.
+    # Giá riêng model không nhập bảo hành: lấy bảo hành của loại đó.
     pb.save_model(db, boss, 'Canon LBP 2900', a4.id)
     assert client.post(f'/bang-gia/dich-vu/{s.id}/gia-model', data=dict(csrf=csrf, model='Canon LBP 2900', m_p2='500.000'),
                        follow_redirects=False).status_code == 303
-    assert pb.lookup(db, s.id, 'Canon LBP 2900', 2)['warranty'] == 3
+    assert pb.lookup(db, s.id, 'Canon LBP 2900', 2)['warranty'] == 6
     # Bảo hành khác nhau giữa các nhóm (dữ liệu cũ): báo, ô lấy số lớn nhất.
-    rows[(a3.id, 3)].warranty_months = 2
+    rows[(a3.id, 2)].warranty_months = 2
     db.commit()
     page = client.get(f'/bang-gia/dich-vu/{s.id}').text
-    assert 'bảo hành khác nhau giữa các nhóm máy (cấp 3: 2–6 tháng)' in page and 'name="bh_3" value="6"' in page
+    assert 'bảo hành khác nhau giữa các nhóm máy (Tận nơi: 2–6 tháng)' in page and 'name="bh_2" value="6"' in page
     db.refresh(s)
     # Bỏ tick chính hãng thì bỏ giá chính hãng.
     r = client.post('/bang-gia/dich-vu/luu', data=dict(csrf=csrf, id=str(s.id), version=str(s.version), kind='GOI', name='Sửa cụm quang',
-                                                       active='1', option_rows='0', bh_1='1', bh_2='3', bh_3='6',
+                                                       active='1', option_rows='0', bh_1='1', bh_2='6',
                                                        **{f'g{a4.id}_p1': '250.000', f'g{a4.id}_p2': '450.000', f'g{a4.id}_ch2': '600.000',
-                                                          f'g{a4.id}_p3': '650.000', f'g{a3.id}_p3': '1.300.000'}), follow_redirects=False)
+                                                          f'g{a3.id}_p2': '1.300.000'}), follow_redirects=False)
     assert r.status_code == 303
     row = db.scalar(select(RepairPrice).where(RepairPrice.service_id == s.id, RepairPrice.group_id == a4.id, RepairPrice.level == 2))
     db.refresh(row)
-    assert row.price_genuine is None and row.warranty_months == 3
+    assert row.price_genuine is None and row.warranty_months == 6
     db.expire_all()
-    assert {x.warranty_months for x in db.scalars(select(RepairPrice).where(RepairPrice.service_id == s.id, RepairPrice.level == 3,
+    assert {x.warranty_months for x in db.scalars(select(RepairPrice).where(RepairPrice.service_id == s.id, RepairPrice.level == 2,
                                                                            RepairPrice.group_id.is_not(None)))} == {6}
 
 
@@ -393,10 +395,10 @@ def test_group_package_add_edit_split_remove(db, make_user):
     s = db.get(PriceService, s.id)
     pb.save_group_package(db, boss, epson.id, dict(id=str(s.id), version=str(s.version), p1='300.000', bh1='2'))
     assert pb.package_groups(db, s.id) == {a4.id, a3.id, epson.id}
-    pb.save_group_package(db, boss, a3.id, dict(id=str(s.id), version=str(s.version), name=s.name, p2='1.000.000', bh2='6', p3='1.500.000', bh3='6'))
+    pb.save_group_package(db, boss, a3.id, dict(id=str(s.id), version=str(s.version), name=s.name, p1='700.000', bh1='6', p2='1.000.000', bh2='6'))
     tbl = pb.price_table(db, s.id)['group']
-    assert {lv: r.price for lv, r in tbl[a3.id].items()} == {2: 1_000_000, 3: 1_500_000} and tbl[a3.id][2].warranty_months == 6
-    assert {lv: r.price for lv, r in tbl[a4.id].items()} == {1: 250_000, 2: 450_000, 3: 650_000} and tbl[a4.id][2].price_genuine == 600_000
+    assert {lv: r.price for lv, r in tbl[a3.id].items()} == {1: 700_000, 2: 1_000_000} and tbl[a3.id][2].warranty_months == 6
+    assert {lv: r.price for lv, r in tbl[a4.id].items()} == {1: 250_000, 2: 450_000} and tbl[a4.id][2].price_genuine == 600_000
     fail('BAD_PRICE', pb.save_group_package, db, boss, a3.id, dict(id=str(s.id), version=str(s.version), p1='900.000', p2='500.000'))
     db.rollback()
     fail('VERSION_CONFLICT', pb.save_group_package, db, boss, a3.id, dict(id=str(s.id), version='999', p2='1.000.000'))
@@ -418,7 +420,7 @@ def test_group_package_add_edit_split_remove(db, make_user):
     assert same.id == s.id and pb.package_groups(db, s.id) == {a4.id, epson.id}
     # Xóa khỏi nhóm Epson: A4 còn nguyên; xóa nốt nhóm cuối bị chặn (dùng Xóa gói).
     assert pb.remove_group_package(db, boss, epson.id, s.id) == 'Sửa chữa cụm sấy (mọi nhóm)'
-    assert pb.package_groups(db, s.id) == {a4.id} and {lv for lv in pb.price_table(db, s.id)['group'][a4.id]} == {1, 2, 3}
+    assert pb.package_groups(db, s.id) == {a4.id} and {lv for lv in pb.price_table(db, s.id)['group'][a4.id]} == {1, 2}
     fail('NOT_IN_GROUP', pb.remove_group_package, db, boss, epson.id, s.id)
     fail('LAST_GROUP', pb.remove_group_package, db, boss, a4.id, s.id)
     acts = db.scalars(select(AuditLog.action).where(AuditLog.entity_id.in_([str(s.id), str(new.id), str(head.id)]))).all()

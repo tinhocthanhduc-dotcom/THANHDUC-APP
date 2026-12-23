@@ -122,13 +122,12 @@ def _r(value: float) -> int:
 
 
 def _levels(base, genuine, months, code) -> dict:
-    """Giá mẫu 3 cấp của một nhóm: {cấp: (giá, giá chính hãng hoặc 0, bảo hành)}."""
-    f, out = FACTOR[code], {}
-    for lv in (1, 2, 3):
-        price = _r(base[lv - 1] * f)
-        extra = genuine[lv - 2] if lv > 1 else 0
-        out[lv] = (price, price + _r(extra * f) if extra else 0, months[lv - 1])
-    return out
+    """Giá mẫu 2 loại của một nhóm (từ 23/12/2026): {1 tại cửa hàng / 2 tận nơi: (giá, giá chính hãng hoặc 0, bảo hành)}.
+    Tại cửa hàng = mức "cấp 2" cũ của bảng mẫu, tận nơi = cộng 50% / 40% / 30% theo mức giá (pb.tan_noi)."""
+    f = FACTOR[code]
+    price = _r(base[1] * f)
+    ch = price + _r(genuine[0] * f) if genuine[0] else 0
+    return {1: (price, ch, months[1]), 2: (pb.tan_noi(price), pb.tan_noi(ch, price) if ch else 0, months[1])}
 
 
 def run(session, user, apply: bool) -> list[str]:

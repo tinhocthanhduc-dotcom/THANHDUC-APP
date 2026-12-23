@@ -19,7 +19,7 @@
 {% if row.note %}<dt>Ghi chú</dt><dd>{{ row.note }}</dd>{% endif %}
 {% if ticket %}<dt>Phiếu</dt><dd>{% if ticket_href %}<a href="{{ ticket_href }}">{{ ticket.number }} ›</a>{% else %}{{ ticket.number }}{% endif %}</dd>{% endif %}</dl>
 </section>
-<section class="card hg-card"><h2 class="qf-h">Giá đã báo <small class="mu">· gồm VAT, {{ 'từng cấp' if row.price_mode == 'CAP' else 'khoảng giá' }} trong tin</small></h2>
+<section class="card hg-card"><h2 class="qf-h">Giá đã báo <small class="mu">· gồm VAT, {{ modes.get(row.price_mode, 'khoảng giá')|lower }} trong tin</small></h2>
 {% for g in groups %}{% if g.title %}<h3 class="hg-mtitle">{{ g.title }}</h3>{% endif %}
 {% set svc_lines = g.lines|rejectattr('fee')|rejectattr('custom')|list %}
 {% set cust_lines = g.lines|selectattr('custom')|list %}
@@ -34,7 +34,7 @@
 {% for f in trip %}<p class="hg-fee">{{ f.name }}: <b>{{ money(f.price) }}</b></p>{% endfor %}
 {% set grid_lines = row.lines|rejectattr('fee')|rejectattr('custom')|selectattr('cells')|list %}
 {% if row.print_note %}<p class="hg-fee"><b>Ghi chú in trên báo giá:</b> {{ row.print_note }}</p>{% endif %}
-{% if grid_lines %}<p class="hint">Ô xanh là cấp đã báo khách; ô viền tím là giá giám đốc sửa riêng cho phiếu (giá bảng gạch ngang).</p>{% endif %}
+{% if grid_lines %}<p class="hint">Ô xanh là giá đã báo khách; ô viền tím là giá giám đốc sửa riêng cho phiếu (giá bảng gạch ngang).</p>{% endif %}
 </section>
 </div>
 <aside class="pnz-side">

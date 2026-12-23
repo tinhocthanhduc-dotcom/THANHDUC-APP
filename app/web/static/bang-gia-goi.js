@@ -28,3 +28,26 @@
   var name = form.querySelector('[data-bgn-name]'), box = form.querySelector('[data-bgn-rename]');
   if (name && box) name.addEventListener('input', function () { box.hidden = name.value.trim() === name.dataset.old; });
 })();
+
+// 2 loại giá (TUẤN duyệt 23/12/2026): gõ giá tại cửa hàng thì ô tận nơi tự điền +50% / +40% / +30% theo mức giá,
+// làm tròn 10.000. Ô tận nơi người dùng đã tự gõ thì không ghi đè.
+(function () {
+  function money(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+  function num(v) { return parseInt(String(v || '').replace(/\D/g, ''), 10) || 0; }
+  function pct(base) { return base < 300000 ? 50 : base <= 1000000 ? 40 : 30; }
+  function tanNoi(p, base) { return Math.floor((p * (100 + pct(base || p)) + 500000) / 1000000) * 10000; }
+  document.addEventListener('input', function (e) {
+    var dst = e.target.closest('[data-tn-dst]');
+    if (dst) { dst.dataset.tnTyped = dst.value.trim() ? '1' : ''; return; }
+    var src = e.target.closest('[data-tn-src]');
+    if (!src) return;
+    var target = document.querySelector('[data-tn-dst="' + src.dataset.tnSrc + '"]');
+    if (!target || target.dataset.tnTyped === '1') return;
+    var p = num(src.value), base = p;
+    if (src.dataset.tnBase) base = num((document.querySelector('[data-tn-src="' + src.dataset.tnBase + '"]') || {}).value) || p;
+    target.value = p ? money(tanNoi(p, base)) : '';
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    target.dataset.tnTyped = '';
+  });
+  document.querySelectorAll('[data-tn-dst]').forEach(function (el) { el.dataset.tnTyped = el.value.trim() ? '1' : ''; });
+})();

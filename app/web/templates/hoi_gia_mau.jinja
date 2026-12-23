@@ -14,9 +14,9 @@
 <label><b>Dòng phụ</b><input name="subtitle" value="{{ tpl.subtitle }}" maxlength="200"></label>
 <label class="hg-days"><b>Hiệu lực (ngày)</b><input name="days" value="{{ tpl.days }}" inputmode="numeric" maxlength="2" required></label>
 </section>
-<section class="card hg-card"><h2 class="qf-h">Giải thích cấp sửa</h2>
-<label class="hg-check"><input type="checkbox" name="show_levels" value="1" {% if tpl.show_levels %}checked{% endif %}> In khung giải thích cấp</label>
-<div class="hg-tpl-levels">{% for k in level_keys %}<label><b>{{ level_short[k] }}{% if k != 'CH' %} · {{ level_hint[k] }}{% endif %}</b><textarea name="level_{{ k }}" rows="2" maxlength="200">{{ tpl.levels[k] }}</textarea></label>{% endfor %}</div>
+<section class="card hg-card"><h2 class="qf-h">Giải thích loại giá</h2>
+<label class="hg-check"><input type="checkbox" name="show_levels" value="1" {% if tpl.show_levels %}checked{% endif %}> In khung giải thích loại giá</label>
+<div class="hg-tpl-levels">{% for k in level_keys %}<label><b>{{ level_short[k] }}{% if k != 'CH' and '3' in level_keys %} · {{ level_hint[k] }}{% endif %}</b><textarea name="level_{{ k }}" rows="2" maxlength="200">{{ tpl.levels[k] }}</textarea></label>{% endfor %}</div>
 </section>
 <section class="card hg-card"><h2 class="qf-h">Điều khoản</h2>
 <div class="hg-terms-list" data-hg-terms data-max="{{ max_terms }}">{% for t in (tpl.terms or ['']) %}<div class="hg-term" data-hg-term><span class="hg-term-no" data-hg-term-no>{{ loop.index }}</span><label class="sr-only">Điều khoản {{ loop.index }}</label><textarea name="term" rows="2" maxlength="400">{{ t }}</textarea>
