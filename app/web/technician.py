@@ -72,10 +72,11 @@ def after_post(request, session, user, ticket_id, fallback):
     return RedirectResponse(fallback,status_code=303)
 
 
-def contact(customer, site=None, address=None):
+def contact(customer, site=None, address=None, phone=''):
     location = (address if address is not None else (site.address if site else '') or customer.address).strip()
     phones = sorted(customer.phones,key=lambda p:(not p.is_contact,p.phone))
-    number = (site.contact_phone if site else '') or (phones[0].phone if phones else '')
+    # phone: SĐT người nhận trên đơn bán (23/12/2026) thắng số của địa điểm/khách.
+    number = phone or (site.contact_phone if site else '') or (phones[0].phone if phones else '')
     number = re.sub(r'[^+0-9]','',number)
     return dict(address=location,phone=number,maps='https://www.google.com/maps/search/?'+urlencode({'api':1,'query':location}) if location else '')
 
@@ -351,7 +352,7 @@ def _today(request,user,session,claim_error=None,status=200):
         appointment=datetime.combine(order.promised_date,time.min,service_tickets.service_sla.TZ) if order.promised_date else None
         jobs.append(dict(kind='delivery',id=order.id,number=order.number,priority='',customer=customer.name,machine='',serial='',
             symptom='Chờ bán hàng hủy đơn' if cancel_asked else 'Giao đơn bán',appointment=appointment,overdue=bool(order.promised_date and order.promised_date<now.astimezone(service_tickets.service_sla.TZ).date()),
-            href=f'/giao-don/{order.id}?return_to=tho',action=action['primary'],status='CHO_HUY' if cancel_asked else 'GIAO_DON',created=order.created_at,group='upcoming',sort=_schedule(appointment,'DA_HEN',now),**contact(customer,address=order.delivery_address)))
+            href=f'/giao-don/{order.id}?return_to=tho',action=action['primary'],status='CHO_HUY' if cancel_asked else 'GIAO_DON',created=order.created_at,group='upcoming',sort=_schedule(appointment,'DA_HEN',now),**contact(customer,address=order.delivery_address,phone=order.recipient_phone)))
     jobs.sort(key=lambda row:(row['sort'],row['kind'],row['id']))
     day=now.astimezone(service_tickets.service_sla.TZ).date()
     # Chỉ nhắc, không chặn: thợ có hồ sơ nhân sự thì gợi ý Vào ca (trước ca 30 phút) hoặc Ra ca (từ cuối ca) theo giờ làm việc.

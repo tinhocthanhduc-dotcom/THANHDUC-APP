@@ -1,0 +1,17 @@
+{# Khung "Giao tới" của đơn bán (TUẤN duyệt mẫu 23/12/2026): chọn địa chỉ chính, địa điểm đã lưu hoặc + Địa chỉ khác;
+   chọn xong tự điền Địa chỉ giao, Người nhận, SĐT người nhận (orders.js). Cần ship = giao_toi.context(...), d = dữ liệu đơn. #}
+{% macro box(ship, d) %}{% if ship %}{% set raw = d.get('delivery_site_id') %}{% set cur = '' if raw is none else raw|string %}
+<div class="gt-box" data-ship-to>
+<p class="group-label">Giao tới</p>
+<div class="seg stock-seg svn-sites gt-sites" role="group" aria-label="Giao tới">
+<label><input type="radio" name="delivery_site_id" value="" data-address="{{ ship.main.address }}" data-contact="{{ ship.main.contact }}" data-phone="{{ ship.main.phone }}" {% if cur == '' %}checked{% endif %}><span>Địa chỉ chính{% if ship.last == '' %} <small class="svn-chip">lần trước</small>{% endif %}</span></label>
+{% for s in ship.sites %}<label><input type="radio" name="delivery_site_id" value="{{ s.id }}" data-address="{{ s.address }}" data-contact="{{ s.contact_name }}" data-phone="{{ s.contact_phone }}" {% if cur == s.id|string %}checked{% endif %}><span>{{ s.name }}{% if ship.last == s.id|string %} <small class="svn-chip">lần trước</small>{% endif %}</span></label>{% endfor %}
+<label class="gt-new"><input type="radio" name="delivery_site_id" value="NEW" data-address="" {% if cur == 'NEW' %}checked{% endif %}><span>+ Địa chỉ khác</span></label>
+</div>
+<div class="gt-save" data-ship-save {% if cur != 'NEW' %}hidden{% endif %}>
+<label class="gt-tick"><input type="checkbox" name="save_site" value="1" {% if d.get('save_site', '1') == '1' %}checked{% endif %}><span>Lưu thành địa điểm của khách</span></label>
+<label>Tên địa điểm<input name="site_name" maxlength="200" value="{{ d.get('site_name', '') }}" placeholder="VD: Kho Bình Tân, Chi nhánh Q.7"></label>
+<p class="hint">Lần sau chọn một chạm. Bỏ tick nếu chỉ giao một lần.</p>
+</div>
+</div>{% endif %}{% endmacro %}
+{% macro phone(d, fallback='') %}<label>SĐT người nhận<input name="recipient_phone" data-customer-phone value="{{ d.get('recipient_phone') if d.get('recipient_phone') is not none else fallback }}" maxlength="32" inputmode="tel" autocomplete="off" placeholder="Trống: dùng số chính của khách"></label>{% endmacro %}

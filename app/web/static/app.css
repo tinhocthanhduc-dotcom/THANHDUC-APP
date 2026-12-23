@@ -6229,3 +6229,13 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 }
 .hg-htk { display: block; margin: 8px 0 4px; }
 .hg-htk input { margin-top: 4px; }
+/* Giao tới của đơn bán (TUẤN duyệt mẫu 23/12/2026) */
+.gt-box { margin: 6px 0 8px; }
+.gt-box .group-label { margin: 0 0 4px; font-weight: 700; }
+.gt-sites .gt-new span { border-style: dashed; color: var(--accent, #1d4ed8); }
+.gt-save { margin-top: 8px; padding: 8px 10px; border: 1px solid #f2d48a; background: #fffaf0; border-radius: 8px; }
+.gt-save[hidden] { display: none; }
+.gt-tick { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.gt-tick input { width: 20px; height: 20px; min-height: 0; }
+.gt-save .hint { margin: 4px 0 0; }
+.gt-sites span { flex-wrap: wrap; gap: 2px 6px; }

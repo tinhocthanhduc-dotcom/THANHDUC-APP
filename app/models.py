@@ -811,6 +811,9 @@ class SalesOrder(Base):
     quote_id: Mapped[int | None] = mapped_column(ForeignKey('quotes.id'))
     contact_name: Mapped[str] = mapped_column(String(200), default='')
     delivery_address: Mapped[str] = mapped_column(Text, default='')
+    # Giao tới địa điểm đã lưu của khách + SĐT người nhận (TUẤN duyệt 23/12/2026, migration 0136).
+    delivery_site_id: Mapped[int | None] = mapped_column(ForeignKey('customer_sites.id'))
+    recipient_phone: Mapped[str] = mapped_column(String(32), default='', server_default='')
     promised_date: Mapped[date | None] = mapped_column(Date)
     delivery_assignee_id: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     delivery_assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -844,6 +847,7 @@ class SalesOrder(Base):
     web_order_ref: Mapped[str | None] = mapped_column(String(60))
     version: Mapped[int] = mapped_column(Integer, default=1)
 
+    delivery_site: Mapped['CustomerSite | None'] = relationship(lazy='select')
     lines: Mapped[list['SalesOrderLine']] = relationship(back_populates='order', cascade='all, delete-orphan',
                                                         order_by='SalesOrderLine.line_no')
     __mapper_args__ = {'version_id_col': version}

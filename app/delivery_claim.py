@@ -144,7 +144,7 @@ def claim_rows(session, now) -> list[dict]:
         minutes = max(0, int((now - since).total_seconds()) // 60) if since else 0
         goods = ', '.join(f"{_qty(l.qty)} {l.description}" for l in order.lines if l.kind == 'HANG')
         out.append(dict(id=order.id, number=order.number, customer=customer.name, goods=goods or 'Giao đơn bán', since=since,
-                        waited=minutes, promised=order.promised_date, **contact(customer, address=order.delivery_address)))
+                        waited=minutes, promised=order.promised_date, **contact(customer, address=order.delivery_address, phone=order.recipient_phone)))
     return out
 
 
