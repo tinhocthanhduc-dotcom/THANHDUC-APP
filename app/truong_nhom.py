@@ -46,12 +46,16 @@ NUDGED_ELSEWHERE = ('service_assigned', 'service_accepted', 'service_today', 'se
 DISPATCH_TRACK = ('service_', 'delivery_', 'technician_deliveries', 'orders_waiting', 'orders_pickup_late', 'parts_pending', 'machines_')
 # Việc gấp (cùng danh sách khung "Làm ngay" của Việc của tôi).
 URGENT = ('zalo_inbox', 'zalo_ticket_drafts', 'service_appointment_overdue', 'service_goods_short', 'service_today', 'service_unassigned', 'service_assigned', 'service_return_ready',
-          'orders_pickup_late', 'orders_cancel_requested', 'technician_deliveries', 'delivery_handover', 'delivery_unclaimed', 'orders_waiting',
+          'orders_pickup_late', 'orders_cancel_requested', 'delivery_handover', 'delivery_unclaimed', 'orders_waiting',
           'parts_pending', 'machines_pending', 'machines_warehouse')
 # Quá tải (TUẤN 26/11/2026): chỉ đếm việc thợ đang phải chạy (phiếu giao mình, đơn giao, hàng sản xuất), chỉ xét người có vai
 # trò kỹ thuật. Việc giấy tờ (báo thu, đơn chưa báo thu, công nợ, nháp...) và người văn phòng không tính quá tải.
 FIELD = ('service_assigned', 'service_accepted', 'service_appointment_overdue', 'service_today', 'service_parts_ready',
          'service_paused', 'service_goods_short', 'service_ws_repair', 'technician_deliveries', 'production_work')
+# Đơn thợ giao (TUẤN 23/12/2026): hạn theo ngày hẹn giao, chỉ nhắc thợ một lần lúc 16:00 ngày đó (chưa có ngày hẹn thì
+# ngày giao thợ; giao sau 16:00 hoặc ngày nghỉ thì 16:00 ngày làm việc kế tiếp). Không báo điều phối, không báo giám đốc.
+ONCE_16H = ('technician_deliveries',)
+ONCE_AT = datetime.strptime('16:00', '%H:%M').time()
 GD_NHAC = 'gd_nhac'          # việc giám đốc nhắn "nhắc X làm Y" (không có trong Việc của tôi, người làm tự bấm Xong)
 ZALO_KEYS = ('zalo_inbox', 'zalo_ticket_drafts')
 AI_KEYS = ('zalo_ticket_drafts', 'customer_messages_waiting', 'zalo_inbox')   # AI đã soạn sẵn, chờ người bấm
@@ -94,9 +98,22 @@ def _add_workdays(session, at, days=1):
     return datetime.combine(day, local.time(), TZ)
 
 
+def _due_16h(session, row, first_seen):
+    from .morning_report import is_workday
+    seen = first_seen.astimezone(TZ)
+    day = max(row.get('promised_date') or seen.date(), seen.date())
+    if day == seen.date() and seen.time() >= ONCE_AT:
+        day += timedelta(days=1)
+    while not is_workday(session, day):
+        day += timedelta(days=1)
+    return datetime.combine(day, ONCE_AT, TZ)
+
+
 def _due(session, key, row, first_seen):
     if key in NO_DUE:
         return None
+    if key in ONCE_16H:
+        return _due_16h(session, row, first_seen)
     if key == 'zalo_ticket_drafts' and row.get('received_at') is not None:   # Q6: tin Zalo 30 phút trong giờ làm
         from .zalo_doc_tin import due_after
         return due_after(session, row['received_at'])
@@ -311,7 +328,7 @@ def escalate(session, now=None, sender=None) -> int:
     # 2) Nhắc rồi 30 phút vẫn treo: báo điều phối (việc thợ, giao hàng, kho).
     from .dispatch_alerts import recipients
     late = [t for t in tasks if t.reminded_at is not None and t.dispatch_at is None and now - t.reminded_at >= DISPATCH_AFTER
-            and t.item_key.startswith(DISPATCH_TRACK)]
+            and t.item_key.startswith(DISPATCH_TRACK) and t.item_key not in ONCE_16H]
     if late:
         for t in late:
             t.dispatch_at = now
@@ -329,7 +346,7 @@ def escalate(session, now=None, sender=None) -> int:
                 session.commit()
                 count += 1
     # 3) Quá lâu: báo giám đốc (Q2: việc gấp 2 giờ, việc thường 1 ngày làm việc).
-    boss = [t for t in tasks if t.director_at is None and t.reminded_at is not None and _director_due(session, t, now)
+    boss = [t for t in tasks if t.director_at is None and t.reminded_at is not None and t.item_key not in ONCE_16H and _director_due(session, t, now)
             and not (t.owner_id in users and _is_director(users[t.owner_id]))]
     if boss:
         names = {uid: u.full_name for uid, u in users.items()}

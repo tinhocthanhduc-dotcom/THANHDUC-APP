@@ -244,3 +244,38 @@ def test_pages(db, team, client, monkeypatch):
     db.expire_all()
     c = nva.cfg(nva.rows(db)['TRUONG_NHOM'])
     assert c['overload'] == 6 and c['gap'] == 2 and c['reassign'] is False and c['times'] == ['07:30', '13:30']
+
+
+def test_don_tho_giao_han_ngay_hen_nhac_mot_lan_16h(db, team, monkeypatch, zalo_on):
+    """TUẤN 23/12/2026: đơn thợ giao hạn theo ngày hẹn giao, chỉ nhắc thợ một lần lúc 16:00, không báo điều phối/giám đốc."""
+    from datetime import date
+    for key, u in (('z-dp', team['thanh3']), ('z-gd', team['director']), ('z-a', team['a'])):
+        link_zalo(db, u, key)
+    title = 'Đơn bán cần giao'
+    fake_work(monkeypatch, {'dai.a': [('technician_deliveries', title, [row(1, promised_date=date(2026, 11, 18)),   # hẹn thứ Tư
+                                                                       row(2, promised_date=None),                  # chưa hẹn: hôm nay
+                                                                       row(3, promised_date=date(2026, 11, 10))])]})  # hẹn đã qua: hôm nay
+    tn.sync(db, MON)
+    at16 = lambda d: datetime(2026, 11, d, 16, 0, tzinfo=tn.TZ)
+    assert task(db, 'technician_deliveries', 1).due_at == at16(18)
+    assert task(db, 'technician_deliveries', 2).due_at == at16(16)
+    assert task(db, 'technician_deliveries', 3).due_at == at16(16)
+    assert not task(db, 'technician_deliveries', 2).urgent
+    sent = []
+    send = lambda *a: sent.append(a)
+    assert tn.escalate(db, MON + timedelta(hours=6, minutes=50), send) == 0   # 15:50 chưa nhắc
+    tn.escalate(db, at16(16) + timedelta(minutes=2), send)
+    assert [s[1].chat_id for s in sent] == ['z-a'] and 'X-2' in sent[0][2] and 'X-3' in sent[0][2] and 'X-1' not in sent[0][2]
+    sent.clear()
+    for later in (timedelta(minutes=40), timedelta(hours=3), timedelta(days=1)):   # không nhắc lại, không báo điều phối/giám đốc
+        tn.escalate(db, at16(16) + later, send)
+    assert [s[1].chat_id for s in sent] == []
+    tn.escalate(db, at16(18) + timedelta(minutes=1), send)
+    assert [s[1].chat_id for s in sent] == ['z-a'] and 'X-1' in sent[0][2]
+
+
+def test_don_tho_giao_giao_sau_16h_nhac_ngay_lam_viec_ke_tiep(db, team, monkeypatch):
+    fake_work(monkeypatch, {'dai.a': [('technician_deliveries', 'Đơn bán cần giao', [row(5, promised_date=None)])]})
+    sat = datetime(2026, 11, 21, 16, 30, tzinfo=tn.TZ)   # thứ Bảy sau 16:00 → thứ Hai 16:00
+    tn.sync(db, sat)
+    assert task(db, 'technician_deliveries', 5).due_at == datetime(2026, 11, 23, 16, 0, tzinfo=tn.TZ)
