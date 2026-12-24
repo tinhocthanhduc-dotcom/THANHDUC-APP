@@ -18,10 +18,9 @@ def two(db, held, make_user):
     doc = stock_docs.create(db, p['warehouse'], StockDocIn(kind='PN', warehouse_code='K145', supplier_code='NCC-0001', doc_date=DAY,
                             lines=[dict(product_code='TD-0001', qty=10, unit_cost=1000)]))
     stock_posting.post(db, p['warehouse'], doc.id, doc.version)
-    p['k145'] = make_user('k1.k145', 'warehouse');p['k145'].warehouse_codes = ['K145']
-    p['k58'] = make_user('k1.k58', 'warehouse');p['k58'].warehouse_codes = ['K58']
-    p['empty'] = make_user('k1.empty', 'warehouse')
-    db.commit()
+    p['k145'] = make_user('k1.k145', 'warehouse', warehouse_codes=['K145'])
+    p['k58'] = make_user('k1.k58', 'warehouse', warehouse_codes=['K58'])
+    p['empty'] = make_user('k1.empty', 'warehouse', warehouse_codes=[])
     return p, a
 
 

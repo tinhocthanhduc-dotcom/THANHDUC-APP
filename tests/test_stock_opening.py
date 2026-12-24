@@ -23,7 +23,7 @@ def setup(db):
         Warehouse(code="K145", name="Kho 145"),
         Product(code="TD-0001", name="Mực HP"),
         Product(code="TD-0002", name="Drum"),
-        User(username="thu.kho", full_name="Thủ kho", password_hash=hash_password("matkhau-test-123"), roles=["warehouse"]),
+        User(username="thu.kho", full_name="Thủ kho", password_hash=hash_password("matkhau-test-123"), roles=["warehouse"], warehouse_codes=["K58", "K145"]),
     ])
     db.commit()
     return db.scalars(select(User)).one()
