@@ -464,7 +464,7 @@ def test_order_confirm_sends_when_one_unreachable_but_followup_held_and_warned(d
         out = _run(db, p, sender, notes)
         assert out['sent'] == 1 and sender.calls[0][0] == '684279'          # xác nhận đơn vẫn đi
         ready = db.query(ZnsMessage).filter_by(kind='SUA_XONG').one()
-        assert ready.status == 'CHO' and 'Không hỏi được' in ready.error and notes == []
+        assert ready.status == 'CHO' and 'Không hỏi được' in ready.error and 'ONE trả 401' in ready.error and notes == []
         ready.created_at = NOW + timedelta(minutes=2)
         db.commit()
         # 31 phút sau vẫn kẹt: báo giám đốc một lần, kèm lý do; lượt sau không nhắn lại.

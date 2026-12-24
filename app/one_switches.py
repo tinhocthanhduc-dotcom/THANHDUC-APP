@@ -24,7 +24,7 @@ INTERNAL = ('morning_brief', 'morning_brief_backup')
 TRANSACTIONAL = ('zns_order_confirm',)
 KIND = re.compile(r'^[a-z][a-z_]{0,39}$')
 REF = re.compile(r'[^A-Za-z0-9_.:-]')
-_cache = dict(at=None, value=None)
+_cache = dict(at=None, value=None, error='')
 
 
 def active() -> bool:
@@ -39,10 +39,12 @@ def _fetch(now) -> dict | None:
         raw = data.get('switches') if isinstance(data, dict) else None
         value = {k: v for k, v in raw.items() if isinstance(k, str) and KIND.match(k) and isinstance(v, bool)} \
             if isinstance(raw, dict) else None
+        error = ''
     except Exception as exc:  # noqa: BLE001 - hỏi ONE lỗi gì cũng coi như không hỏi được
-        log.warning('ONE công tắc tin: %s', type(exc).__name__ if not isinstance(exc, one_outbox.OneError) else exc)
+        error = str(exc) if isinstance(exc, one_outbox.OneError) else type(exc).__name__
+        log.warning('ONE công tắc tin: %s', error)
         value = None
-    _cache['at'], _cache['value'] = now, value
+    _cache['at'], _cache['value'], _cache['error'] = now, value, error[:120]
     return value
 
 
@@ -59,7 +61,8 @@ def allowed(kind: str, now: datetime | None = None) -> bool:
 def reason_off(kind: str) -> str:
     """Câu ngắn cho người dùng app khi loại tin không được gửi."""
     if _cache['value'] is None:
-        return 'Không hỏi được Office AI ONE công tắc Tin gửi đi, tạm chưa gửi tin cho khách.'
+        why = f' ({_cache["error"]})' if _cache.get('error') else ''
+        return f'Không hỏi được Office AI ONE công tắc Tin gửi đi{why}, tạm chưa gửi tin cho khách.'
     return 'Anh đang tạm dừng loại tin này ở Office AI ONE (Khách hàng › Tin gửi đi).'
 
 
