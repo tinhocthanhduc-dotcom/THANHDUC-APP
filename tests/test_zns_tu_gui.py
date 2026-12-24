@@ -417,3 +417,24 @@ def test_log_page_shows_paused(client, db, zp):
     service_login(client, p['director'])
     html = client.get('/zalo-oa/nhat-ky').text
     assert 'Tự gửi đang dừng' in html and 'token hết hạn' in html
+
+
+def test_zalo_site_menu_has_oa_pages(client, db, zp):
+    """TUẤN 24/12/2026: trang quản lý tin Zalo OA nằm trong menu zalo.quanlythanhduc.com, chỉ một mục sáng."""
+    zalo = {'host': 'zalo.testserver', 'accept': 'text/html'}
+    service_login(client, zp['director'])
+    r = client.get('/zalo-oa/tu-gui', headers=zalo)
+    assert r.status_code == 200 and 'Thành Đức Zalo' in r.text
+    for href in ('/zalo-oa/tu-gui', '/zalo-oa/dot', '/zalo-oa/nhat-ky', '/zalo/hop-thu'):
+        assert f'href="{href}"' in r.text, href
+    from app.web import nav, sites
+    site = dict(sites.SITES['zalo'], key='zalo')
+    for path, want in (('/zalo-oa/tu-gui', '/zalo-oa/tu-gui'), ('/zalo-oa/nhat-ky', '/zalo-oa/nhat-ky'),
+                       ('/zalo-oa', '/zalo-oa'), ('/zalo-oa/dot/3', '/zalo-oa/dot')):
+        m = nav.site_menu(zp['director'], path, None, site)
+        on = [i['href'] for g in m['groups'] for i in g['items'] if i['active']]
+        assert on == [want], (path, on)
+    # Bán hàng chỉ thấy Đợt tin ZNS trong nhóm Zalo OA (quyền như trang chính).
+    m = nav.site_menu(zp['sales'], '/zalo-oa/dot', None, site)
+    oa = [i['href'] for g in m['groups'] if g['label'] == 'Zalo OA' for i in g['items']]
+    assert oa == ['/zalo-oa/dot']

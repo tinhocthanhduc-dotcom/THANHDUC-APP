@@ -27,13 +27,18 @@ SITES = {
     # zalo.quanlythanhduc.com (TUẤN duyệt mẫu 19/11/2026): tin nhắn khách qua Zalo Bot, trả lời, soạn sẵn, tự trả lời.
     'zalo': dict(
         name='Thành Đức Zalo', sub='Tin nhắn khách', mark='ZL', theme='#0b62d6',
-        menu=(('/zalo/hop-thu', 'Tất cả tin', ''),
-              ('/tin-zalo', 'Cần trả lời', ''),
-              ('/tin-gui-khach', 'Chờ gửi khách', ''),
-              ('/don-nhap-zalo', 'Đơn & phiếu nháp', '/phieu-nhap-zalo'),
-              ('/zalo/tu-tra-loi', 'Trả lời tự động', ''),
-              ('/zalo/bao-cao-sang', 'Tin gửi nội bộ', '')),
-        allow=('/zalo', '/hop-zalo', '/tin-zalo', '/tin-gui-khach', '/don-nhap-zalo', '/phieu-nhap-zalo'),
+        groups=(('', (('/zalo/hop-thu', 'Tất cả tin', ''),
+                      ('/tin-zalo', 'Cần trả lời', ''),
+                      ('/tin-gui-khach', 'Chờ gửi khách', ''),
+                      ('/don-nhap-zalo', 'Đơn & phiếu nháp', '/phieu-nhap-zalo'),
+                      ('/zalo/tu-tra-loi', 'Trả lời tự động', ''),
+                      ('/zalo/bao-cao-sang', 'Tin gửi nội bộ', ''))),
+                # TUẤN 24/12/2026: quản lý tin Zalo OA (ZNS) cũng nằm trên site Zalo; quyền giữ như trang chính.
+                ('Zalo OA', (('/zalo-oa/tu-gui', 'Tin tự gửi', ''),
+                             ('/zalo-oa/dot', 'Đợt tin ZNS', ''),
+                             ('/zalo-oa/nhat-ky', 'Nhật ký tin OA', ''),
+                             ('/zalo-oa', 'Kết nối OA', '')))),
+        allow=('/zalo', '/zalo-oa', '/hop-zalo', '/tin-zalo', '/tin-gui-khach', '/don-nhap-zalo', '/phieu-nhap-zalo'),
     ),
     # quantri.quanlythanhduc.com (TUẤN duyệt mẫu 19/11/2026): báo cáo, nhân sự & lương, thiết lập, hệ thống, đăng web.
     # Trang chính chỉ còn vận hành; các trang này vẫn mở được trên tên miền chính bằng link cũ.
