@@ -80,7 +80,7 @@ def _inline(session, key, rows):
 
 def _specs(user, today, now, session=None):
     director = has_role(user, 'director')
-    # Kho phụ trách chỉ lọc hàng đợi của thủ kho; quyền thao tác không đổi.
+    # Kho phụ trách lọc hàng đợi của thủ kho; riêng cấp linh kiện còn chặn ở lõi (part_requests.check_source).
     kho = list(user.warehouse_codes or []) if has_role(user, 'warehouse') and not director else []
     specs = {}
     def add(key, title, stmt, kind, link):
@@ -281,7 +281,9 @@ def _specs(user, today, now, session=None):
             # Chờ cấp chưa gắn kho: hiện cho kho đang còn hàng; không kho nào còn thì hiện cho mọi thủ kho.
             stocked=lambda codes:select(StockBalance.product_code).join(Warehouse,Warehouse.code==StockBalance.warehouse_code).where(
                 StockBalance.product_code==PartRequest.product_code,StockBalance.qty>0,Warehouse.kind=='KHO',*codes).exists()
-            requests=requests.where(or_(stocked([StockBalance.warehouse_code.in_(kho)]),~stocked([])))
+            # TUẤN 24/12/2026: YC đã "Chuyển sang kho X" chỉ báo thủ kho X.
+            routed=PartRequest.routed_warehouse_code
+            requests=requests.where(or_(routed.in_(kho),and_(routed.is_(None),or_(stocked([StockBalance.warehouse_code.in_(kho)]),~stocked([])))))
         add('parts_pending', 'Yêu cầu linh kiện chờ cấp', requests, 'part', '/yeu-cau-linh-kien')
         returning = select(TechnicianReturn.id, TechnicianReturn.number, TechnicianReturn.status, func.coalesce(Customer.name,'Trả kho không gắn phiếu').label('customer'),
             literal(0).label('amount'), literal(False).label('overdue')).outerjoin(t,t.id==TechnicianReturn.ticket_id).outerjoin(

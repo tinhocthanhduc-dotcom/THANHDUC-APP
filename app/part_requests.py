@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, or_, select
 
-from . import audit, service_sla, service_tickets as svc, stock_docs, stock_posting, technician_stock
+from . import audit, kho_phu_trach, service_sla, service_tickets as svc, stock_docs, stock_posting, technician_stock
 from .doc_numbers import next_number
 from .errors import BusinessError
 from .models import PartRequest, Product, ServiceTicket, User, Warehouse
@@ -21,6 +21,16 @@ STATUSES = {'CHO_CAP': 'Chờ cấp', 'DA_CAP': 'Đã cấp', 'HET_HANG': 'Hết
 def check_supplier(user):
     if not has_role(user, 'warehouse'):
         raise BusinessError('FORBIDDEN', 'Chỉ thủ kho hoặc giám đốc được cấp linh kiện.', status=403)
+
+
+def supply_warehouses(user):
+    """Kho được cấp linh kiện (TUẤN 24/12/2026): None = giám đốc, mọi kho; còn lại đúng kho phụ trách."""
+    return kho_phu_trach.allowed(user)
+
+
+def check_source(user, warehouse_code):
+    """Chặn ở lõi cho cả web lẫn API: thủ kho chỉ cấp từ kho mình phụ trách, không cấp hộ kho khác."""
+    kho_phu_trach.check(user, warehouse_code)
 
 
 def check_requester(user, ticket):
@@ -277,6 +287,8 @@ def _locked(session, ident, version):
 
 def supply(session, user, ident, warehouse_code, version):
     check_supplier(user)
+    if supply_warehouses(user) == []:
+        check_source(user, warehouse_code)
     with _transaction(session):
         ticket, row = _locked(session, ident, version)
         if ticket is not None and ticket.status not in svc.OPEN:
@@ -287,6 +299,7 @@ def supply(session, user, ident, warehouse_code, version):
         source = session.scalar(select(Warehouse).where(Warehouse.code == warehouse_code, Warehouse.kind == 'KHO', Warehouse.active.is_(True)).with_for_update(read=True))
         if source is None:
             raise BusinessError('BAD_WAREHOUSE', 'Phải chọn kho công ty đang dùng để cấp linh kiện.')
+        check_source(user, source.code)
         before = snapshot(row)
         doc = stock_docs.insert(session, user, StockDocIn(kind='CK', warehouse_code=source.code,
             to_warehouse_code=dest.code, doc_date=datetime.now(service_sla.TZ).date(),
@@ -295,6 +308,24 @@ def supply(session, user, ident, warehouse_code, version):
         row.status, row.from_warehouse_code, row.to_warehouse_code, row.stock_doc_id = 'DA_CAP', source.code, dest.code, doc.id
         row.decided_by, row.decided_at = user.id, datetime.now(UTC)
         _audit(session, user, row, 'supply', before)
+    return row
+
+
+def route(session, user, ident, warehouse_code, version, note=''):
+    """Chuyển yêu cầu sang kho X: giao YC cho thủ kho X (chuông, Việc của tôi). Không cấp hộ, không đổi tồn."""
+    check_supplier(user)
+    with _transaction(session):
+        _, row = _locked(session, ident, version)
+        target = session.scalar(select(Warehouse).where(Warehouse.code == warehouse_code, Warehouse.kind == 'KHO', Warehouse.active.is_(True)))
+        if target is None:
+            raise BusinessError('BAD_WAREHOUSE', 'Phải chọn kho công ty đang dùng để chuyển yêu cầu.')
+        if row.routed_warehouse_code == target.code:
+            raise BusinessError('SAME_WAREHOUSE', f'{row.number} đã ở kho {target.code}.', status=409)
+        before = snapshot(row)
+        row.routed_warehouse_code = target.code
+        session.flush()
+        audit.record(session, user, 'part_request.route', 'part_request', str(row.id), before, snapshot(row),
+                     note.strip() or f'Chuyển sang kho {target.code}')
     return row
 
 

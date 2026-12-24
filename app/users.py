@@ -113,6 +113,12 @@ def _admin_tx(session,actor):
         yield _admin(session,actor)
 
 
+def _require_kho(session,roles,codes):
+    """TUẤN 24/12/2026: thủ kho (không phải giám đốc) phải khai kho phụ trách; trống thì không cấp linh kiện được."""
+    if 'warehouse' in roles and 'director' not in roles and not codes and warehouse_choices(session):
+        raise BusinessError('WAREHOUSE_REQUIRED','Thủ kho phải chọn ít nhất một kho phụ trách. Chỉ được cấp hàng từ kho đã chọn.',{'warehouse_codes':[]})
+
+
 def create(session,admin,username,full_name,phone,roles,*,password=None,warehouse_codes=None):
     """API may supply its existing initial-password field; web creation generates a temporary one."""
     try:
@@ -123,7 +129,8 @@ def create(session,admin,username,full_name,phone,roles,*,password=None,warehous
             if session.scalar(select(User.id).where(User.username==username)):
                 raise BusinessError('USERNAME_TAKEN','Tên đăng nhập đã có.',status=409)
             temp=temporary_password() if password is None else password
-            user=User(username=username,full_name=name,phone=phone,roles=roles,warehouse_codes=_warehouse_codes(session,warehouse_codes),password_hash=hash_password(temp),must_change_password=True)
+            codes=_warehouse_codes(session,warehouse_codes);_require_kho(session,roles,codes)
+            user=User(username=username,full_name=name,phone=phone,roles=roles,warehouse_codes=codes,password_hash=hash_password(temp),must_change_password=True)
             session.add(user);session.flush()
             if 'technician' in roles:inventory_catalogs.technician_warehouse_in_tx(session,actor,user)
             _record(session,actor,user,'create',None)
@@ -180,6 +187,7 @@ def update(session,admin,user_id,roles,version,full_name=None,phone=None,warehou
         elif user.main_user_id is not None and 'director' in roles:raise BusinessError('BAD_MAIN_USER','Tài khoản giám đốc không làm tài khoản phụ được.')
         user.roles=roles
         if warehouse_codes is not None:user.warehouse_codes=_warehouse_codes(session,warehouse_codes)
+        _require_kho(session,roles,list(user.warehouse_codes or []))
         if full_name is not None or phone is not None:
             user.full_name,user.phone=_profile(full_name if full_name is not None else user.full_name,phone if phone is not None else user.phone)
         session.flush()

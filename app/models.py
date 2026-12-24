@@ -1415,6 +1415,8 @@ class PartRequest(Base):
     status: Mapped[str] = mapped_column(String(8), default="CHO_CAP")
     from_warehouse_code: Mapped[str | None] = mapped_column(ForeignKey("warehouses.code"))
     to_warehouse_code: Mapped[str | None] = mapped_column(ForeignKey("warehouses.code"))
+    # TUẤN 24/12/2026: "Chuyển yêu cầu sang kho X" giao YC cho thủ kho X; trống = chưa chuyển, kho có hàng tự thấy.
+    routed_warehouse_code: Mapped[str | None] = mapped_column(ForeignKey("warehouses.code"))
     stock_doc_id: Mapped[int | None] = mapped_column(ForeignKey("stock_docs.id"))
     decided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

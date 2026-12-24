@@ -78,10 +78,18 @@ def client(engine):
         yield c
 
 
+TEST_KHO = ("K58", "K145", "K59", "58", "145", "CU", "NEW", "KHO-T", "K00", "K01", "K998", "K997")
+
+
 @pytest.fixture
 def make_user(db):
-    def _make(username: str, *roles: str) -> User:
-        u = User(username=username, full_name=username.title(), password_hash=hash_password(PASSWORD), roles=list(roles))
+    def _make(username: str, *roles: str, warehouse_codes=None) -> User:
+        # TUẤN 24/12/2026: thủ kho chỉ làm trên kho phụ trách. Thủ kho mẫu phụ trách mọi kho công ty dùng trong test;
+        # test về phân quyền kho truyền warehouse_codes riêng.
+        if warehouse_codes is None:
+            warehouse_codes = list(TEST_KHO) if "warehouse" in roles else []
+        u = User(username=username, full_name=username.title(), password_hash=hash_password(PASSWORD), roles=list(roles),
+                 warehouse_codes=list(warehouse_codes))
         db.add(u)
         db.commit()
         return u

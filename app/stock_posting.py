@@ -171,6 +171,14 @@ def _check_count_approver(session: Session, user: User, doc_id: int) -> None:
         raise BusinessError('FORBIDDEN', 'Phiếu kiểm kê cần giám đốc duyệt mới ghi sổ hoặc hủy.', status=403)
 
 
+def _check_scope(session: Session, user: User, doc_id: int) -> None:
+    """TUẤN 24/12/2026: thủ kho chỉ ghi sổ/hủy phiếu kho của kho mình phụ trách (chuyển kho, kiểm kê, nhập, xuất)."""
+    from . import kho_phu_trach
+    found = session.execute(select(StockDoc.kind, StockDoc.warehouse_code, StockDoc.to_warehouse_code).where(StockDoc.id == doc_id)).first()
+    if found is not None:
+        kho_phu_trach.check_doc(session, user, *found)
+
+
 def _check_count_lock(session: Session, doc: StockDoc, keys: set[tuple[str, str]]) -> None:
     """TUẤN 22/12/2026: mã hàng đang có phiếu kiểm kê nháp (chờ GĐ duyệt) ở kho nào thì khóa xuất/nhập mã đó ở kho đó.
 
@@ -207,6 +215,7 @@ def _check_count_lock(session: Session, doc: StockDoc, keys: set[tuple[str, str]
 def post(session: Session, user: User, doc_id: int, version: int | None) -> StockDoc:
     check_writer(user)
     _check_count_approver(session, user, doc_id)
+    _check_scope(session, user, doc_id)
     with _transaction(session):
         doc = post_in_tx(session, user, doc_id, version)
     return doc
@@ -266,6 +275,7 @@ def void(session: Session, user: User, doc_id: int, reason: str, version: int | 
     """Hủy phiếu đã ghi sổ: ghi dòng đảo ngược đúng số lượng và giá trị đã ghi, theo thứ tự ngược."""
     check_writer(user)
     _check_count_approver(session, user, doc_id)
+    _check_scope(session, user, doc_id)
     with _transaction(session):
         from .service_recovered_parts import lock_for_stock_void
         recovered = lock_for_stock_void(session, doc_id)

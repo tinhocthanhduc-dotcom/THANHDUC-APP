@@ -31,6 +31,12 @@ def supply(ident: int, body: PartDecision, user: User = Depends(current_user), s
     return svc.supply(session, user, ident, body.warehouse_code, body.version)
 
 
+@router.post('/part-requests/{ident}/route', response_model=PartRequestOut)
+def route(ident: int, body: PartDecision, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    """Chuyển yêu cầu sang kho khác (warehouse_code) để thủ kho kho đó cấp."""
+    return svc.route(session, user, ident, body.warehouse_code, body.version, body.note)
+
+
 @router.post('/part-requests/{ident}/out-of-stock', response_model=PartRequestOut)
 def out_of_stock(ident: int, body: PartDecision, user: User = Depends(current_user), session: Session = Depends(get_session)):
     return svc.out_of_stock(session, user, ident, body.note, body.version)

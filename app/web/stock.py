@@ -12,7 +12,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from . import checked_form, paging, render, web_user
-from .. import part_requests, products, stock_docs, stock_posting, stock_min_levels, technician_stock, stock_reservations, stock_sources
+from .. import kho_phu_trach, part_requests, products, stock_docs, stock_posting, stock_min_levels, technician_stock, stock_reservations, stock_sources
 from ..customers import like_pattern
 from ..db import get_session
 from ..errors import BusinessError
@@ -130,7 +130,7 @@ def _form(request, session, doc, error=None, status=200, action_reason='', saved
                   warehouses=warehouses, error=error, error_code=error_code, status=status,
                   source=stock_sources.describe(session, stock_docs.load(session, doc['id'])) if doc.get('id') else None,
                   stock_values=stock_reservations.quantities(session,[(doc['warehouse_code'],r['product_code']) for r in doc['lines'] if r['product_code'] and doc['warehouse_code']]),
-                  action_reason=action_reason, saved=saved, sent=sent, is_director=has_role(request.state.user, 'director'), can_cost=can_see_cost(request.state.user),
+                  action_reason=action_reason, saved=saved, sent=sent, mine=kho_phu_trach.allowed(request.state.user) if has_role(request.state.user, 'warehouse') else None, is_director=has_role(request.state.user, 'director'), can_cost=can_see_cost(request.state.user),
                   product_names={code: name for code, name in session.execute(
                       select(Product.code, Product.name).where(Product.code.in_([r['product_code'] for r in doc['lines']]))
                   )},

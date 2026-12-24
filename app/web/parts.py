@@ -168,6 +168,17 @@ def _waited(created, now):
     return f'chờ {minutes // 1440} ngày', True
 
 
+def _keepers(session, warehouses):
+    """Tên thủ kho từng kho công ty, để chip "chờ thủ kho Kxx cấp" ghi rõ ai."""
+    found = {w.code: [] for w in warehouses}
+    for name, codes in session.execute(select(User.full_name, User.warehouse_codes).where(
+            User.active.is_(True), User.roles.contains(['warehouse'])).order_by(User.full_name)):
+        for code in codes or []:
+            if code in found:
+                found[code].append(name)
+    return found
+
+
 def _queue(request, session, user, error=None, code='', status=200, failed_id=None, data=None):
     """Đợt 7: danh sách Yêu cầu linh kiện theo khuôn 3. Chỉ đọc; cấp và báo hết hàng vẫn qua lõi part_requests."""
     from datetime import UTC, datetime
@@ -248,7 +259,8 @@ def _queue(request, session, user, error=None, code='', status=200, failed_id=No
         tho=tho, loai=loai, ton=ton, loai_labels=LOAI, technicians=[(i, users.get(i, '')) for i in technicians],
         warehouses=warehouses, tickets=tickets, part_statuses=svc.STATUSES, selected_status=selected,
         names=names, users=users, customers=customers, stocks=stocks, docs=docs, tech=tech, waited=lambda r: _waited(r.created_at, now),
-        qty_sum=sum(r.qty for r in rows), done=done,
+        qty_sum=sum(r.qty for r in rows), done=done, moved=params.get('chuyen') == '1',
+        mine=svc.supply_warehouses(user), keepers=_keepers(session, warehouses),
         error=error, error_code=code, status=status, failed_id=failed_id, d=data or {}, saved=params.get('da_luu') == '1')
 
 
@@ -264,15 +276,17 @@ def decide(request: Request, ident: int, action: str, form=Depends(checked_form)
     user = request.state.user
     svc.check_supplier(user)
     data = {k: str(form.get(k, '')) for k in ('version', 'warehouse_code', 'note')}
+    if action == 'chuyen-kho':data['route'] = '1'
     try:
         version = _version(form)
         if action == 'cap':svc.supply(session, user, ident, data['warehouse_code'], version)
+        elif action == 'chuyen-kho':svc.route(session, user, ident, data['warehouse_code'], version)
         elif action == 'het-hang':svc.out_of_stock(session, user, ident, data['note'], version)
         else:raise BusinessError('NOT_FOUND', 'Không tìm thấy thao tác.', status=404)
     except BusinessError as exc:
         message, code, status = _message(exc)
         return _queue(request, session, user, message, code, status, ident, data)
-    return RedirectResponse(f'/yeu-cau-linh-kien?da_luu=1&yc={ident}' + ('&status=HET_HANG' if action == 'het-hang' else ''), status_code=303)
+    return RedirectResponse(f'/yeu-cau-linh-kien?da_luu=1&yc={ident}' + ('&status=HET_HANG' if action == 'het-hang' else '&chuyen=1' if action == 'chuyen-kho' else ''), status_code=303)
 
 
 # ---------- Thợ xin hàng mang theo (không gắn phiếu) ----------
