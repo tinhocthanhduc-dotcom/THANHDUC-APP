@@ -131,9 +131,10 @@ def _record(session, user, doc, action, before, reason=""):
 
 def create(session: Session, user: User, body: StockDocIn, *, source_kind=None) -> StockDoc:
     check_writer(user)
-    kho_phu_trach.check_doc(session, user, body.kind, body.warehouse_code, body.to_warehouse_code)
     with _transaction(session):
         doc = insert(session, user, body, source_kind=source_kind)
+        # Sau kiểm tra danh mục: kho sai/ngừng vẫn báo BAD_WAREHOUSE; lỗi kho người khác thì rollback cả phiếu.
+        kho_phu_trach.check_doc(session, user, body.kind, body.warehouse_code, body.to_warehouse_code)
     return doc
 
 
@@ -162,8 +163,8 @@ def update(session: Session, user: User, doc_id: int, body: StockDocPatch) -> St
                 "NUMBER_LOCKED", "Đổi loại phiếu hoặc sang năm khác thì hủy nháp và lập phiếu mới.", status=409
             )
         kho_phu_trach.check_doc(session, user, doc.kind, doc.warehouse_code, doc.to_warehouse_code)
-        kho_phu_trach.check_doc(session, user, candidate.kind, candidate.warehouse_code, candidate.to_warehouse_code)
         _validate(session, candidate)
+        kho_phu_trach.check_doc(session, user, candidate.kind, candidate.warehouse_code, candidate.to_warehouse_code)
         for field in HEADER_FIELDS:
             setattr(doc, field, getattr(candidate, field))
         doc.version += 1
