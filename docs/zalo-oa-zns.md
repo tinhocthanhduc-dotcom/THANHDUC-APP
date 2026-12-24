@@ -92,3 +92,10 @@ Chưa nối thì mọi thứ như mục trên.
 - Cần ONE bản có migration 089 (ONE-164) trước, nếu không ONE không biết `zns_order_confirm` → xác nhận đơn bị giữ.
 
 Quay lại: `alembic downgrade 0129` (bỏ `one_ref`, `one_reported_at`; lượt ONE chưa báo tự hết hạn bên ONE).
+
+## Tin kẹt khi không hỏi được ONE (TUẤN 24/12/2026)
+- Ngày 24/12, từ khoảng 10:59 đến 18:00 app không hỏi được ONE, nên tin xác nhận đơn và hỏi thăm bị giữ lại rồi gửi dồn. Nay:
+- **Xác nhận đơn** (`zns_order_confirm`, tin giao dịch) vẫn gửi khi không hỏi được ONE. Tin này chỉ bị giữ khi anh chủ động tắt công
+  tắc ở ONE. Báo sửa xong và hỏi thăm vẫn giữ lại như cũ.
+- Tin tự gửi nằm Chờ quá **30 phút** trong giờ gửi thì app nhắn giám đốc qua Zalo Bot, mỗi lần kẹt chỉ nhắn một lần (mốc theo tin
+  kẹt lâu nhất), kèm lý do ghi ở tin.
