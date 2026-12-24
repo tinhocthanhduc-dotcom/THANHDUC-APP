@@ -1943,6 +1943,7 @@ def test_b1_web_create_send_print(client, web_login, db, b1_catalog):
     assert printed.status_code == 200
     for expected in ('BG-26-00001', 'Hai trăm sáu mươi bốn nghìn đồng', '0313015734', '0888 304 668', 'Đường Mã Lò', 'Máy in'):
         assert expected in printed.text
+    assert 'Thông tin báo giá' not in printed.text and 'in-cards one' in printed.text
     assert 'BG-26-00001' in client.get('/bao-gia?q=minh phat&phan=1').text
     assert 'Minh Phát' in client.get('/bao-gia/tim-khach?q=minh phat').text
     assert 'Máy in' in client.get('/bao-gia/tim-hang?q=may in').text
