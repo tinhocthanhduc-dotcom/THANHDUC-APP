@@ -28,6 +28,8 @@ body{margin:0;font:12.5px/1.45 "Be Vietnam Pro",Arial,Helvetica,sans-serif;color
 .in-meta b{color:var(--in-ink);font-weight:700;font-variant-numeric:tabular-nums}
 .in-cards{display:grid;grid-template-columns:1.25fr 1fr;gap:16px;margin:12px 0 14px}
 .in-cards.one{grid-template-columns:1fr}
+.in-card dl.in-kv4{grid-template-columns:92px minmax(0,1fr) 82px minmax(0,1fr)}
+.in-card dl.in-kv4 dd.full{grid-column:2 / -1}
 .in-card{border:1px solid var(--in-line);border-radius:6px;padding:10px 12px 8px;min-width:0}
 .in-card h3{margin:0 0 6px;font-size:10.5px;font-weight:700;color:var(--in-navy);text-transform:uppercase;letter-spacing:.8px;padding-bottom:5px;border-bottom:1px solid #e5e9ef}
 .in-card .big{font-size:13.5px;font-weight:700;margin:0 0 4px;line-height:1.3;overflow-wrap:anywhere}

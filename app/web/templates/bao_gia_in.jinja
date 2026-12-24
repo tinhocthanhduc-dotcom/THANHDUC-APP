@@ -7,7 +7,10 @@
 {% block doc_sub %}Trân trọng gửi đến Quý khách hàng{% endblock %}
 {% block meta %}{{ f.meta('Số', q.number) }}{{ f.meta('Ngày báo giá', issued) }}{{ f.meta('Hiệu lực đến', q.valid_until|vn_date) }}{% endblock %}
 {% block body %}
-<div class="in-cards one">{{ f.card('Khách hàng', customer.name, [('Mã khách', customer.code), ('Mã số thuế', customer.tax_code), ('Địa chỉ', customer.address), ('Người liên hệ', q.contact_name), ('Điện thoại', customer|customer_phones(q.contact_name))]) }}</div>
+{# Khách hàng một khung rộng: Mã khách + MST một dòng, Người liên hệ + Điện thoại một dòng (TUẤN 24/12). #}
+{% macro pair(l1, v1, l2, v2) %}{% if v1 and v2 %}<dt>{{ l1 }}</dt><dd>{{ v1 }}</dd><dt>{{ l2 }}</dt><dd>{{ v2 }}</dd>{% elif v1 or v2 %}<dt>{{ l1 if v1 else l2 }}</dt><dd class="full">{{ v1 or v2 }}</dd>{% endif %}{% endmacro %}
+{% set phones = customer|customer_phones(q.contact_name) %}
+<div class="in-cards one"><div class="in-card"><h3>Khách hàng</h3><p class="big">{{ customer.name }}</p><dl class="in-kv4">{{ pair('Mã khách', customer.code, 'Mã số thuế', customer.tax_code) }}{% if customer.address %}<dt>Địa chỉ</dt><dd class="full">{{ customer.address }}</dd>{% endif %}{{ pair('Người liên hệ', q.contact_name, 'Điện thoại', phones) }}</dl></div></div>
 <table class="in-it"><colgroup><col style="width:9mm"><col style="width:21mm"><col><col style="width:13mm"><col style="width:12mm"><col style="width:25mm"><col style="width:12mm"><col style="width:27mm"></colgroup>
 <thead><tr><th class="c">STT</th><th>Mã hàng</th><th>Tên hàng hóa / dịch vụ</th><th class="c">ĐVT</th><th class="c">SL</th><th class="m">Đơn giá<small>{{ basis }}</small></th><th class="c">VAT</th><th class="m">Thành tiền<small>{{ basis }}</small></th></tr></thead><tbody>
 {% for line in q.lines %}<tr><td class="c">{{ line.line_no }}</td><td class="code">{{ line.product_code or '' }}</td><td class="n">{{ line.description }}</td><td class="c">{{ line.unit }}</td><td class="c">{{ quantity(line.qty) }}</td><td class="m">{{ line.unit_price|money }}</td><td class="c">{{ line.vat_rate }}%</td><td class="m">{{ (gross(line) if q.price_includes_vat else line.amount)|money }}</td></tr>{% endfor %}
