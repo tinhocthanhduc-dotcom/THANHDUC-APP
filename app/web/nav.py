@@ -335,6 +335,10 @@ NAV_ICONS = {k: _NAV_ICON.format(v) for k, v in {
     '/phieu-nhap-zalo': 'M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h5',
     '/zalo/tu-tra-loi': 'M13 2L3 14h9l-1 8 10-12h-9z',
     '/zalo/bao-cao-sang': 'M4 4h16v12H5.2L4 17.2zM8 8h8M8 12h5',
+    '/zalo-oa/tu-gui': 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
+    '/zalo-oa/dot': 'M4 6h16M4 12h16M4 18h10',
+    '/zalo-oa/nhat-ky': 'M12 8v4l3 2M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
+    '/zalo-oa': 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1',
 }.items()}
 # Menu gọn (TUẤN duyệt mẫu 17/11/2026): thứ tự nhóm nghiệp vụ theo việc chính của người dùng (vai ghi trên tài khoản),
 # nhóm của việc chính lên trước; giám đốc giữ thứ tự gốc. Chỉ đổi chỗ hiện, không đổi quyền.
@@ -390,6 +394,14 @@ def site_menu(user, path, query, site):
                    items=[dict(href=h, label=l, active=bool(current) and current is matching(base(h)), icon=NAV_ICONS.get(base(h), '')) for h, l in links])
               for label, links in sites.menu_groups(user, site)]
     picked = [i for g in groups for i in g['items']]
+    # Nhiều mục cùng một mục nav (vd. /zalo-oa/tu-gui và /zalo-oa/nhat-ky đều thuộc 'Zalo OA'): chỉ sáng mục khớp đường dẫn dài nhất.
+    if sum(i['active'] for i in picked) > 1:
+        under = [i for i in picked if path == base(i['href']) or path.startswith(base(i['href']) + '/')]
+        best = max((len(base(i['href'])) for i in under), default=0)
+        winners = [i for i in under if len(base(i['href'])) == best]
+        if len(winners) == 1:
+            for i in picked:
+                i['active'] = i is winners[0]
     # Trang ẩn (vd. Nhận đơn) sáng mục cha của nó; còn không thì theo đường dẫn cha (vd. /dich-vu/12).
     for test in ((lambda i: bool(current) and current.get('highlight') == base(i['href'])),
                  (lambda i: path == base(i['href']) or path.startswith(base(i['href']) + '/'))):
