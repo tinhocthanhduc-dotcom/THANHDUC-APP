@@ -1439,6 +1439,7 @@ class PartRequestOut(BaseModel):
     status: str
     from_warehouse_code: str | None
     to_warehouse_code: str | None
+    routed_warehouse_code: str | None = None
     stock_doc_id: int | None
     decided_by: int | None
     decided_at: datetime | None

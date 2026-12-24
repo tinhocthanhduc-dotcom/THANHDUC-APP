@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter,Depends,Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import users as svc, form_keys
@@ -60,7 +60,10 @@ def _secret(request,user,password):
 def listing(request:Request,q:str='',status:str='',user:User=Depends(admin_user),session:Session=Depends(get_session)):
     rows=svc.search(session,user,q[:200],status);everyone=svc.search(session,user,q[:200],'') if status else rows
     counts=dict(all=len(everyone),active=sum(1 for row in everyone if row.active),locked=sum(1 for row in everyone if not row.active))
-    return _render(request,'tai_khoan_ds.jinja',rows=rows,q=q[:200],selected_status=status,counts=counts)
+    # TUẤN 24/12/2026: thủ kho đang dùng mà chưa khai kho phụ trách thì không cấp linh kiện được; liệt kê để giám đốc khai.
+    missing=list(session.scalars(select(User).where(User.active.is_(True),User.roles.contains(['warehouse']),~User.roles.contains(['director']),
+        func.coalesce(func.cardinality(User.warehouse_codes),0)==0).order_by(User.full_name))) if svc.warehouse_choices(session) else []
+    return _render(request,'tai_khoan_ds.jinja',rows=rows,q=q[:200],selected_status=status,counts=counts,missing_kho=missing)
 
 
 @router.get('/tai-khoan/moi')

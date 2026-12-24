@@ -23,7 +23,10 @@ def purchase_people(db, make_user):
         Product(code='TD-0001',name='Máy in',search_text='may in',sale_price=200000),
         Product(code='TD-0002',name='Mực in',search_text='muc in')])
     db.commit()
-    return {r:make_user('m1.'+r,r) for r in ('warehouse','director','finance','sales','technician')}
+    people={r:make_user('m1.'+r,r) for r in ('warehouse','director','finance','sales','technician')}
+    # TUẤN 24/12/2026: thủ kho chỉ cấp linh kiện từ kho phụ trách; thủ kho mẫu phụ trách cả hai kho.
+    people['warehouse'].warehouse_codes=['K145','K58','K59'];db.commit()
+    return people
 
 
 @pytest.fixture(autouse=True)
