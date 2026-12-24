@@ -323,7 +323,8 @@ def test_print_shows_vat_inclusive_line_totals_and_note(client,db,people):
     # Số tiền lưu không đổi: doanh thu chưa VAT, tổng gồm VAT.
     assert (q.subtotal,q.vat_total,q.total)==(700000,56000,756000)
     html=client.get(f'/bao-gia/{qid}/in').text
-    assert 'Giá đã gồm VAT' in html and 'Đơn giá trên đã bao gồm thuế GTGT.' in html
+    # Khung 'Thông tin báo giá' đã bỏ (TUẤN 24/12); chính sách giá hiện ở tiêu đề cột + ghi chú.
+    assert 'Thông tin báo giá' not in html and 'Đơn giá trên đã bao gồm thuế GTGT.' in html
     assert 'Thành tiền<small>đã gồm VAT</small>' in html and '756.000' in html
 
 
