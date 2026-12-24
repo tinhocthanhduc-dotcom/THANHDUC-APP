@@ -72,10 +72,11 @@ def after_post(request, session, user, ticket_id, fallback):
     return RedirectResponse(fallback,status_code=303)
 
 
-def contact(customer, site=None, address=None):
+def contact(customer, site=None, address=None, phone=''):
     location = (address if address is not None else (site.address if site else '') or customer.address).strip()
     phones = sorted(customer.phones,key=lambda p:(not p.is_contact,p.phone))
-    number = (site.contact_phone if site else '') or (phones[0].phone if phones else '')
+    # phone: SĐT người nhận trên đơn bán (23/12/2026) thắng số của địa điểm/khách.
+    number = phone or (site.contact_phone if site else '') or (phones[0].phone if phones else '')
     number = re.sub(r'[^+0-9]','',number)
     return dict(address=location,phone=number,maps='https://www.google.com/maps/search/?'+urlencode({'api':1,'query':location}) if location else '')
 
@@ -107,7 +108,8 @@ def detail_context(session, user, ticket, ctx):
     eq = session.get(Equipment,ticket.serial) if ticket.serial else None
     product = session.get(Product,eq.product_code) if eq and eq.product_code else None
     from .. import technician_work
-    from ..config import get_settings,DEFAULT_VAT_RATE
+    from ..config import get_settings
+    from ..vat import current as vat_now
     from ..models import StockBalance
     shown=ctx.get('completion_form') or {}
     fee=sum(line.amount+line.vat_amount for line in ticket.lines)
@@ -144,7 +146,7 @@ def detail_context(session, user, ticket, ctx):
         for code,qty in issued.items():selected.setdefault(code,qty)
     materials=[dict(code=p.code,name=p.name,held=qty,qty=selected.get(p.code,'0'),issued=issued.get(p.code,0),extra=not issued.get(p.code) and not chosen(selected.get(p.code,'0')),ink=p.group_name in INK_GROUPS) for p,qty in held]
     materials.sort(key=lambda item:(item['extra'],item['code']))
-    ctx.update(tech_money=dict(customer_amount=amount,actual=actual,mode=mode,chosen='collection_mode' in shown or (ticket.kind=='MUC_DINH_KY' and fee>0 and mode==''),contract=ticket.kind=='MUC_DINH_KY' and any(l.description==service_tickets.INK_FEE_DESCRIPTION for l in ticket.lines),reason=reason,partial=shown.get('partial_amount',shown.get('amount','')),method=shown.get('method','TIEN_MAT')),tech_materials=materials,fee_suggestions=list(session.scalars(select(Product).where(Product.active.is_(True),Product.group_name==get_settings().service_fee_group).order_by(Product.code))),tech_vat=DEFAULT_VAT_RATE,transfer_technicians=list(session.scalars(select(User).where(User.active.is_(True),User.roles.contains(['technician']),User.id!=user.id).order_by(User.full_name))),can_tech_transfer=ticket.status in ('DA_GIAO','DA_NHAN','DA_HEN'))
+    ctx.update(tech_money=dict(customer_amount=amount,actual=actual,mode=mode,chosen='collection_mode' in shown or (ticket.kind=='MUC_DINH_KY' and fee>0 and mode==''),contract=ticket.kind=='MUC_DINH_KY' and any(l.description==service_tickets.INK_FEE_DESCRIPTION for l in ticket.lines),reason=reason,partial=shown.get('partial_amount',shown.get('amount','')),method=shown.get('method','TIEN_MAT')),tech_materials=materials,fee_suggestions=list(session.scalars(select(Product).where(Product.active.is_(True),Product.group_name==get_settings().service_fee_group).order_by(Product.code))),tech_vat=vat_now(),transfer_technicians=list(session.scalars(select(User).where(User.active.is_(True),User.roles.contains(['technician']),User.id!=user.id).order_by(User.full_name))),can_tech_transfer=ticket.status in ('DA_GIAO','DA_NHAN','DA_HEN'))
     from .. import service_charges
     return_job=service_charges.return_locked(ticket)
     machine_held=bool(eq and eq.custody_ticket_id==ticket.id and eq.custody_location in ('THO_GIU','KHO_KY_THUAT'))
@@ -351,7 +353,7 @@ def _today(request,user,session,claim_error=None,status=200):
         appointment=datetime.combine(order.promised_date,time.min,service_tickets.service_sla.TZ) if order.promised_date else None
         jobs.append(dict(kind='delivery',id=order.id,number=order.number,priority='',customer=customer.name,machine='',serial='',
             symptom='Chờ bán hàng hủy đơn' if cancel_asked else 'Giao đơn bán',appointment=appointment,overdue=bool(order.promised_date and order.promised_date<now.astimezone(service_tickets.service_sla.TZ).date()),
-            href=f'/giao-don/{order.id}?return_to=tho',action=action['primary'],status='CHO_HUY' if cancel_asked else 'GIAO_DON',created=order.created_at,group='upcoming',sort=_schedule(appointment,'DA_HEN',now),**contact(customer,address=order.delivery_address)))
+            href=f'/giao-don/{order.id}?return_to=tho',action=action['primary'],status='CHO_HUY' if cancel_asked else 'GIAO_DON',created=order.created_at,group='upcoming',sort=_schedule(appointment,'DA_HEN',now),**contact(customer,address=order.delivery_address,phone=order.recipient_phone)))
     jobs.sort(key=lambda row:(row['sort'],row['kind'],row['id']))
     day=now.astimezone(service_tickets.service_sla.TZ).date()
     # Chỉ nhắc, không chặn: thợ có hồ sơ nhân sự thì gợi ý Vào ca (trước ca 30 phút) hoặc Ra ca (từ cuối ca) theo giờ làm việc.

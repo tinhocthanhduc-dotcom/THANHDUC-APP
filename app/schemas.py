@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .config import DEFAULT_VAT_RATE
+from .vat import current as _vat_now
 
 
 class ProductionLineIn(BaseModel):
@@ -650,7 +650,7 @@ class ServiceLineIn(BaseModel):
     description: str = Field(default="", max_length=500)
     qty: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
     unit_price: int = Field(strict=True, ge=0, le=10_000_000_000)
-    vat_rate: Literal[0, 5, 8, 10] = DEFAULT_VAT_RATE
+    vat_rate: Literal[0, 5, 8, 10] = Field(default_factory=_vat_now)
     # Giá đã gồm VAT (thợ gõ tiền thu, giá mực hợp đồng): VAT = gross − amount nếu lệch công thức ≤ 1 đồng.
     gross: int | None = Field(default=None, strict=True, ge=0, le=20_000_000_000)
 
@@ -809,7 +809,7 @@ class QuoteLineIn(BaseModel):
     qty: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
     unit: str = Field(default='', max_length=32)
     unit_price: int | None = Field(default=None, strict=True, ge=0, le=9_223_372_036_854_775_807)
-    vat_rate: int = Field(default=DEFAULT_VAT_RATE, strict=True)
+    vat_rate: int = Field(default_factory=_vat_now, strict=True)
 
     @field_validator('vat_rate')
     @classmethod
@@ -947,7 +947,15 @@ class SalesOrderTerms(BaseModel):
     deposit_amount: int | None = Field(default=None, strict=True, ge=0, le=9_223_372_036_854_775_807)
 
 
-class SalesOrderIn(OrderLeadIn, SalesOrderTerms, OrderPricing):
+class SalesOrderShipTo(BaseModel):
+    """Giao tới (TUẤN duyệt 23/12/2026): địa điểm đã lưu của khách, SĐT người nhận, lưu địa chỉ gõ tay thành địa điểm."""
+    delivery_site_id: int | None = Field(default=None, gt=0)
+    recipient_phone: str | None = Field(default=None, max_length=32, pattern=r'^[0-9+().\s-]*$')
+    save_site: bool = False
+    site_name: str = Field(default='', max_length=200)
+
+
+class SalesOrderIn(OrderLeadIn, SalesOrderTerms, OrderPricing, SalesOrderShipTo):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     customer_code: str = Field(min_length=1, max_length=16)
     promised_date: date | None = None
@@ -971,7 +979,7 @@ class SalesOrderCancel(SalesOrderVersion):
     reason: str = Field(default='', max_length=2000)
 
 
-class SalesOrderFromQuote(OrderLeadIn, SalesOrderTerms, QuoteVersion):
+class SalesOrderFromQuote(OrderLeadIn, SalesOrderTerms, QuoteVersion, SalesOrderShipTo):
     """version là phiên bản báo giá; warehouses ánh xạ line_no sang kho xuất."""
     warehouses: dict[Annotated[int, Field(ge=1)], Annotated[str, Field(max_length=16)]] = Field(default_factory=dict, max_length=200)
     promised_date: date | None = None
@@ -994,7 +1002,7 @@ class SalesOrderConfirm(SalesOrderVersion):
     below_cost_reason: str = Field(default='', max_length=500)
 
 
-class SalesOrderUpdate(OrderLeadIn, SalesOrderOptions, OrderPricing):
+class SalesOrderUpdate(OrderLeadIn, SalesOrderOptions, OrderPricing, SalesOrderShipTo):
     promised_date: date | None = None
     contact_name: str | None = Field(default=None, max_length=200)
     delivery_address: str | None = Field(default=None, max_length=2000)
@@ -1026,6 +1034,8 @@ class SalesOrderOut(OrderLeadIn, SalesOrderTerms, OrderPricing):
     promised_date: date | None = None
     contact_name: str
     delivery_address: str
+    delivery_site_id: int | None = None
+    recipient_phone: str = ''
     note: str
     status: str
     cancel_reason: str
@@ -1225,7 +1235,7 @@ class PurchaseOrderLineIn(BaseModel):
     warehouse_code: str = Field(min_length=1, max_length=16)
     qty: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
     unit_cost: int = Field(strict=True, ge=0, le=9_223_372_036_854_775_807)
-    vat_rate: Literal[0, 5, 8, 10] = DEFAULT_VAT_RATE
+    vat_rate: Literal[0, 5, 8, 10] = Field(default_factory=_vat_now)
 
 
 class PurchaseOrderIn(BaseModel):

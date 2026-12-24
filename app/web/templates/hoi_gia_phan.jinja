@@ -1,27 +1,82 @@
 {# Báo giá nhanh (mẫu B1 14/11/2026): phần đổi theo model/hiện tượng, dùng chung cho màn soạn và xem trước. #}
-{% macro chips() %}{% if symptom_chips %}<div class="chips acc-chips hg-chips" role="group" aria-label="Hiện tượng khách kể">{% for n in symptom_chips %}<label class="chip"><input type="checkbox" name="ht" value="{{ n }}" {% if n|lower in d.ht|map('lower')|list %}checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div>
+{% macro chips(p='', ht=[], names=[]) %}{% if names %}<div class="chips acc-chips hg-chips" role="group" aria-label="Hiện tượng khách kể">{% for n in names %}<label class="chip"><input type="checkbox" name="{{ p }}ht" value="{{ n }}" {% if n|lower in ht|map('lower')|list %}checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div>
 {% else %}<p class="hint">Chưa có hiện tượng nào trong bảng giá. Giám đốc thêm ở <a href="/bang-gia?tab=hien-tuong">Bảng giá › Hiện tượng</a>.</p>{% endif %}{% endmacro %}
 
-{% macro model_info() %}{% if r.group %}<span class="badge b-lam" data-hg-group>{{ r.group.name }}</span>{% elif r.unknown_model %}<p class="hg-warn" data-hg-group>Model chưa có trong bảng giá: giá sẽ là <b>Cần kỹ thuật xác nhận</b>.</p>{% endif %}{% endmacro %}
+{% macro model_info(r) %}{% if r.group %}<span class="badge b-lam" data-hg-group>{{ r.group.name }}</span>{% elif r.unknown_model %}<p class="hg-warn" data-hg-group>Model chưa có trong bảng giá: giá sẽ là <b>Cần kỹ thuật xác nhận</b>.</p>{% endif %}{% endmacro %}
 
-{# Bản 2 (mẫu HG1–HG2 duyệt 14/11/2026): lưới cấp 1/2/3/chính hãng, bấm ô bật/tắt; giám đốc sửa giá riêng phiếu. #}
-{% macro grid(lines, edit=True) %}
-<div class="table-scroll hg-grid-wrap"><table class="list-table hg-grid"><thead><tr><th>Dịch vụ</th>{% for k in level_keys %}<th class="num">{{ level_short[k] }}<span class="lt-sub">{{ level_hint[k] }}</span></th>{% endfor %}</tr></thead><tbody>
-{% for ln in lines %}<tr{% if not ln.ok %} class="hg-off"{% endif %}><td class="hg-svc"><b>{{ ln.name }}</b>{% if edit %}<input type="hidden" name="cap_sid" value="{{ ln.service_id }}">{% endif %}
+{# Bản 2 (mẫu HG1–HG2 duyệt 14/11/2026): lưới ô giá bấm bật/tắt; giám đốc sửa giá riêng phiếu. Từ 23/12/2026 ô Tại cửa hàng / Tận nơi / Chính hãng. #}
+{% macro grid(lines, edit=True, p='') %}
+{# Bản 3 đợt 1 (mẫu duyệt 22/12/2026): mỗi dòng một tbody để ↑ ↓; ✎ mở khung sửa tên in, mô tả, bảo hành; Bỏ dòng không in. #}
+<div class="table-scroll hg-grid-wrap"><table class="list-table hg-grid"><thead><tr><th>Dịch vụ</th>{% for k in level_keys %}<th class="num">{{ level_short[k] }}<span class="lt-sub">{{ level_hint[k] }}</span></th>{% endfor %}</tr></thead>
+{% for ln in lines %}<tbody class="hg-line{{ ' hg-hidden' if ln.hidden }}"{% if edit %} data-hg-line{% endif %}><tr{% if not ln.ok %} class="hg-off"{% endif %}><td class="hg-svc"><b>{{ ln.name }}</b>{% if edit %}<input type="hidden" name="{{ p }}cap_sid" value="{{ ln.service_id }}">{% endif %}
+{% if ln.desc %}<span class="lt-sub">{{ ln.desc }}</span>{% endif %}
 {% set ws = [] %}{% for k in level_keys %}{% set c = (ln.cells or {}).get(k) %}{% if c and c.on %}{% do ws.append(c.warranty) %}{% endif %}{% endfor %}
-{% if ws and ws|max %}<span class="lt-sub">BH {{ ws|max }} tháng</span>{% elif not ln.ok %}<span class="badge b-cho" title="{{ ln.reason }}">Cần kỹ thuật xác nhận</span>{% endif %}</td>
+{% if ws and ws|max %}<span class="lt-sub">BH {{ ws|max }} tháng</span>{% elif not ln.ok %}<span class="badge b-cho" title="{{ ln.reason }}">Cần kỹ thuật xác nhận</span>{% endif %}
+{% if edit and ln.base_name and ln.name != ln.base_name %}<span class="hg-tag">Đã đổi tên · bảng giá: {{ ln.base_name }}</span>{% endif %}{% if ln.hidden %}<span class="hg-tag">Đã bỏ: không in, không vào tin</span>{% endif %}{% if edit %}<span class="hg-row-acts">{{ line_acts(ln.hidden, ln.name) }}</span>{% endif %}</td>
 {% for k in level_keys %}{% set c = (ln.cells or {}).get(k) %}<td class="num" data-label="{{ level_short[k] }}">{% if c %}
-{% if edit %}<label class="hg-cb{{ ' on' if c.on }}{{ ' ed' if c.price != c.base }}"><input type="checkbox" name="cap" value="{{ ln.service_id }}:{{ k }}" {% if c.on %}checked{% endif %} aria-label="{{ ln.name }} {{ level_short[k] }}">{% if director %}<input class="hg-gia" name="gia_{{ ln.service_id }}_{{ k }}" value="{{ money(c.price) }}" inputmode="numeric" data-money aria-label="Giá {{ ln.name }} {{ level_short[k] }}">{% else %}<span>{{ money(c.price) }}</span>{% endif %}</label>
+{% if edit %}<label class="hg-cb{{ ' on' if c.on }}{{ ' ed' if c.price != c.base }}"><input type="checkbox" name="{{ p }}cap" value="{{ ln.service_id }}:{{ k }}" {% if c.on %}checked{% endif %} aria-label="{{ ln.name }} {{ level_short[k] }}">{% if director %}<input class="hg-gia" name="{{ p }}gia_{{ ln.service_id }}_{{ k }}" value="{{ money(c.price) }}" inputmode="numeric" data-money aria-label="Giá {{ ln.name }} {{ level_short[k] }}">{% else %}<span>{{ money(c.price) }}</span>{% endif %}</label>
 {% else %}<span class="hg-cb ro{{ ' on' if c.on }}{{ ' ed' if c.price != c.base }}">{{ money(c.price) }}</span>{% endif %}
 {% if c.price != c.base %}<s class="hg-base">{{ money(c.base) }}</s>{% endif %}
-{% else %}<span class="mu">—</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}
-</tbody></table></div>{% endmacro %}
+{% else %}<span class="mu">—</span>{% endif %}</td>{% endfor %}
+</tr>
+{% if edit %}<tr class="hg-ed" data-hg-ed hidden><td colspan="{{ level_keys|length + 1 }}"><div class="hg-ed-box">
+<input type="hidden" name="{{ p }}an_{{ ln.service_id }}" value="{{ '1' if ln.hidden }}" data-hg-an>
+<label>Tên in trên báo giá<input name="{{ p }}ten_{{ ln.service_id }}" value="{{ ln.name if ln.name != ln.base_name }}" placeholder="{{ ln.base_name }}" maxlength="200" data-hg-def=""></label>
+<label>Mô tả ngắn <small class="mu">(in dòng nhỏ dưới tên)</small><input name="{{ p }}mt_{{ ln.service_id }}" value="{{ ln.desc or '' }}" maxlength="300" placeholder="vd: Thay bao film + lô ép, vệ sinh cụm" data-hg-def=""></label>
+<label>Bảo hành (tháng)<input name="{{ p }}bh_{{ ln.service_id }}" value="{{ ln.bh if ln.bh is not none else '' }}" inputmode="numeric" maxlength="2" placeholder="theo bảng giá" data-hg-def=""></label>
+{{ ed_acts(True) }}</div></td></tr>{% endif %}</tbody>{% endfor %}
+</table></div>{% endmacro %}
 
-{% macro result() %}
+{% macro line_acts(hidden, name) %}<button type="button" class="hg-ico" data-hg-edit aria-label="Sửa dòng {{ name }}">✎ Sửa</button><button type="button" class="hg-ico hg-hide" data-hg-hide aria-label="Bỏ hoặc bật lại dòng {{ name }}">{{ 'Bật lại' if hidden else 'Bỏ' }}</button>{% endmacro %}
+
+{% macro ed_acts(move) %}<div class="hg-ed-acts">{% if move %}<button type="button" class="btn btn-ghost bg-small" data-hg-up>↑ Lên</button><button type="button" class="btn btn-ghost bg-small" data-hg-down>↓ Xuống</button>{% endif %}<button type="button" class="btn btn-ghost bg-small" data-hg-default>Về theo bảng giá</button><button type="button" class="btn btn-new bg-small" data-hg-done>Xong dòng</button></div>{% endmacro %}
+
+{# Phụ phí tận nơi + phí kiểm tra: sửa tên in, giá (giám đốc) hoặc bỏ cho phiếu này. #}
+{% macro fees(rows, p='', title='Phí kiểm tra') %}{% if rows %}<p class="group-label"><b>{{ title }}</b></p>
+<div class="table-scroll"><table class="list-table hg-grid hg-fees">
+{% for f in rows %}<tbody class="hg-line{{ ' hg-hidden' if f.hidden }}" data-hg-line><tr><td class="hg-svc"><input type="hidden" name="{{ p }}phi_id" value="{{ f.fee_id }}"><b>{{ f.name }}</b>{% if f.note %}<span class="lt-sub">{{ f.note }}</span>{% endif %}
+{% if f.name != f.base_name %}<span class="hg-tag">Đã đổi tên · bảng giá: {{ f.base_name }}</span>{% endif %}{% if f.hidden %}<span class="hg-tag">Đã bỏ: không in, không vào tin</span>{% endif %}</td>
+<td class="num" data-label="Giá">{% if director %}<label class="hg-cb on{{ ' ed' if f.price != f.base }}"><input class="hg-gia" name="{{ p }}pgia_{{ f.fee_id }}" value="{{ money(f.price) }}" inputmode="numeric" data-money aria-label="Giá {{ f.name }}"></label>{% else %}<span class="hg-cb ro on">{{ money(f.price) }}</span>{% endif %}{% if f.price != f.base %}<s class="hg-base">{{ money(f.base) }}</s>{% endif %}</td>
+<td class="hg-act">{{ line_acts(f.hidden, f.name) }}</td></tr>
+<tr class="hg-ed" data-hg-ed hidden><td colspan="3"><div class="hg-ed-box">
+<input type="hidden" name="{{ p }}pan_{{ f.fee_id }}" value="{{ '1' if f.hidden }}" data-hg-an>
+<label>Tên in trên báo giá<input name="{{ p }}pten_{{ f.fee_id }}" value="{{ f.name if f.name != f.base_name }}" placeholder="{{ f.base_name }}" maxlength="200" data-hg-def=""></label>
+{% if director %}<input type="hidden" value="{{ money(f.base) }}" data-hg-base-for="{{ p }}pgia_{{ f.fee_id }}">{% endif %}
+{{ ed_acts(False) }}</div></td></tr></tbody>{% endfor %}
+</table></div>{% endif %}{% endmacro %}
+
+{% macro result(r, p='') %}
 {% if not r.symptoms %}<p class="hint">Chọn model và hiện tượng khách kể để xem giá tham khảo.</p>
 {% elif not r.lines %}<p class="alert warn">Hiện tượng này chưa gắn dịch vụ cho nhóm máy này. <b>Cần kỹ thuật xác nhận</b>, chưa báo giá. Có thể thêm hạng mục ngoài bảng giá bên dưới.</p>
+{{ fees(r.check_fees, p) }}
 {% else %}
-{{ grid(r.lines) }}
-{% for f in r.trip_fees %}<p class="hg-fee">+ {{ f.name }}: <b>{{ money(f.price) }}</b></p>{% endfor %}
-<p class="hint">Ô xanh là cấp đưa vào tin và bản in; mặc định bật đúng cấp hay gặp với hiện tượng.{% if director %} Giám đốc sửa số trong ô để đổi giá riêng cho phiếu này.{% else %} Giá lấy đúng bảng giá chung.{% endif %} Các dịch vụ thay thế nhau tùy nguyên nhân, không cộng lại.</p>
+{{ grid(r.lines, True, p) }}
+<p class="hint">Ô xanh là giá đưa vào tin và bản in.{% if director %} Giám đốc sửa số trong ô để đổi giá riêng cho phiếu này.{% else %} Giá lấy đúng bảng giá chung.{% endif %} Bấm ✎ Sửa để đổi tên in, mô tả, bảo hành, thứ tự; Bỏ để không in dòng đó. Các dịch vụ thay thế nhau tùy nguyên nhân, không cộng lại.</p>
+{{ fees(r.check_fees, p) }}
 {% endif %}{% endmacro %}
+
+{# Bản 3 đợt 2 (mẫu duyệt 22/12/2026): mỗi máy một khung; tiền tố m{i}_ cho mọi ô của máy. #}
+{% macro machine(m, r, n, names, p) %}<section class="card hg-card hg-machine" data-hg-machine data-p="{{ p }}">
+<div class="hg-mhead"><span class="hg-mno" data-hg-mno>Máy {{ n }}</span>
+<label class="hg-mmodel"><b>Model máy</b><input name="{{ p }}model" value="{{ m.model }}" list="hg-models" placeholder="vd: Canon LBP 2900" autocomplete="off" required maxlength="160" data-hg-model></label>
+<label class="hg-sl"><b>Số lượng</b><input name="{{ p }}sl" value="{{ m.sl or 1 }}" inputmode="numeric" maxlength="2" data-hg-sl></label>
+<button type="button" class="btn btn-ghost bg-small hg-del" data-hg-del-machine>Bỏ máy</button></div>
+<div data-slot="{{ p }}group">{{ model_info(r) }}</div>
+<p class="group-label"><b>Hiện tượng khách kể</b></p>
+<div data-slot="{{ p }}chips">{{ chips(p, m.ht, names) }}</div>
+{# TUẤN 22/12/2026: hiện tượng gõ tay (ngoài danh sách bảng giá); nhiều hiện tượng cách nhau dấu ; hoặc dấu phẩy. #}
+{% set nl = (names or [])|map('lower')|list %}{% set extra = [] %}{% for h in (m.ht or []) %}{% if h|lower not in nl %}{% do extra.append(h) %}{% endif %}{% endfor %}
+<label class="hg-htk"><b>Hiện tượng khác</b> <small class="mu">· gõ tay, nhiều hiện tượng cách nhau dấu ;</small><input name="{{ p }}ht_khac" value="{{ extra|join('; ') }}" maxlength="400" autocomplete="off" placeholder="vd: Máy kêu lạch cạch khi kéo giấy"></label>
+<p class="group-label"><b>Dịch vụ có thể cần</b> <small class="mu">· bấm ô giá để bật/tắt</small></p>
+<div data-slot="{{ p }}result" aria-live="polite">{{ result(r, p) }}</div>
+{% set rows_c = (m.options or {}).get('customs') or [] %}
+<div class="hg-customs" data-hg-customs data-max="{{ max_custom }}"><p class="group-label"><b>Hạng mục ngoài bảng giá</b> <small class="mu">· tự nhập, giá gồm VAT</small></p>
+<div class="hg-cust-list" data-hg-cust-list>{% for c in rows_c + ([{}] if rows_c|length < max_custom else []) %}
+<div class="hg-cust" data-hg-cust><label>Tên việc sửa<input name="{{ p }}hm_ten" value="{{ c.name or '' }}" maxlength="200" placeholder="vd: Thay cụm scan (mặt kính + cáp)"></label>
+<label>Giá gồm VAT<input name="{{ p }}hm_gia" value="{{ money(c.price) if c.price else '' }}" inputmode="numeric" data-money placeholder="0"></label>
+<label>Bảo hành (tháng)<input name="{{ p }}hm_bh" value="{{ c.warranty if c.warranty else '' }}" inputmode="numeric" maxlength="2" placeholder="0"></label>
+<label class="hg-cust-desc">Mô tả ngắn <small class="mu">(in dòng nhỏ dưới tên)</small><input name="{{ p }}hm_mt" value="{{ c.desc or '' }}" maxlength="300" placeholder="vd: Hộp mực tương thích Canon 052"></label></div>{% endfor %}</div>
+<button type="button" class="btn btn-ghost bg-small" data-hg-cust-add {% if rows_c|length + 1 >= max_custom %}hidden{% endif %}>+ Thêm hạng mục</button></div>
+</section>{% endmacro %}
+
+{% macro trip(rows) %}{% if rows %}{{ fees(rows, '', 'Phụ phí đi lại (tính một lần cho cả phiếu)') }}{% else %}<p class="hint">Sửa tại cửa hàng: không có phụ phí đi lại.</p>{% endif %}{% endmacro %}

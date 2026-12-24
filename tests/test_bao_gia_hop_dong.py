@@ -28,7 +28,7 @@ def err(code, fn, *a, **kw):
     return e.value
 
 
-def fd(customer='KTD-000001', models=(('canon lbp 2900', 3),), levels=('1', '2', '3', 'CH'), giam='', picks=None, extra=()):
+def fd(customer='KTD-000001', models=(('canon lbp 2900', 3),), levels=('1', '2', 'CH1', 'CH2'), giam='', picks=None, extra=()):
     items = [('khach', customer), ('lv_seen', '1'), ('kt_seen', '1'), ('kiem_tra', '1'), ('hieu_luc', '30'), ('ap_thang', '12'), ('giam', giam)]
     items += [('lv', lv) for lv in levels]
     for i, (name, qty) in enumerate(models):
@@ -56,19 +56,20 @@ def test_create_takes_all_packages_of_group_and_only_picked_levels(db, priced):
     err('UNKNOWN_MODEL', cq.create, db, disp, fd(models=(('HP 9999', 1),)))
     err('LEVEL_REQUIRED', cq.create, db, disp, fd(levels=()))
     db.rollback()
-    q = cq.create(db, disp, fd(levels=('1', '2', 'CH')))
-    assert q.number.startswith('HD-26-') and q.status == 'CHO' and len(q.token) >= 24 and q.levels == ['1', '2', 'CH']
+    q = cq.create(db, disp, fd(levels=('1', '2', 'CH2')))
+    assert q.number.startswith('HD-26-') and q.status == 'CHO' and len(q.token) >= 24 and q.levels == ['1', '2', 'CH2']
+    assert q.snapshot['loai'] == 2 and not cq.is_legacy(q)
     m = q.snapshot['models'][0]
     assert (m['name'], m['qty']) == ('Canon LBP 2900', 3) and m['group']
     rows = {r['service_id']: r['cells'] for r in m['rows']}
-    assert {k: (v or {}).get('price') for k, v in rows[fuser.id].items()} == {'1': 250000, '2': 450000, '3': None, 'CH': 600000}
+    assert {k: (v or {}).get('price') for k, v in rows[fuser.id].items()} == {'1': 250000, '2': 450000, 'CH1': None, 'CH2': 600000}
     assert rows[feed.id]['1']['price'] == 150000 and rows[feed.id]['2'] is None
     raw = str(q.snapshot)
     assert 'bao lụa' not in raw and 'cost' not in raw and 'Thay rulo' not in raw
     assert q.snapshot['extras'][0]['name'].startswith('Kiểm tra') and cq.link(q) in q.text
-    # Từng gói chọn cấp riêng: chỉ sấy cấp 3.
-    q2 = cq.create(db, disp, fd(picks={fuser.id: ['3']}))
-    assert [r['service_id'] for r in q2.snapshot['models'][0]['rows']] == [fuser.id] and q2.levels == ['3']
+    # Từng gói chọn riêng: chỉ sấy chính hãng tận nơi.
+    q2 = cq.create(db, disp, fd(picks={fuser.id: ['CH2']}))
+    assert [r['service_id'] for r in q2.snapshot['models'][0]['rows']] == [fuser.id] and q2.levels == ['CH2']
 
 
 def test_director_discount_and_cell_edit(db, priced):
@@ -91,7 +92,7 @@ def test_director_discount_and_cell_edit(db, priced):
 
 def test_signed_contract_price_applies_to_customer_machine(db, priced, monkeypatch):
     p, t, fuser, feed, opts, boss = priced
-    q = cq.create(db, boss, fd(customer=t.customer_code, giam='10', levels=('1', '2', 'CH')))
+    q = cq.create(db, boss, fd(customer=t.customer_code, giam='10', levels=('2', 'CH2')))
     today = cq._today()
     err('BAD_DATE', cq.sign, db, p['dispatcher'], q.id, q.version, today + timedelta(days=1))
     db.rollback()
@@ -103,8 +104,17 @@ def test_signed_contract_price_applies_to_customer_machine(db, priced, monkeypat
     assert ln['service'].id == fuser.id
     assert (ln['std']['price'], ln['std']['source'], ln['gen']['price']) == (405000, 'hop_dong', 540000)
     assert out['contract']['number'] == q.number and out['total'] == 437400
-    # Cấp 3 không có trên hợp đồng: theo bảng giá chung.
-    assert cq.lookup(db, t.customer_code, fuser.id, 'Canon LBP 2900', 3)['price'] == 650000
+    # Tại cửa hàng không có trên hợp đồng: theo bảng giá chung.
+    assert cq.lookup(db, t.customer_code, fuser.id, 'Canon LBP 2900', 1)['price'] == 250000
+    # Hợp đồng ký khi còn 3 cấp (bản chụp không có loai): giữ giá đã ký, ô cấp 2 áp cho cả hai loại, ô Chính hãng cho chính hãng.
+    old = dict(q.snapshot, models=[dict(m, rows=[dict(r, cells={'2': r['cells']['2'], 'CH': r['cells']['CH2']}) for r in m['rows']])
+                                   for m in q.snapshot['models']])
+    old.pop('loai')
+    q.snapshot = old
+    db.commit()
+    assert cq.is_legacy(q) and cq.labels(q)['level_short']['2'] == 'Cấp 2'
+    assert cq.lookup(db, t.customer_code, fuser.id, 'Canon LBP 2900', 1)['price'] == 405000
+    assert cq.lookup(db, t.customer_code, fuser.id, 'Canon LBP 2900', 2, genuine=True)['price'] == 540000
     # Khách khác: bảng giá chung.
     assert cq.lookup(db, 'KTD-999999', fuser.id, 'Canon LBP 2900', 2)['price'] == 450000
     # Ngừng áp: về bảng giá chung; link khách không hiện giá.
@@ -126,11 +136,11 @@ def test_zalo_tool_repair_prices(db, priced):
     p, t, fuser, feed, opts, boss = priced
     assert zalo_agent.tool_repair_prices(db, 'Brother XYZ', '', '')['loi']
     out = zalo_agent.tool_repair_prices(db, 'Canon LBP 2900', 'say', '')
-    assert out['ket_qua'][0]['gia_gom_vat'] == {'cap_1': 270000, 'cap_2': 486000, 'cap_3': 702000, 'chinh_hang_cap_2': 648000}
+    assert out['ket_qua'][0]['gia_gom_vat'] == {'tai_cua_hang': 270000, 'tan_noi': 486000, 'chinh_hang_tan_noi': 648000}
     q = cq.create(db, boss, fd(customer=t.customer_code, giam='10'))
     cq.sign(db, boss, q.id, q.version, cq._today())
     out = zalo_agent.tool_repair_prices(db, 'Canon LBP 2900', 'say', t.customer_code)
-    assert out['ket_qua'][0]['gia_gom_vat']['cap_2'] == 437400 and out['ket_qua'][0]['gia_hop_dong'] == q.number
+    assert out['ket_qua'][0]['gia_gom_vat']['tan_noi'] == 437400 and out['ket_qua'][0]['gia_hop_dong'] == q.number
 
 
 def test_web_flow_print_public_and_permissions(client, db, priced):

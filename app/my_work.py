@@ -213,7 +213,7 @@ def _specs(user, today, now, session=None):
     tech_holds=select(StockReservation.id).join(Warehouse).where(StockReservation.order_id==SalesOrder.id,StockReservation.status=='GIU',Warehouse.kind=='THO').exists()
     if has_role(user,'technician'):
         add('technician_deliveries','Đơn bán cần giao',sales_deliveries.where(SalesOrder.delivery_assignee_id==user.id).add_columns(
-            SalesOrder.delivery_address.label('address'),case((last_fail=='DE_NGHI_HUY','Đã đề nghị hủy · chờ bán hàng'),(tech_holds,'Giao hàng / Ghi không giao được'),else_='Chờ kho bàn giao').label('next_label')).order_by(SalesOrder.promised_date,SalesOrder.id),'delivery','/viec-cua-toi?nhom=technician_deliveries')
+            SalesOrder.delivery_address.label('address'),SalesOrder.promised_date.label('promised_date'),case((last_fail=='DE_NGHI_HUY','Đã đề nghị hủy · chờ bán hàng'),(tech_holds,'Giao hàng / Ghi không giao được'),else_='Chờ kho bàn giao').label('next_label')).order_by(SalesOrder.promised_date,SalesOrder.id),'delivery','/viec-cua-toi?nhom=technician_deliveries')
     if has_role(user,'dispatcher'):
         # Đơn Thợ giao chờ thợ tự nhận quá 30 phút (TUẤN 07/11/2026): nhắc điều phối, đơn vẫn hiện cho thợ nhận.
         from . import delivery_claim

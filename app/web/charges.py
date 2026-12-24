@@ -13,7 +13,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from .. import products, service_charges, service_tickets, technician_stock, stock_reservations
-from ..config import DEFAULT_VAT_RATE
+from ..vat import current as vat_now
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import Customer, Product, StockBalance, StockDoc, User, Warehouse
@@ -60,7 +60,7 @@ def _raw(form):
             return str(fields[key][i]) if i < len(fields[key]) else ''
         lines.append(dict(kind=str(kind), stock_doc_id=at('line_stock_doc_id') or None, description=at('line_description'), product_code=at('line_product') or None,
                           warehouse_code=str(form.get(f'warehouse_{i}', '')) or None, qty=at('line_qty'),
-                          unit_price=at('line_price'), vat_rate=str(form.get(f'vat_{i}', str(DEFAULT_VAT_RATE)))))
+                          unit_price=at('line_price'), vat_rate=str(form.get(f'vat_{i}', str(vat_now())))))
     return dict(billing_reason=str(form.get('billing_reason','')), void_machine_warranty=form.get('void_machine_warranty')=='1', billing=str(form.get('billing', '')), free_reason=str(form.get('free_reason', '')),
                 version=str(form.get('version', '')), lines=lines)
 

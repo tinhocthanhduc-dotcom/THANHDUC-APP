@@ -1,8 +1,8 @@
 """Báo giá hợp đồng sửa chữa (TUẤN duyệt mẫu H1–H3 bản 3, 14/11/2026).
 
 - Khách cần báo giá trước để ký hợp đồng: chọn khách, thêm các model và số máy; app lấy mọi gói sửa của nhóm máy từng
-  model từ Bảng giá chung (giá riêng model nếu có). Chọn chung các cấp báo (Cấp 1·2·3, Chính hãng = giá linh kiện hãng
-  ở Cấp 2), từng gói chọn cấp riêng được. Giám đốc giảm % cả bảng hoặc sửa từng ô.
+  model từ Bảng giá chung (giá riêng model nếu có). Chọn chung các cột báo (từ 23/12/2026: Tại cửa hàng, Tận nơi,
+  Chính hãng tại cửa hàng / tận nơi; trước đó Cấp 1·2·3 + Chính hãng), từng gói chọn riêng được. GĐ giảm % hoặc sửa từng ô.
 - Bản chụp (snapshot) chỉ phần cho khách: tên gói, mô tả, giá chưa VAT, VAT, bảo hành. Không giá vốn, không phương án.
 - Link /bgh/<mã ngẫu nhiên>, tin Zalo, phiếu A4. Còn chờ ký thì sửa được (giá lấy lại theo bảng giá hiện tại).
 - Khách đã ký: từ ngày ký đến hết thời hạn áp giá, máy của khách có model trong hợp đồng vào xưởng thì khung Báo giá
@@ -25,10 +25,29 @@ from .security import has_role
 from .service_sla import TZ
 
 PREFIX = 'HD'
-LEVELS = ('1', '2', '3', 'CH')
-LEVEL_LABELS = {'1': 'Cấp 1 · Nhẹ', '2': 'Cấp 2 · Trung bình', '3': 'Cấp 3 · Nặng', 'CH': 'Chính hãng'}
-LEVEL_SHORT = {'1': 'Cấp 1', '2': 'Cấp 2', '3': 'Cấp 3', 'CH': 'Chính hãng'}
-LEVEL_HINT = {'1': 'Nhẹ', '2': 'Trung bình', '3': 'Nặng', 'CH': 'LK hãng · Cấp 2'}
+# TUẤN 23/12/2026: 2 loại giá. Ô '1' Tại cửa hàng, '2' Tận nơi, 'CH1'/'CH2' linh kiện chính hãng theo loại.
+# Hợp đồng lập trước đó (bản chụp không có loai=2) giữ ô cấp cũ '1','2','3','CH': xem labels() và contract_cell().
+LEVELS = ('1', '2', 'CH1', 'CH2')
+LEVEL_LABELS = {'1': 'Tại cửa hàng', '2': 'Tận nơi', 'CH1': 'Chính hãng · tại cửa hàng', 'CH2': 'Chính hãng · tận nơi'}
+LEVEL_SHORT = {'1': 'Tại cửa hàng', '2': 'Tận nơi', 'CH1': 'Chính hãng · CH', 'CH2': 'Chính hãng · TN'}
+LEVEL_HINT = {'1': 'khách mang máy tới', '2': 'gồm công thợ, nhận/trả máy', 'CH1': 'LK hãng, tại cửa hàng', 'CH2': 'LK hãng, tận nơi'}
+LEGACY_SHORT = {'1': 'Cấp 1', '2': 'Cấp 2', '3': 'Cấp 3', 'CH': 'Chính hãng'}
+LEGACY_HINT = {'1': 'Nhẹ', '2': 'Trung bình', '3': 'Nặng', 'CH': 'LK hãng · Cấp 2'}
+
+
+def is_legacy(q: ContractQuote) -> bool:
+    return (q.snapshot or {}).get('loai') != 2
+
+
+def labels(q: ContractQuote | None = None) -> dict:
+    if q is not None and is_legacy(q):
+        return dict(level_short=LEGACY_SHORT, level_hint=LEGACY_HINT, legacy=True)
+    return dict(level_short=LEVEL_SHORT, level_hint=LEVEL_HINT, legacy=False)
+
+
+def _key_level(lv: str) -> tuple[int, bool]:
+    """Ô '1','2','CH1','CH2' → (loại giá, chính hãng)."""
+    return int(lv[-1]), lv.startswith('CH')
 VALID_CHOICES = (15, 30, 60)
 VALID_DAYS = 30
 APPLY_MONTHS = 12
@@ -95,11 +114,22 @@ def discounted(price: int, pct: int) -> int:
 
 def ex_vat_for(total: int) -> int:
     """Giá chưa VAT sao cho giá gồm VAT đúng số đã nhập; không tách tròn được thì lấy số gần nhất."""
-    guess = int((Decimal(total) * 100 / 108).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    from .vat import current as vat_now
+    guess = int((Decimal(total) * 100 / (100 + vat_now())).quantize(Decimal(1), rounding=ROUND_HALF_UP))
     for p in sorted(range(guess - 3, guess + 4), key=lambda x: abs(x - guess)):
         if p > 0 and pb.with_vat(p) == total:
             return p
     return max(1, guess)
+
+
+def _vat() -> int:
+    from .vat import current as vat_now
+    return vat_now()
+
+
+def vat_rate(q: ContractQuote | None) -> int:
+    """Thuế suất của bản chụp hợp đồng (hợp đồng lập trước 23/12/2026 = 8%)."""
+    return int(((q.snapshot if q is not None else None) or {}).get('vat_rate', 8))
 
 
 def _cell(price: int, warranty: int, base: int) -> dict:
@@ -144,9 +174,10 @@ def from_quote(q: ContractQuote) -> dict:
     """Dữ liệu form để sửa một báo giá đang chờ ký."""
     models = []
     for i, m in enumerate(q.snapshot['models']):
-        picks = {r['service_id']: [lv for lv in LEVELS if r['cells'].get(lv)] for r in m['rows']}
-        models.append(dict(i=i, name=m['name'], qty=m['qty'], seen=m['name'], picks=picks))
-    return dict(khach=q.customer_code, lien_he=q.contact_name, dien_thoai=q.contact_phone, models=models, levels=list(q.levels),
+        picks = {r['service_id']: [lv for lv in LEVELS if r['cells'].get(lv)] for r in m['rows']} if not is_legacy(q) else {}
+        models.append(dict(i=i, name=m['name'], qty=m['qty'], seen=m['name'] if not is_legacy(q) else '', picks=picks))
+    return dict(khach=q.customer_code, lien_he=q.contact_name, dien_thoai=q.contact_phone, models=models,
+                levels=[lv for lv in q.levels if lv in LEVELS] if not is_legacy(q) else ['1', '2'],
                 giam=q.discount_pct, hieu_luc=VALID_DAYS, ap_thang=q.apply_months, free_check=q.free_check,
                 phi=[x['service_id'] for x in q.snapshot.get('extras', []) if x.get('service_id')], thanh_toan=q.payment_terms)
 
@@ -157,7 +188,8 @@ def _available(session, m, s: PriceService) -> dict:
     """Ô giá có trong bảng giá chung cho model: {'1': lookup, ...}; ô không có giá thì None."""
     out = {}
     for lv in LEVELS:
-        r = pb.lookup(session, s.id, m.name, 2 if lv == 'CH' else int(lv), genuine=lv == 'CH')
+        level, genuine = _key_level(lv)
+        r = pb.lookup(session, s.id, m.name, level, genuine=genuine)
         out[lv] = r if r['ok'] else None
     return out
 
@@ -219,7 +251,7 @@ def build(session: Session, user: User, d: dict, old: ContractQuote | None = Non
     if not d['models']:
         raise BusinessError('MODEL_REQUIRED', 'Thêm ít nhất một model máy của khách.')
     if not d['levels']:
-        raise BusinessError('LEVEL_REQUIRED', 'Chọn ít nhất một cấp sửa chữa báo cho khách.')
+        raise BusinessError('LEVEL_REQUIRED', 'Chọn ít nhất một loại giá báo cho khách (tại cửa hàng hoặc tận nơi).')
     if d['hieu_luc'] not in VALID_CHOICES:
         raise BusinessError('BAD_VALID', 'Hiệu lực báo giá chọn 15, 30 hoặc 60 ngày.')
     if not 1 <= d['ap_thang'] <= 36:
@@ -263,7 +295,7 @@ def create(session: Session, user: User, d: dict) -> ContractQuote:
                       contact_name=d['lien_he'], contact_phone=d['dien_thoai'], status='CHO', levels=b['shown'],
                       discount_pct=d['giam'], valid_until=today + timedelta(days=d['hieu_luc']), apply_months=d['ap_thang'],
                       free_check=d['free_check'], payment_terms=_payment(d),
-                      snapshot=dict(models=b['models'], extras=b['extras']), token=secrets.token_urlsafe(18),
+                      snapshot=dict(models=b['models'], extras=b['extras'], loai=2, vat_rate=_vat()), token=secrets.token_urlsafe(18),
                       created_by=user.id, created_at=_now(), updated_at=_now())
     q.text = zalo_text(q, b['customer'])
     session.add(q)
@@ -300,7 +332,7 @@ def update(session: Session, user: User, qid: int, version, d: dict) -> Contract
     q.levels, q.discount_pct, q.apply_months, q.free_check = b['shown'], d['giam'], d['ap_thang'], d['free_check']
     q.valid_until = _today() + timedelta(days=d['hieu_luc'])
     q.payment_terms = _payment(d)
-    q.snapshot = dict(models=b['models'], extras=b['extras'])
+    q.snapshot = dict(models=b['models'], extras=b['extras'], loai=2, vat_rate=_vat())
     q.text = zalo_text(q, b['customer'])
     q.updated_at = _now()
     audit.record(session, user, 'contract_quote.update', 'contract_quote', q.number, before, _summary(q))
@@ -316,24 +348,29 @@ def set_cells(session: Session, user: User, qid: int, version, form) -> Contract
     _check_version(q, version)
     if q.status != 'CHO':
         raise BusinessError('BAD_STATUS', 'Chỉ sửa giá báo giá chưa ký.', status=409)
+    if vat_rate(q) != _vat():
+        raise BusinessError('VAT_CHANGED', f'Báo giá lập lúc thuế VAT {vat_rate(q)}%, nay thuế mặc định {_vat()}%: bấm Sửa báo giá để tính lại giá theo thuế mới rồi mới sửa từng ô.', status=409)
     snap = {'models': [dict(m, rows=[dict(r, cells=dict(r['cells'])) for r in m['rows']]) for m in q.snapshot['models']],
-            'extras': q.snapshot.get('extras', [])}
+            'extras': q.snapshot.get('extras', []), 'vat_rate': vat_rate(q)}
+    if not is_legacy(q):
+        snap['loai'] = 2
+    short = labels(q)['level_short']
     changed = []
     for mi, m in enumerate(snap['models']):
         for r in m['rows']:
-            for lv in LEVELS:
+            for lv in list(r['cells']):
                 c = r['cells'].get(lv)
                 raw = form.get(f'o_{mi}_{r["service_id"]}_{lv}')
                 if c is None or raw is None or not str(raw).strip():
                     continue
-                total = pb.parse_money(raw, f'Giá {r["name"]} {LEVEL_SHORT[lv]}')
+                total = pb.parse_money(raw, f'Giá {r["name"]} {short.get(lv, lv)}')
                 if not total or total <= 0:
-                    raise BusinessError('BAD_PRICE', f'Giá {r["name"]} {LEVEL_SHORT[lv]} phải lớn hơn 0.')
+                    raise BusinessError('BAD_PRICE', f'Giá {r["name"]} {short.get(lv, lv)} phải lớn hơn 0.')
                 if total == c['price'] + c['vat']:
                     continue
                 price = ex_vat_for(total)
                 r['cells'][lv] = dict(c, price=price, vat=total - price if pb.with_vat(price) == total else pb.with_vat(price) - price)
-                changed.append(f'{m["name"]} · {r["name"]} · {LEVEL_SHORT[lv]}: {c["price"] + c["vat"]} → {total}')
+                changed.append(f'{m["name"]} · {r["name"]} · {short.get(lv, lv)}: {c["price"] + c["vat"]} → {total}')
     if changed:
         q.snapshot = snap
         q.text = zalo_text(q, session.get(Customer, q.customer_code))
@@ -517,9 +554,12 @@ def active_for(session: Session, customer_code: str, model_id: int) -> ContractQ
 
 
 def contract_cell(q: ContractQuote, model_id: int, service_id: int, level: int, genuine: bool) -> dict | None:
-    key = 'CH' if genuine and level == 2 else (None if genuine else str(level))
-    if key is None:
-        return None
+    """Ô giá hợp đồng cho loại giá (1 Tại cửa hàng / 2 Tận nơi). Hợp đồng ký khi còn 3 cấp: giữ đúng giá đã ký,
+    mọi loại lấy ô Cấp 2 (chính hãng lấy ô Chính hãng), vì cấp 2 là giá gốc chuyển sang 2 loại (TUẤN 23/12/2026)."""
+    if is_legacy(q):
+        key = 'CH' if genuine else '2'
+    else:
+        key = f'CH{level}' if genuine else str(level)
     for m in q.snapshot['models']:
         if m['model_id'] != model_id:
             continue
@@ -545,6 +585,8 @@ def lookup(session: Session, customer_code: str, service_id, model: str, level: 
     c = contract_cell(q, m.id, int(service_id), lv, genuine)
     if c is None:
         return base
-    return {**base, 'ok': True, 'price': c['price'], 'price_vat': c['price'] + c['vat'], 'warranty': c['warranty'],
+    # Giữ giá chưa VAT theo hợp đồng (TUẤN 23/12/2026): hợp đồng ký lúc thuế khác thì tiền thuế tính lại theo thuế hiện tại.
+    gross = c['price'] + c['vat'] if vat_rate(q) == _vat() else pb.with_vat(c['price'])
+    return {**base, 'ok': True, 'price': c['price'], 'price_vat': gross, 'warranty': c['warranty'],
             'source': 'hop_dong', 'reason': '', 'contract': dict(id=q.id, number=q.number, signed_on=q.signed_on,
                                                                   discount=q.discount_pct, base=c.get('base'))}

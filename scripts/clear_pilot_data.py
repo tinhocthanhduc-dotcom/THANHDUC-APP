@@ -35,6 +35,7 @@ KEEP = {
     "dot_permissions",  # 0117: bảng quyền Dot là cấu hình
     "approval_limits",  # 0091: hạn mức duyệt là cấu hình giám đốc đặt
     "repair_groups", "repair_models", "price_services", "repair_prices", "repair_options", "repair_symptoms",  # 0092: bảng giá chung là cấu hình
+    "repair_3cap_archive",  # 0137: bản cất giá 3 cấp cũ (để quay lại), là cấu hình
 }
 WIPE = {
     "one_tombstones", "one_rate_hits",  # 0126: cổng ONE (bản ghi đã xóa, bộ đếm tần suất)

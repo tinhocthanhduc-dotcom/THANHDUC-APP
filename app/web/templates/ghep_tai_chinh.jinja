@@ -8,6 +8,18 @@
 {% if saved %}<p class="alert ok">Đã lưu.</p>{% endif %}
 {% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}">{{ error }}</p>{% endif %}
 {% if not can_write %}<p class="hint">Chỉ giám đốc được sửa bảng ghép tài chính.</p>{% endif %}
+{# TUẤN 23/12/2026: Thuế VAT mặc định cho cả app, chọn lại là chứng từ MỚI đổi theo; chứng từ đã lưu, đã gửi giữ thuế của nó. #}
+{% set vb = vat_box %}<section class="card frame vat-default" id="thue-vat" data-vat-default>
+<h3>Thuế VAT mặc định</h3>
+<p>Đang dùng: <b data-vat-current>{{ vb.rate }}%</b> cho bảng giá, báo giá, đơn bán, phiếu dịch vụ, đơn mua, Hỏi giá lập mới.</p>
+{% if vat_saved %}<p class="alert ok" role="status">Đã đổi thuế VAT mặc định thành {{ vat_saved }}%. Chứng từ đã lưu giữ nguyên thuế của nó.</p>{% endif %}
+{% if vb.can_write %}<form method="post" action="/thue-vat" class="form" data-busy><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ vb.version }}">
+<div class="seg stock-seg" role="group" aria-label="Thuế VAT mặc định">{% for r in vb.rates %}<label><input type="radio" name="vat_rate" value="{{ r }}" {% if r == vb.rate %}checked{% endif %}><span>{{ r }}%</span></label>{% endfor %}</div>
+<p class="hint">Giá trong bảng giá lưu chưa VAT: đổi thuế thì giá gồm VAT đổi theo, lãi không đổi. Báo giá đã gửi khách, phiếu, đơn đã lưu không đổi tiền.</p>
+<div class="action-bar"><button class="btn-ok">Lưu thuế VAT</button></div></form>
+{% else %}<p class="hint">Chỉ giám đốc đổi thuế VAT mặc định.</p>{% endif %}
+{% if vb.can_fix %}<p>{% if vb.waiting %}<a class="btn btn-ghost" href="/thue-vat/cho-cap-nhat">Chứng từ còn dở khác {{ vb.rate }}% ({{ vb.waiting }}) ›</a>{% else %}<span class="hint">Không có chứng từ còn dở mang thuế khác {{ vb.rate }}%.</span>{% endif %}</p>{% endif %}
+</section>
 <div class="finance-mappings">
 {% for key,label in keys.items() %}{% set row=rows[key] %}{% set is_error=failed_key==key %}
 <section class="card" id="{{ key }}"><h3>{{ label }}</h3>

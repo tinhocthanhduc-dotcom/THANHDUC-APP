@@ -19,7 +19,7 @@ def _book(db, make_user):
     fuser, feed = setup_book(db, boss)
     a4 = group(db, 'LASER_A4_DON')
     pb.save_service(db, boss, dict(id=str(fuser.id), version=str(fuser.version), kind='GOI', name='Sửa chữa cụm sấy', active='1',
-                                   option_rows='0', **{f'g{a4.id}_p1': '250.000', f'g{a4.id}_p2': '450.000', f'g{a4.id}_p3': '650.000',
+                                   option_rows='0', **{f'g{a4.id}_p1': '250.000', f'g{a4.id}_p2': '450.000',
                                                        f'g{a4.id}_ch2': '600.000'}))
     db.commit()
     return boss, fuser, feed
@@ -35,29 +35,29 @@ def test_three_steps_model_package_level_fee_total(client, db, make_user):
     web_login(client, tech)
     assert 'href="/tra-gia"' in client.get('/tho').text
     page = client.get('/tra-gia', params={'model': 'canon lbp 2900'}).text
-    # B2: mọi gói có giá cho nhóm máy, không còn bước "Lỗi của máy"; mỗi gói đủ ô cấp gồm VAT, mặc định Cấp 2.
+    # B2: mọi gói có giá cho nhóm máy; mỗi gói ô Cửa hàng / Tận nơi / LK hãng gồm VAT, mặc định Tận nơi (23/12/2026).
     assert 'Canon LBP 2900' in page and 'Gói sửa chữa' in page and 'Lỗi của máy' not in page
     card = _card(page, fuser.id)
-    for v in ('270.000', '486.000', '702.000', '648.000'):  # 250/450/650k + chính hãng 600k, +8% VAT
+    for v in ('270.000', '486.000', '648.000', 'Cửa hàng', 'Tận nơi'):  # 250/450k + chính hãng tận nơi 600k, +8% VAT
         assert v in card
     assert 'value="2" data-price="486000" checked' in card and 'class="tg3-g"' not in card.split('>')[0]
     feed_card = _card(page, feed.id)
-    assert 'C.hãng<b>—</b>' in feed_card and f'<option value="{feed.id}" >Sửa chữa bộ kéo giấy · 162.000–432.000</option>' in page
+    assert 'LK hãng · TN<b>—</b>' in feed_card and f'<option value="{feed.id}" >Sửa chữa bộ kéo giấy · 162.000–270.000</option>' in page
     # TUẤN 15/11: chọn gói bằng ô xổ xuống; thẻ gói chưa chọn ẩn, gói đã chọn thì mờ trong ô xổ xuống.
     assert 'data-tg3-pick' in page and 'hidden data-tg3-g' in page  # chưa có giá chính hãng: không đoán
     # B3: phụ phí từ Bảng giá chung, gồm VAT.
     assert 'Phí kiểm tra máy' in page and 'Miễn phí nếu khách đồng ý sửa.' in page and '108.000' in page
     fee_ids = {f.name: f.id for f in pb.services(db, 'PHI')}
-    page = client.get('/tra-gia', params=[('model', 'Canon LBP 2900'), ('g', fuser.id), ('cap_' + str(fuser.id), 'CH'), ('g', feed.id),
+    page = client.get('/tra-gia', params=[('model', 'Canon LBP 2900'), ('g', fuser.id), ('cap_' + str(fuser.id), 'H2'), ('g', feed.id),
                                            ('cap_' + str(feed.id), '1'), ('pp', fee_ids['Phụ phí sửa tận nơi nội thành']),
                                            ('g', 999999), ('pp', 999999)]).text
-    # 648.000 (sấy chính hãng) + 162.000 (kéo giấy C1) + 54.000 (tận nơi) = 864.000; id lạ bỏ qua.
+    # 648.000 (sấy chính hãng tận nơi) + 162.000 (kéo giấy cửa hàng) + 54.000 (phụ phí) = 864.000; id lạ bỏ qua.
     assert '2 gói · Phụ phí 54.000' in page and 'data-tg3-total>864.000<' in page
     # TUẤN 15/11: phụ phí cũng chọn bằng ô xổ xuống; phí đã chọn hiện dòng, mờ trong ô xổ xuống, phí chưa chọn ẩn.
     tn = fee_ids['Phụ phí sửa tận nơi nội thành']
     assert 'data-tg3-feepick' in page and f'<option value="{tn}" disabled>' in page
     assert f'class="tg3-fee on"  data-tg3-fee="{tn}"' in page and f'hidden data-tg3-fee="{fee_ids["Phí kiểm tra máy"]}"' in page
-    assert 'value="CH" data-price="648000" checked' in _card(page, fuser.id)
+    assert 'value="H2" data-price="648000" checked' in _card(page, fuser.id)
     assert f'<option value="{fuser.id}" disabled>' in page and 'hidden data-tg3-g' not in page
     # Cấp không có giá thì về mặc định.
     page = client.get('/tra-gia', params=[('model', 'Canon LBP 2900'), ('g', feed.id), ('cap_' + str(feed.id), 'CH')]).text

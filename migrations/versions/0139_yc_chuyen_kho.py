@@ -2,17 +2,17 @@
 
 Thủ kho chỉ cấp từ kho mình phụ trách; nút "Chuyển yêu cầu sang kho X" ghi routed_warehouse_code để
 Việc của tôi và chuông chỉ báo thủ kho X. Chỉ thêm một cột rỗng được, không đổi tồn, tiền, công nợ.
-Quay lại: downgrade về 0133 bỏ khóa ngoại và cột (mất thông tin "đã chuyển sang kho nào" của YC đang chờ).
+Quay lại: downgrade về 0138 bỏ khóa ngoại và cột (mất thông tin "đã chuyển sang kho nào" của YC đang chờ).
 
-Revision ID: 0134
-Revises: 0133
+Revision ID: 0139
+Revises: 0138
 """
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = '0134'
-down_revision = '0133'
+revision = '0139'
+down_revision = '0138'
 branch_labels = None
 depends_on = None
 

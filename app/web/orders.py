@@ -13,19 +13,19 @@ from sqlalchemy.orm import Session
 
 from .. import customers, products, quotes, sales_orders as svc, sales_receipts, stock_reservations, vietqr
 from ..config import get_settings
-from ..config import DEFAULT_VAT_RATE
+from ..vat import current as vat_now
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import Customer, CustomerPhone, Product, Quote, ServiceTicket, SalesOrder, SalesDelivery, StockDoc, User, VAT_RATES, Warehouse
 from ..money_words import money_words
 from ..sales_warranty import parse_serials, pending_serials, for_order as serials_for_order
-from ..schemas import SalesOrderFromQuote, SalesOrderIn, SalesOrderOut, SalesOrderUpdate, SalesOrderPromise, SalesDeliveryIn, SalesOrderOptions, SalesCounterSale, SalesOrderConfirm, OrderLeadIn
+from ..schemas import SalesOrderFromQuote, SalesOrderIn, SalesOrderShipTo, SalesOrderOut, SalesOrderUpdate, SalesOrderPromise, SalesDeliveryIn, SalesOrderOptions, SalesCounterSale, SalesOrderConfirm, OrderLeadIn
 from ..security import has_role
 from . import doc_frame, checked_form, money, render, web_user
 from .quotes import _quantity, _pricing_raw, _pricing_body
 from .receipts import order_context, _report_body
 
-from . import lead, next_steps, picked, steps
+from . import giao_toi, lead, next_steps, picked, steps
 
 router = APIRouter()
 FULFILLMENTS = {'TAI_QUAY':'Tại quầy','KHACH_LAY_SAU':'Khách lấy sau','THO_GIAO':'Thợ giao','VAN_CHUYEN':'Gửi vận chuyển'}
@@ -176,7 +176,34 @@ def _form(request,session,data=None,order=None,error=None,code='',status=200,act
                   browse=browse,groups=products.groups(session) if browse else [],browse_prices=picked.last_prices(session,data['customer_code'],browse) if browse else {},browse_stock=stock_reservations.picker(session,browse,default_warehouse),default_warehouse=default_warehouse,can_write=has_role(request.state.user,'sales'),
                   can_deliver=has_role(request.state.user,'sales','warehouse') and not (order and order.delivery_assignee_id),editable=order is None or order.status=='NHAP',
                   error=error,error_code=code,status=status,action_form=action_form or {},failed_action=action,
-                  saved=saved,unsaved=bool(error),pending_serials=pending_serials(session,order) if order else {},**receipt_ctx)
+                  saved=saved,unsaved=bool(error),pending_serials=pending_serials(session,order) if order else {},
+                  ship=giao_toi.context(session,request.state.user,customer,order.delivery_site_id if order else None,order.id if order else None),**receipt_ctx)
+
+
+SHIP_KEYS=('delivery_site_id','recipient_phone','save_site','site_name')
+
+
+def _ship_raw(form):
+    """Ô Giao tới (TUẤN duyệt 23/12/2026). Form cũ không có ô này thì không gửi gì, đơn giữ nguyên."""
+    if 'delivery_site_id' not in form and 'recipient_phone' not in form:
+        return {}
+    return dict(delivery_site_id=str(form.get('delivery_site_id','')).strip(),recipient_phone=str(form.get('recipient_phone','')),
+                save_site='1' if str(form.get('save_site',''))=='1' else '',site_name=str(form.get('site_name','')))
+
+
+def _ship_body(data):
+    if not any(k in data for k in SHIP_KEYS):
+        return {}
+    site=str(data.get('delivery_site_id','')).strip()
+    if site not in ('','NEW') and not (site.isdigit() and len(site)<=18):
+        raise BusinessError('BAD_SITE','Địa điểm giao chưa hợp lệ.')
+    return dict(delivery_site_id=int(site) if site.isdigit() else None,recipient_phone=str(data.get('recipient_phone','')),
+                save_site=site=='NEW' and data.get('save_site')=='1',site_name=str(data.get('site_name','')))
+
+
+def _ship_to(form):
+    body=_ship_body(_ship_raw(form))
+    return SalesOrderShipTo(**body) if body else None
 
 
 def _raw(form):
@@ -186,12 +213,12 @@ def _raw(form):
         line={key:str(values[i]) if i<len(values) else '' for key,values in fields.items()}
         line['counter_serials']=str(form.getlist('counter_serials')[i]) if i<len(form.getlist('counter_serials')) else ''
         line.update(kind=str(form.get(f'kind_{i}','HANG')),warehouse_code=str(form.get(f'warehouse_{i}','')),
-                    vat_rate=str(form.get(f'vat_{i}',str(DEFAULT_VAT_RATE))))
+                    vat_rate=str(form.get(f'vat_{i}',str(vat_now()))))
         lines.append(line)
     return dict(customer_code=str(form.get('customer_code','')),contact_name=str(form.get('contact_name','')),
                 delivery_address=str(form.get('delivery_address','')),note=str(form.get('note','')),promised_date=str(form.get('promised_date','')),
                 version=str(form.get('version','')),lines=lines,fulfillment=str(form.get('fulfillment','TAI_QUAY')),
-                payment_term=str(form.get('payment_term','TRA_NGAY')),due_days=str(form.get('due_days','30')),deposit_amount=str(form.get('deposit_amount','')),**_pricing_raw(form),**lead.raw(form,order=True))
+                payment_term=str(form.get('payment_term','TRA_NGAY')),due_days=str(form.get('due_days','30')),deposit_amount=str(form.get('deposit_amount','')),**_pricing_raw(form),**lead.raw(form,order=True),**_ship_raw(form))
 
 
 def _body(data):
@@ -211,7 +238,7 @@ def _body(data):
                 promised_date=data.get('promised_date') or None,fulfillment=data.get('fulfillment','TAI_QUAY'),
                 payment_term=data.get('payment_term','TRA_NGAY'),due_days=data.get('due_days','30'),
                 deposit_amount=_deposit(data.get('deposit_amount','')),**_pricing_body(data),
-                **{k:data[k] for k in lead.ORDER_FIELDS if k in data})
+                **{k:data[k] for k in lead.ORDER_FIELDS if k in data},**_ship_body(data))
 
 
 def _deposit(value):
@@ -317,6 +344,12 @@ def listing(request: Request,q: str='',status: str='',phan: int=0,
 def pick_customer(request: Request,q: str='',user: User=Depends(order_user),session: Session=Depends(get_session)):
     rows = [c for c in customers.search(session,q[:200]) if c.status=='DANG_DUNG']
     return render(request,'don_ban_chon.jinja',kind='customer',rows=rows, customer_cards=picked.customer_cards(session,user,rows))
+
+
+@router.get('/don-ban/giao-toi')
+def ship_to_box(request: Request,customer_code: str='',user: User=Depends(order_user),session: Session=Depends(get_session)):
+    """Khung Giao tới khi đổi khách trên màn tạo đơn (chỉ đọc)."""
+    return render(request,'_giao_toi_khung.jinja',ship=giao_toi.for_code(session,user,customer_code[:16]))
 
 
 @router.get('/don-ban/tim-hang')
@@ -444,7 +477,7 @@ def _quote_form(request,session,quote,data=None,error=None,code='',status=200):
     return render(request,'don_ban_tu_bao_gia.jinja',q=quote,d=data,customer=customer,customer_card=card,quantity=_quantity,credit_warning=svc.credit_warning(session,customer,quote.total),
                   liquidation_warehouses=pending_liquidation.choices(session,list(codes)),warehouses=warehouses,linked=_active_order(session,quote.id),
                   stock_by_line=stock_by_line,goods_count=len(codes),fulfillments=FULFILLMENTS,payments=PAYMENTS,is_director=has_role(request.state.user,'director'),
-                  prefill=prefill,just_accepted=request.query_params.get('dong_y')=='1',
+                  prefill=prefill,just_accepted=request.query_params.get('dong_y')=='1',ship=giao_toi.context(session,request.state.user,customer),
                   error=error,error_code=code,status=status)
 
 
@@ -467,12 +500,12 @@ def from_quote(request: Request,quote_id: int,form=Depends(checked_form),session
     raw=dict(version=str(form.get('version','')),contact_name=str(form.get('contact_name',source.contact_name)),
              delivery_address=str(form.get('delivery_address',customer.address)),note=str(form.get('note',source.note)),promised_date=str(form.get('promised_date','')),
              warehouses={int(k[10:]):str(v) for k,v in form.items() if re.fullmatch(r'warehouse_[0-9]+',k)},
-             **{k:str(form[k]) for k in svc.TERM_FIELDS if k in form},**lead.raw(form,order=True),credit_override_reason=str(form.get('credit_override_reason','')),below_cost_reason=str(form.get('below_cost_reason',''))[:500])
+             **{k:str(form[k]) for k in svc.TERM_FIELDS if k in form},**lead.raw(form,order=True),**_ship_raw(form),credit_override_reason=str(form.get('credit_override_reason','')),below_cost_reason=str(form.get('below_cost_reason',''))[:500])
     try:
         # Trường để trống thì dùng mặc định của đơn (Tại quầy, Trả ngay, 30 ngày, không cọc).
         terms={k:raw[k] for k in svc.TERM_FIELDS if raw.get(k,'').strip()}
         if 'deposit_amount' in terms:terms['deposit_amount']=_deposit(terms['deposit_amount'])
-        body=SalesOrderFromQuote(**{k:v for k,v in raw.items() if k not in svc.TERM_FIELDS and k not in ('credit_override_reason','below_cost_reason','version','promised_date')},**terms,
+        body=SalesOrderFromQuote(**{k:v for k,v in raw.items() if k not in svc.TERM_FIELDS and k not in ('credit_override_reason','below_cost_reason','version','promised_date')+SHIP_KEYS},**terms,**_ship_body(raw),
                                  **{'version':_version(form),'promised_date':raw['promised_date'] or None})
         order=svc.create_from_quote(session,user,quote_id,body)
     except (BusinessError,ValidationError) as exc:
@@ -569,7 +602,7 @@ def action(request: Request,order_id: int,action: str,form=Depends(checked_form)
         elif action=='change-customer':
             svc.change_customer(session,user,order_id,version,str(form.get('customer_code','')))
         elif action=='delivery-info':
-            svc.change_delivery_info(session,user,order_id,version,str(form.get('contact_name','')),str(form.get('delivery_address','')),str(form.get('note','')))
+            svc.change_delivery_info(session,user,order_id,version,str(form.get('contact_name','')),str(form.get('delivery_address','')),str(form.get('note','')),_ship_to(form))
         elif action=='giao-hang':
             # Đợt 5 rà soát (TUẤN duyệt 16/11/2026): một khung Giao hàng, một nút Lưu; chỉ lưu ô có thay đổi,
             # mỗi phần gọi đúng hàm cũ (đổi cách nhận, ngày hẹn, thông tin giao) nên quyền, nhật ký giữ nguyên.
@@ -585,7 +618,7 @@ def action(request: Request,order_id: int,action: str,form=Depends(checked_form)
                 order=svc.change_options(session,user,order_id,SalesOrderOptions(version=order.version,fulfillment=fulfillment))
             if not date_first and promised!=order.promised_date:
                 order=svc.set_promised_date(session,user,order_id,promised,order.version)
-            svc.change_delivery_info(session,user,order_id,order.version,str(form.get('contact_name','')),str(form.get('delivery_address','')),str(form.get('note','')))
+            svc.change_delivery_info(session,user,order_id,order.version,str(form.get('contact_name','')),str(form.get('delivery_address','')),str(form.get('note','')),_ship_to(form))
         elif action=='lead':
             svc.change_lead(session,user,order_id,version,OrderLeadIn(**lead.raw(form,order=True)))
         elif action=='reopen':

@@ -35,7 +35,7 @@ details{font-size:14px;color:var(--muted)}summary{cursor:pointer;color:#1f5fbf}
 {% if state == 'ok' %}{% set c = tot.chosen %}
 {# Bản gọn (TUẤN duyệt 15/11/2026): tổng lên đầu, mỗi máy một giá, chỉ tách giá hạng mục khi máy có từ 2 hạng mục; mô tả gập. #}
 <div class="hd"><h2 class="h">Báo giá sửa chữa {{ rows|length }} máy</h2><p>{{ g.number }} · hiệu lực đến {{ g.valid_until.strftime('%d/%m/%Y') }}</p><p>{{ customer.name if customer else '' }}</p></div>
-<section class="total"><span>Tổng cộng {{ rows|length }} máy · đã gồm VAT 8%</span><b class="big">{{ c.total|money }}đ</b><small>Chưa VAT {{ c.subtotal|money }}đ · VAT {{ c.vat|money }}đ</small>
+<section class="total"><span>Tổng cộng {{ rows|length }} máy · đã gồm VAT {{ vat_label(rows|map(attribute='snapshot')|list) }}</span><b class="big">{{ c.total|money }}đ</b><small>Chưa VAT {{ c.subtotal|money }}đ · VAT {{ c.vat|money }}đ</small><small>{{ vat_note }}</small>
 {% if tot.pa2 %}<span class="alt">Nếu chọn linh kiện chính hãng (máy có): tổng <b>{{ tot.pa2|money }}đ</b></span>{% endif %}{% if tot.pa1 %}<span class="alt">Nếu chọn phương án tiêu chuẩn: tổng <b>{{ tot.pa1|money }}đ</b></span>{% endif %}</section>
 <section class="list">{% for v in rows %}{% set s = v.snapshot %}{% set many = s.lines|length > 1 %}
 <div class="mc"><div class="top"><b>{{ loop.index }}. {{ s.model }}</b><b>{{ s.chosen.total|money }}đ</b></div>

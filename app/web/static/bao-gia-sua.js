@@ -4,12 +4,13 @@
 (function () {
   var form = document.querySelector('[data-rq-quote]');
   if (!form) return;
+  var RATE = Number(form.dataset.vatRate || 8);  // Thuế VAT mặc định (Thiết lập tài chính), máy chủ ghi vào form
   function fmt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
   function digits(v) { var d = String(v || '').replace(/\D/g, ''); return d ? Number(d) : 0; }
-  function vatOf(p) { return Math.floor((p * 108 + 50) / 100) - p; }
+  function vatOf(p) { return Math.floor((p * (100 + RATE) + 50) / 100) - p; }
   function withVat(p) { return p + vatOf(p); }
   function exVat(total) {  // cùng cách máy chủ (contract_quotes.ex_vat_for): giá chưa VAT mà gồm VAT ra đúng số đã gõ
-    var guess = Math.round(total * 100 / 108);
+    var guess = Math.round(total * 100 / (100 + RATE));
     for (var d = 0; d <= 3; d++) {
       if (guess - d > 0 && withVat(guess - d) === total) return guess - d;
       if (withVat(guess + d) === total) return guess + d;

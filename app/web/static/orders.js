@@ -116,7 +116,7 @@
   });
   form.addEventListener('click',function(e){
     var b=e.target.closest('[data-kind=customer]'), phone=form.querySelector('[data-customer-phone]');
-    if (b && phone) phone.value=(b.dataset.phone||'');
+    if (b && phone) phone.value=(b.dataset.phone||'').split(' · ')[0];  // SĐT người nhận: số đầu của khách, sửa được
   });
   // ---- Màn 3 cột: tra giá + tồn, thêm nhanh, VAT cả đơn, chọn nhanh ngày hẹn (chỉ giao diện) ----
   // Nút chọn một lần cho cả đơn (kho, VAT): value '*' = các dòng đang khác nhau.

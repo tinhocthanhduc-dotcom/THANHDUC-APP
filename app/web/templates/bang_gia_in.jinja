@@ -21,12 +21,12 @@ th{background:#eef2f8;font-size:12px}td.n,th.n{text-align:right;white-space:nowr
 <header><img src="{{ asset('logo-thanh-duc.jpg') }}" alt=""><div><b>CÔNG TY TNHH TMDV TIN HỌC THÀNH ĐỨC</b><span>Máy in · mực in · sửa chữa, bảo trì máy văn phòng</span></div></header>
 <h2 class="title">{{ title if title.startswith('Bảng giá') else 'Bảng giá ' ~ title|lower }}</h2>
 <p class="sub">Áp dụng từ {{ today.strftime('%d/%m/%Y') }} · giá {{ 'đã bao gồm thuế GTGT' if show_vat else 'chưa bao gồm thuế GTGT' }} · đơn vị: đồng</p>
-<table><thead><tr><th>Tên</th>{% if cols == 5 %}<th class="n">Cấp 1 · Nhẹ</th><th class="n">Cấp 2 · TB</th><th class="n">Cấp 3 · Nặng</th><th class="n">BH (tháng)</th>{% else %}<th>Đơn vị</th><th class="n">Giá</th><th class="n">Bảo hành</th>{% endif %}</tr></thead><tbody>
+<table><thead><tr><th>Tên</th>{% if cols == 4 %}<th class="n">Tại cửa hàng<br><small>khách mang máy tới</small></th><th class="n">Tận nơi<br><small>gồm nhận, trả máy</small></th><th class="n">BH (tháng)</th>{% else %}<th>Đơn vị</th><th class="n">Giá</th><th class="n">Bảo hành</th>{% endif %}</tr></thead><tbody>
 {% for r in rows %}<tr><td><b>{{ r.name }}</b>{% if r.note %}<span class="note">{{ r.note }}</span>{% endif %}</td>
-{% if cols == 5 %}{% for p in r.prices %}<td class="n">{{ p|money if p else '—' }}</td>{% endfor %}<td class="n">{{ r.warranty_text }}</td>
+{% if cols == 4 %}{% for p in r.prices %}<td class="n">{{ p|money if p else '—' }}</td>{% endfor %}<td class="n">{{ r.warranty_text }}</td>
 {% else %}<td>{{ r.unit }}</td><td class="n"><b>{{ r.prices[0]|money }}</b></td><td class="n">{{ (r.warranty ~ ' tháng') if r.warranty else '—' }}</td>{% endif %}</tr>
 {% else %}<tr><td colspan="{{ cols + 1 }}">Chưa có giá trong mục này.</td></tr>{% endfor %}
 </tbody></table>
-{% if cols == 5 %}<p class="foot">Giá trọn gói gồm công và linh kiện thay thế loại phổ thông. Cấp do kỹ thuật xác định sau khi kiểm tra máy và báo khách trước khi sửa.</p>{% endif %}
+{% if cols == 4 %}<p class="foot">Giá trọn gói gồm công và linh kiện thay thế loại phổ thông. Tại cửa hàng: khách mang máy tới và nhận lại tại cửa hàng. Tận nơi: đã gồm công thợ, đi lại nội thành, nhận máy, trả máy và bảo hành tận nơi. Kỹ thuật kiểm tra máy và báo giá trước khi sửa.</p>{% endif %}
 <p class="foot">Giá có thể thay đổi theo thời điểm; vui lòng liên hệ để nhận báo giá chính thức.</p>
 </div></body></html>

@@ -4,8 +4,10 @@ Một trang cho mọi giá:
 - 3 tab hàng hóa (Máy in, Mực & hộp mực, Linh kiện & VPP) đọc thẳng products.sale_price, không nhập lại.
 - Dịch vụ & phụ phí (PHI): một giá, ví dụ phí kiểm tra, phụ phí tận nơi. Từ 0099 (TUẤN duyệt 15/11): mỗi dòng là Dịch vụ
   hoặc Phụ phí (is_fee); dịch vụ có thể tính giá theo nhóm máy/model (by_model, repair_prices cấp 1, model ghi đè nhóm).
-- Gói sửa chữa (GOI): giá trọn gói theo nhóm máy × dịch vụ × cấp 1 Nhẹ / 2 TB / 3 Nặng, model khác nhóm thì ghi đè.
-- Hiện tượng: khách tả lỗi → dịch vụ + khoảng cấp có thể cần (Báo giá nhanh dùng ở đợt 2).
+- Gói sửa chữa (GOI): giá trọn gói theo nhóm máy × dịch vụ × loại giá, model khác nhóm thì ghi đè. Từ 0137 (TUẤN duyệt
+  23/12/2026) bỏ 3 cấp Nhẹ/TB/Nặng, còn 2 loại: 1 Tại cửa hàng (khách mang máy tới), 2 Tận nơi (gồm công thợ, nhận/trả
+  máy, bảo hành tận nơi). Gõ giá cửa hàng thì app gợi ý giá tận nơi +50%/40%/30% theo mức giá (tan_noi), sửa được.
+- Hiện tượng: khách tả lỗi → dịch vụ gói có thể cần (Báo giá nhanh).
 
 Quy tắc: giá lưu chưa VAT; chỉ giám đốc sửa giá; mọi lần đổi ghi audit_log (Lịch sử đổi giá); giá vốn, lãi chỉ
 giám đốc và kế toán thấy; tra giá theo thứ tự model ghi đè → giá nhóm của model → không có thì "Cần xác minh",
@@ -22,7 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from . import audit
-from .config import DEFAULT_VAT_RATE
+from .vat import current as vat_now
 from .errors import BusinessError
 from .models import (AuditLog, PriceService, Product, RepairGroup, RepairModel, RepairOption, RepairPrice,
                      RepairSymptom, StockBalance, User, Warehouse)
@@ -32,7 +34,8 @@ from .text import fold
 TABS = {'may-in': 'Máy in', 'muc': 'Mực & hộp mực', 'linh-kien': 'Linh kiện & VPP',
         'dich-vu': 'Dịch vụ & phụ phí', 'goi': 'Gói sửa chữa', 'hien-tuong': 'Hiện tượng'}
 PRODUCT_TABS = ('may-in', 'muc', 'linh-kien')
-LEVELS = {1: 'Nhẹ', 2: 'Trung bình', 3: 'Nặng'}
+LEVELS = {1: 'Tại cửa hàng', 2: 'Tận nơi'}
+LEVEL_NOTE = {1: 'Khách mang máy tới cửa hàng', 2: 'Gồm công thợ, nhận máy, trả máy, bảo hành tận nơi'}
 VIEWERS = ('sales', 'dispatcher', 'reception', 'finance', 'warehouse', 'technician')
 MAX_PRICE = 1_000_000_000
 PRICE_ACTIONS = ('price_service.create', 'price_service.update', 'price_service.delete', 'repair_price.save', 'repair_model.create', 'repair_group.save',
@@ -69,7 +72,28 @@ def require_edit(user):
 # ---------- số ----------
 
 def with_vat(price: int | None) -> int:
-    return (int(price or 0) * (100 + DEFAULT_VAT_RATE) + 50) // 100
+    return (int(price or 0) * (100 + vat_now()) + 50) // 100
+
+
+def tan_noi_pct(price: int) -> int:
+    """Tỷ lệ cộng cho giá tận nơi theo giá tại cửa hàng (TUẤN chọn 23/12/2026): dưới 300.000 +50%, đến 1.000.000 +40%, trên +30%."""
+    return 50 if price < 300_000 else 40 if price <= 1_000_000 else 30
+
+
+def tan_noi(price: int | None, base: int | None = None) -> int | None:
+    """Giá tận nơi gợi ý từ giá cửa hàng (chưa VAT), làm tròn 10.000. base: giá cửa hàng thường để lấy tỷ lệ (cho giá chính hãng)."""
+    if not price:
+        return None
+    pct = tan_noi_pct(int(base or price))
+    return (int(price) * (100 + pct) + 500_000) // 1_000_000 * 10_000
+
+
+def level_label(level) -> str:
+    """Tên loại giá; 3 chỉ còn ở phiếu kiểm tra cũ trước 0137."""
+    try:
+        return LEVELS.get(int(level)) or 'Cấp 3 (cũ)'
+    except (TypeError, ValueError):
+        return ''
 
 
 def parse_money(raw, label: str, required=False) -> int | None:
@@ -372,7 +396,7 @@ def save_service(session, user, form: dict) -> PriceService:
     else:
         for lv in LEVELS:
             setattr(s, f'scope_{lv}', _note(form.get(f'scope_{lv}'), 500))
-            setattr(s, f'hours_{lv}', parse_hours(form.get(f'hours_{lv}'), f'Cấp {lv}'))
+            setattr(s, f'hours_{lv}', parse_hours(form.get(f'hours_{lv}'), LEVELS[lv]))
     s.search_text = fold(f'{s.name} {s.customer_name}')
     s.updated_by, s.updated_at = user.id, datetime.now(UTC)
     if before is None:
@@ -428,21 +452,22 @@ def _save_options(session, s: PriceService, form: dict):
 
 
 def _level_inputs(form: dict, prefix: str, label: str) -> dict:
-    """Đọc 3 cấp từ form: {cấp: (giá, giá chính hãng, bảo hành)}; giá trống = cấp không áp dụng."""
+    """Đọc 2 loại giá từ form: {loại: (giá, giá chính hãng, bảo hành)}; giá trống = không làm loại đó."""
     out = {}
     for lv in LEVELS:
-        price = parse_money(form.get(f'{prefix}_p{lv}'), f'{label} cấp {lv}')
-        genuine = parse_money(form.get(f'{prefix}_ch{lv}'), f'{label} cấp {lv} chính hãng')
-        months = parse_months(form.get(f'{prefix}_bh{lv}'), f'{label} cấp {lv}')
+        name = f'{label} {LEVELS[lv].lower()}'
+        price = parse_money(form.get(f'{prefix}_p{lv}'), name)
+        genuine = parse_money(form.get(f'{prefix}_ch{lv}'), f'{name} chính hãng')
+        months = parse_months(form.get(f'{prefix}_bh{lv}'), name)
         if price:
             if genuine is not None and genuine and genuine < price:
-                raise BusinessError('BAD_PRICE', f'{label} cấp {lv}: giá chính hãng không thấp hơn giá thường.')
+                raise BusinessError('BAD_PRICE', f'{name}: giá chính hãng không thấp hơn giá thường.')
             out[lv] = (price, genuine or None, months)
         elif genuine:
-            raise BusinessError('BAD_PRICE', f'{label} cấp {lv}: có giá chính hãng thì cần giá thường.')
+            raise BusinessError('BAD_PRICE', f'{name}: có giá chính hãng thì cần giá thường.')
     prices = [out[lv][0] for lv in sorted(out)]
     if prices != sorted(prices):
-        raise BusinessError('BAD_PRICE', f'{label}: giá cấp sau không thấp hơn cấp trước.')
+        raise BusinessError('BAD_PRICE', f'{label}: giá tận nơi không thấp hơn giá tại cửa hàng.')
     return out
 
 
@@ -472,7 +497,7 @@ def _apply_levels(session, user, s: PriceService, levels: dict, group_id=None, m
 
 
 def level_warranties(session, service_id) -> dict[int, set[int]]:
-    """Bảo hành đang có của từng cấp trên các nhóm máy: {cấp: {số tháng}} (mẫu gọn 15/11: nhập một lần mỗi cấp)."""
+    """Bảo hành đang có của từng loại giá trên các nhóm máy: {loại: {số tháng}} (mẫu gọn 15/11: nhập một lần mỗi loại)."""
     out = {}
     for lv, months in session.execute(select(RepairPrice.level, RepairPrice.warranty_months)
                                       .where(RepairPrice.service_id == service_id, RepairPrice.group_id.is_not(None))):
@@ -495,7 +520,7 @@ def _with_level_warranty(session, form: dict) -> dict:
 
 def _save_group_prices(session, user, s: PriceService, form: dict):
     for g in groups(session, active_only=False):
-        if f'g{g.id}_p1' not in form and f'g{g.id}_p2' not in form and f'g{g.id}_p3' not in form:
+        if not any(f'g{g.id}_p{lv}' in form for lv in LEVELS):
             continue
         _apply_levels(session, user, s, _level_inputs(form, f'g{g.id}', g.name), group_id=g.id, label=g.name)
 
@@ -526,7 +551,7 @@ def save_model_price(session, user, service_id, model_name: str, form: dict) -> 
             form = {**form, **{f'm_bh{lv}': str(max(known[lv])) for lv in LEVELS if known.get(lv)}}
         levels = _level_inputs(form, 'm', m.name)
     if not levels:
-        raise BusinessError('BAD_PRICE', 'Nhập giá ít nhất một cấp cho model.')
+        raise BusinessError('BAD_PRICE', 'Nhập giá tại cửa hàng hoặc tận nơi cho model.')
     _apply_levels(session, user, s, levels, model_id=m.id, label=m.name)
     session.commit()
     return m
@@ -588,19 +613,20 @@ def model_sheet(session, m: RepairModel) -> dict:
 
 
 def _sheet_levels(form: dict, prefix: str, label: str, group: dict, genuine_on: bool) -> dict:
-    """Ô giá riêng một gói: {cấp: (giá, chính hãng)}; ô giá trống = dùng giá nhóm (bỏ giá riêng cấp đó, kể cả chính hãng)."""
+    """Ô giá riêng một gói: {loại: (giá, chính hãng)}; ô giá trống = dùng giá nhóm (bỏ giá riêng loại đó, kể cả chính hãng)."""
     out = {}
     for lv in LEVELS:
-        price = parse_money(form.get(f'{prefix}_p{lv}'), f'{label} cấp {lv}')
-        genuine = parse_money(form.get(f'{prefix}_ch{lv}'), f'{label} cấp {lv} chính hãng') if genuine_on else None
+        name = f'{label} {LEVELS[lv].lower()}'
+        price = parse_money(form.get(f'{prefix}_p{lv}'), name)
+        genuine = parse_money(form.get(f'{prefix}_ch{lv}'), f'{name} chính hãng') if genuine_on else None
         if not price:
             continue
         if genuine and genuine < price:
-            raise BusinessError('BAD_PRICE', f'{label} cấp {lv}: giá chính hãng không thấp hơn giá thường.')
+            raise BusinessError('BAD_PRICE', f'{name}: giá chính hãng không thấp hơn giá thường.')
         out[lv] = (price, genuine or None)
     effective = [out[lv][0] if lv in out else group[lv].price for lv in LEVELS if lv in out or lv in group]
     if effective != sorted(effective):
-        raise BusinessError('BAD_PRICE', f'{label}: giá cấp sau không thấp hơn cấp trước (tính cả giá nhóm).')
+        raise BusinessError('BAD_PRICE', f'{label}: giá tận nơi không thấp hơn giá tại cửa hàng (tính cả giá nhóm).')
     return out
 
 
@@ -630,7 +656,7 @@ def save_model_sheet(session, user, model_id, form: dict) -> int:
                 months = r['own'][lv].warranty_months if lv in r['own'] else (r['warranty'].get(lv) or 0)
                 genuine = genuine if genuine_on else keep.get(lv)
                 if genuine and genuine < price:
-                    raise BusinessError('BAD_PRICE', f'{label} cấp {lv}: giá chính hãng riêng {genuine:,} thấp hơn giá thường, '
+                    raise BusinessError('BAD_PRICE', f'{label} {LEVELS[lv].lower()}: giá chính hãng riêng {genuine:,} thấp hơn giá thường, '
                                         'tick "Hiện giá chính hãng" để sửa.'.replace(',', '.'))
                 levels[lv] = (price, genuine, months)
         current = {lv: (x.price, x.price_genuine, x.warranty_months) for lv, x in r['own'].items()}
@@ -644,11 +670,6 @@ def save_model_sheet(session, user, model_id, form: dict) -> int:
 
 def options(session, service_id) -> list[RepairOption]:
     return list(session.scalars(select(RepairOption).where(RepairOption.service_id == service_id).order_by(RepairOption.sort, RepairOption.id)))
-
-
-def level_by_options(main_count: int) -> int:
-    """Phạm vi cấp theo số phương án chính đã chọn: 0 → cấp 1, 1 → cấp 2, từ 2 → cấp 3."""
-    return 1 if main_count <= 0 else 2 if main_count == 1 else 3
 
 
 def price_table(session, service_id) -> dict:
@@ -709,7 +730,7 @@ def _group_levels(form: dict, label: str) -> dict:
     levels = _level_inputs({f'n_p{lv}': form.get(f'p{lv}') for lv in LEVELS} | {f'n_ch{lv}': form.get(f'ch{lv}') for lv in LEVELS}
                            | {f'n_bh{lv}': form.get(f'bh{lv}') for lv in LEVELS}, 'n', label)
     if not levels:
-        raise BusinessError('NO_PRICE', 'Nhập giá ít nhất một cấp. Không làm gói này cho nhóm thì bấm Xóa khỏi nhóm.')
+        raise BusinessError('NO_PRICE', 'Nhập giá tại cửa hàng hoặc tận nơi. Không làm gói này cho nhóm thì bấm Xóa khỏi nhóm.')
     return levels
 
 
@@ -728,9 +749,9 @@ def _copy_package(session, user, s: PriceService, name: str) -> PriceService:
 
 
 def save_group_package(session, user, group_id, form: dict) -> PriceService:
-    """Thêm gói vào một nhóm máy hoặc sửa gói của nhóm đó: tên, giá 3 cấp (+ chính hãng), bảo hành. Nhóm khác không đổi.
+    """Thêm gói vào một nhóm máy hoặc sửa gói của nhóm đó: tên, giá 2 loại (+ chính hãng), bảo hành. Nhóm khác không đổi.
 
-    form: id (gói có sẵn, trống = gói mới), version, name, p1..p3, ch1..ch3, bh1..bh3,
+    form: id (gói có sẵn, trống = gói mới), version, name, p1..p2, ch1..ch2, bh1..bh2 (1 tại cửa hàng, 2 tận nơi),
     doi_ten = 'tat-ca' (đổi tên gói ở mọi nhóm) | 'rieng' (tách thành gói riêng cho nhóm này).
     """
     require_edit(user)
@@ -829,7 +850,7 @@ def lookup(session, service_id, model: str, level: int, genuine: bool = False) -
     if s.kind != 'GOI' or not s.active:
         return {**base, 'reason': 'Dịch vụ không phải gói sửa đang dùng.'}
     if level not in LEVELS:
-        return {**base, 'reason': 'Chọn cấp 1, 2 hoặc 3.'}
+        return {**base, 'reason': 'Chọn loại giá Tại cửa hàng hoặc Tận nơi.'}
     m = find_model(session, model or '')
     if not m or not m.active:
         return {**base, 'reason': 'Model chưa có trong danh mục Model máy, cần kỹ thuật xác minh.'}
@@ -841,9 +862,9 @@ def lookup(session, service_id, model: str, level: int, genuine: bool = False) -
             continue
         price = row.price_genuine if genuine else row.price
         if price is None:
-            return {**base, 'reason': 'Chưa có giá linh kiện chính hãng cho cấp này, cần xác minh.', 'source': source}
+            return {**base, 'reason': f'Chưa có giá linh kiện chính hãng {LEVELS[level].lower()}, cần xác minh.', 'source': source}
         return {**base, 'ok': True, 'price': price, 'price_vat': with_vat(price), 'warranty': row.warranty_months, 'source': source}
-    return {**base, 'reason': 'Nhóm máy của model chưa có giá cấp này, cần kỹ thuật xác minh.'}
+    return {**base, 'reason': f'Nhóm máy của model chưa có giá {LEVELS[level].lower()}, cần kỹ thuật xác minh.'}
 
 
 # ---------- hiện tượng ----------
@@ -872,16 +893,13 @@ def save_symptom(session, user, form: dict) -> RepairSymptom | None:
     service = load_service(session, form.get('service_id'))
     if service.kind != 'GOI':
         raise BusinessError('BAD_KIND', 'Hiện tượng chỉ gắn với gói sửa chữa.')
-    lo, hi = str(form.get('level_min', '1')), str(form.get('level_max', '3'))
-    if lo not in ('1', '2', '3') or hi not in ('1', '2', '3') or int(hi) < int(lo):
-        raise BusinessError('BAD_LEVEL', 'Khoảng cấp không hợp lệ (cấp đến phải từ cấp bắt đầu trở lên).')
     gid = str(form.get('group_id', '')).strip()
     group = load_group(session, gid) if gid else None
     if row is None:
         row = RepairSymptom()
         session.add(row)
     row.name, row.service_id, row.group_id = name, service.id, group.id if group else None
-    row.level_min, row.level_max, row.note = int(lo), int(hi), _note(form.get('note'), 500)
+    row.level_min, row.level_max, row.note = 1, 2, _note(form.get('note'), 500)  # 0137: hết cấp, hiện tượng chỉ gợi ý gói
     row.active = str(form.get('active', '1')) == '1'
     row.search_text = fold(f'{name} {service.name}')
     session.flush()
@@ -920,10 +938,10 @@ def _describe(r: AuditLog, svc_names: dict) -> str:
     if r.action == 'repair_price.save':
         name = svc_names.get(int(r.entity_id), r.entity_id)
         parts = []
-        for lv in ('1', '2', '3'):
+        for lv, short in (('1', 'Cửa hàng'), ('2', 'Tận nơi'), ('3', 'Cấp 3')):
             old, new = (b.get('levels') or {}).get(lv), (a.get('levels') or {}).get(lv)
             if old != new:
-                parts.append(f'C{lv} {_fmt((old or {}).get("price"))} → {_fmt((new or {}).get("price"))}')
+                parts.append(f'{short} {_fmt((old or {}).get("price"))} → {_fmt((new or {}).get("price"))}')
         where = a.get('label') or b.get('label') or ''
         return f'{name} · {"model " if str(a.get("target", "")).startswith("model") else ""}{where}: ' + ('; '.join(parts) or 'đổi giá chính hãng / bảo hành')
     if r.action == 'price_service.delete':
@@ -970,7 +988,7 @@ def _type_of(s: PriceService | None) -> str:
 CSV_HEAD = {
     'hang': ['Mã hàng', 'Tên hàng', 'Nhóm', 'Giá chưa VAT'],
     'dich-vu': ['Dịch vụ', 'Đơn vị', 'Giá chưa VAT', 'Bảo hành (tháng)'],  # + cột tùy chọn "Loại" (0099)
-    'goi': ['Dịch vụ', 'Nhóm máy hoặc Model', 'Cấp', 'Giá chưa VAT', 'Giá chính hãng', 'Bảo hành (tháng)'],
+    'goi': ['Dịch vụ', 'Nhóm máy hoặc Model', 'Loại giá', 'Giá chưa VAT', 'Giá chính hãng', 'Bảo hành (tháng)'],
 }
 
 
@@ -999,7 +1017,8 @@ def export_csv(session, tab: str, delimiter: str = ',') -> str:
             for key, names in (('group', gnames), ('model', mnames)):
                 for ref, levels in sorted(table[key].items(), key=lambda kv: names.get(kv[0], '')):
                     for lv, r in sorted(levels.items()):
-                        w.writerow([s.name, names.get(ref, ''), lv, r.price, r.price_genuine or '', r.warranty_months])
+                        w.writerow([s.name, names.get(ref, ''), LEVELS.get(lv, '') if s.kind == 'GOI' else lv, r.price,
+                                    r.price_genuine or '', r.warranty_months])
     return '﻿' + buf.getvalue()
 
 
@@ -1073,15 +1092,13 @@ def _plan_row(session, kind: str, row: list[str]) -> dict | None:
                                                   func.lower(PriceService.name) == row[0].lower()))
     if not s:
         raise BusinessError('NOT_FOUND', f'chưa có gói hay dịch vụ theo model "{row[0]}", thêm dịch vụ trên app trước.')
-    if s.kind == 'PHI' and (row[2] != '1' or row[4].strip()):
-        raise BusinessError('BAD_LEVEL', f'"{s.name}" là dịch vụ theo model: chỉ ghi cấp 1, không có giá chính hãng.')
+    if s.kind == 'PHI' and (row[2].strip() not in ('', '1') or row[4].strip()):
+        raise BusinessError('BAD_LEVEL', f'"{s.name}" là dịch vụ theo model: cột Loại giá ghi 1 hoặc để trống, không có giá chính hãng.')
     g = session.scalar(select(RepairGroup).where(func.lower(RepairGroup.name) == row[1].lower()))
     m = None if g else find_model(session, row[1])
     if not g and not m:
         raise BusinessError('NOT_FOUND', f'"{row[1]}" không phải nhóm máy hay model trong danh mục.')
-    if row[2] not in ('1', '2', '3'):
-        raise BusinessError('BAD_LEVEL', 'cấp là 1, 2 hoặc 3.')
-    lv = int(row[2])
+    lv = 1 if s.kind == 'PHI' else parse_level(row[2])
     price = parse_money(row[3], 'Giá', required=True)
     genuine = parse_money(row[4], 'Giá chính hãng')
     months = parse_months(row[5], 'Bảo hành')
@@ -1089,8 +1106,18 @@ def _plan_row(session, kind: str, row: list[str]) -> dict | None:
     cur = session.scalar(select(RepairPrice).where(RepairPrice.service_id == s.id, cond, RepairPrice.level == lv))
     if cur and (cur.price, cur.price_genuine, cur.warranty_months) == (price, genuine or None, months):
         return None
-    return dict(key=f'{s.id}|{"g" if g else "m"}{(g or m).id}|{lv}', label=f'{s.name} · {(g or m).name} · cấp {lv}',
+    return dict(key=f'{s.id}|{"g" if g else "m"}{(g or m).id}|{lv}', label=f'{s.name} · {(g or m).name}' + (f' · {LEVELS[lv].lower()}' if s.kind == 'GOI' else ''),
                 old=cur.price if cur else None, new=price, genuine=genuine or None, months=months)
+
+
+def parse_level(raw) -> int:
+    """Cột Loại giá file gói sửa: Tại cửa hàng / Cửa hàng / 1 → 1; Tận nơi / 2 → 2."""
+    text = ' '.join(fold(raw).split())
+    if text in ('1', 'cua hang', 'tai cua hang'):
+        return 1
+    if text in ('2', 'tan noi'):
+        return 2
+    raise BusinessError('BAD_LEVEL', 'cột Loại giá ghi "Tại cửa hàng" hoặc "Tận nơi".')
 
 
 def apply_import(session, user, tab: str, raw: bytes) -> int:

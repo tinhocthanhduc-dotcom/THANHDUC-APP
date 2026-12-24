@@ -10,7 +10,8 @@
 {% block meta %}{{ f.meta('Số phiếu', number) }}{{ f.meta('Đơn bán', o.number) }}{{ f.meta('Theo báo giá', quote_number) }}{% endblock %}
 {% block body %}
 {% set recipient = o.contact_name or (customer.contacts[0].name if customer and customer.contacts else '') %}
-<div class="in-cards">{{ f.card('Khách hàng', customer.name, [('Địa chỉ', o.delivery_address or customer.address), ('Mã số thuế', customer.tax_code), ('Điện thoại', customer|customer_phones(recipient))]) }}
+{% set ship_addr = o.delivery_address or customer.address %}{% set other_addr = customer.address if customer.address and ship_addr|replace(' ','')|lower != customer.address|replace(' ','')|lower else '' %}
+<div class="in-cards">{{ f.card('Khách hàng', customer.name, [('Địa chỉ', customer.address if other_addr else ship_addr), ('Giao tới', ((o.delivery_site.name ~ ' · ') if o.delivery_site else '') ~ ship_addr if other_addr or o.delivery_site else ''), ('Mã số thuế', customer.tax_code), ('Điện thoại', customer|customer_phones(recipient, o.recipient_phone))]) }}
 {{ f.card('Xuất kho', '', [('Người nhận', recipient), ('Cách giao', fulfillment), ('Người lập đơn', maker)]) }}</div>
 <table class="in-it"><colgroup><col style="width:9mm"><col><col style="width:14mm"><col style="width:16mm"><col style="width:27mm"><col style="width:30mm"></colgroup>
 <thead><tr><th class="c">STT</th><th>Tên hàng</th><th class="c">Đơn vị</th><th class="c">Số lượng</th><th class="m">Đơn giá<small>{{ basis }}</small></th><th class="m">Thành tiền<small>{{ basis }}</small></th></tr></thead><tbody>

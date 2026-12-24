@@ -7,29 +7,34 @@
 {% set tone = {'MOI': 'cho', 'DA_GUI': 'lam', 'CHUYEN_PHIEU': 'xong', 'KHONG_SUA': 'huy'}[row.status] %}
 {% call ui.page_head(row.number ~ ' · ' ~ row.model_name, sub=places[row.place] ~ ' · ' ~ (customer.name if customer else (row.contact or 'Khách chưa chọn')) ~ ' · ' ~ (row.created_at|vn_time) ~ ' ' ~ (row.created_at|vn_date), back='/hoi-gia', badge_label=statuses[row.status], badge_tone=tone) %}{% endcall %}
 {% if saved %}{{ ui.toast('Đã lưu ' ~ row.number) }}{% endif %}
-<div class="hg-acts">{% if open %}<a class="btn btn-ghost" href="/hoi-gia/{{ row.id }}/sua">✎ Sửa phiếu</a>{% endif %}<a class="btn btn-ghost" href="/hoi-gia/{{ row.id }}/in">In A4 / Lưu PDF</a>{% if row.edits %}<span class="hint">Đã sửa {{ row.edits }} lần · lần cuối {{ row.updated_at|vn_time }} {{ row.updated_at|vn_date }}</span>{% endif %}</div>
+<div class="hg-acts">{% if open %}<a class="btn btn-ghost" href="/hoi-gia/{{ row.id }}/sua">✎ Sửa phiếu</a>{% endif %}<a class="btn btn-ghost" href="/hoi-gia/{{ row.id }}/in">In A4 / Lưu PDF</a>{% if director %}<a class="btn btn-ghost" href="/hoi-gia/mau">Mẫu báo giá</a>{% endif %}{% if row.edits %}<span class="hint">Đã sửa {{ row.edits }} lần · lần cuối {{ row.updated_at|vn_time }} {{ row.updated_at|vn_date }}</span>{% endif %}</div>
 {% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}">{{ error }}</p>{% endif %}
 <form method="post" action="/hoi-gia/{{ row.id }}/luu-tin" class="pnz-two hg-two" data-hg-detail {% if copy %}data-hg-copied{% endif %}>
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
 <div class="hg-main">
 <section class="card hg-card"><h2 class="qf-h">Khách hỏi</h2>
-<dl class="svn-dl"><dt>Model</dt><dd>{{ row.model_name }}{% if not row.model_id %} <small class="mu">(chưa có trong bảng giá)</small>{% endif %}</dd>
+<dl class="svn-dl"><dt>{{ "Máy" if row.machines else "Model" }}</dt><dd>{{ row.model_name }}{% if not row.model_id %} <small class="mu">(chưa có trong bảng giá)</small>{% endif %}</dd>
 <dt>Hiện tượng</dt><dd>{{ row.symptoms|join(', ') }}</dd><dt>Sửa ở đâu</dt><dd>{{ places[row.place] }}</dd>
 <dt>Khách</dt><dd>{% if customer %}{{ customer.code }} · {{ customer.name }}{% elif row.contact %}{{ row.contact }}{% else %}<span class="mu">Chưa chọn</span>{% endif %}</dd>
 {% if row.note %}<dt>Ghi chú</dt><dd>{{ row.note }}</dd>{% endif %}
 {% if ticket %}<dt>Phiếu</dt><dd>{% if ticket_href %}<a href="{{ ticket_href }}">{{ ticket.number }} ›</a>{% else %}{{ ticket.number }}{% endif %}</dd>{% endif %}</dl>
 </section>
-<section class="card hg-card"><h2 class="qf-h">Giá đã báo <small class="mu">· gồm VAT, {{ 'từng cấp' if row.price_mode == 'CAP' else 'khoảng giá' }} trong tin</small></h2>
-{% set svc_lines = row.lines|rejectattr('fee')|rejectattr('custom')|list %}
-{% set cust_lines = row.lines|selectattr('custom')|list %}
+<section class="card hg-card"><h2 class="qf-h">Giá đã báo <small class="mu">· gồm VAT, {{ modes.get(row.price_mode, 'khoảng giá')|lower }} trong tin</small></h2>
+{% for g in groups %}{% if g.title %}<h3 class="hg-mtitle">{{ g.title }}</h3>{% endif %}
+{% set svc_lines = g.lines|rejectattr('fee')|rejectattr('custom')|list %}
+{% set cust_lines = g.lines|selectattr('custom')|list %}
 {% set grid_lines = svc_lines|selectattr('cells')|list %}
 {% if grid_lines %}{{ part.grid(svc_lines, edit=False) }}
 {% elif svc_lines %}<div class="table-scroll"><table class="list-table hg-table"><thead><tr><th>Dịch vụ</th><th class="num">Giá tham khảo</th></tr></thead><tbody>
 {% for ln in svc_lines %}<tr><td>{{ ln.name }} <small class="mu">· {{ levels_text(ln) }}</small></td><td class="num">{% if ln.ok %}<b>{{ range_text(ln) }}</b>{% else %}<span class="badge b-cho">Cần kỹ thuật xác nhận</span>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>{% elif not cust_lines %}<p class="hint">Chưa có giá: cần kỹ thuật xác nhận.</p>{% endif %}
-{% for c in cust_lines %}<p class="hg-fee">+ <b>{{ c.name }}</b> <small class="mu">· ngoài bảng giá{% if c.warranty %} · BH {{ c.warranty }} tháng{% endif %}</small>: <b>{{ money(c.price) }}</b></p>{% endfor %}
-{% for f in row.lines if f.fee %}<p class="hg-fee">{{ f.name }}: <b>{{ money(f.price) }}</b></p>{% endfor %}
-{% if grid_lines %}<p class="hint">Ô xanh là cấp đã báo khách; ô viền tím là giá giám đốc sửa riêng cho phiếu (giá bảng gạch ngang).</p>{% endif %}
+{% for c in cust_lines %}<p class="hg-fee">+ <b>{{ c.name }}</b> <small class="mu">· ngoài bảng giá{% if c.warranty %} · BH {{ c.warranty }} tháng{% endif %}</small>: <b>{{ money(c.price) }}</b>{% if c.desc %}<span class="lt-sub">{{ c.desc }}</span>{% endif %}</p>{% endfor %}
+{% for f in g.lines if f.fee %}{% set q = f.qty or 1 %}<p class="hg-fee">{{ f.name }}{% if q > 1 %} × {{ q }}{% endif %}: <b>{{ money(f.price * q) }}</b></p>{% endfor %}
+{% endfor %}
+{% for f in trip %}<p class="hg-fee">{{ f.name }}: <b>{{ money(f.price) }}</b></p>{% endfor %}
+{% set grid_lines = row.lines|rejectattr('fee')|rejectattr('custom')|selectattr('cells')|list %}
+{% if row.print_note %}<p class="hg-fee"><b>Ghi chú in trên báo giá:</b> {{ row.print_note }}</p>{% endif %}
+{% if grid_lines %}<p class="hint">Ô xanh là giá đã báo khách; ô viền tím là giá giám đốc sửa riêng cho phiếu (giá bảng gạch ngang).</p>{% endif %}
 </section>
 </div>
 <aside class="pnz-side">

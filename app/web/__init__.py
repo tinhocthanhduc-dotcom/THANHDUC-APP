@@ -115,12 +115,25 @@ templates.env.filters["money"] = money
 
 
 def vat_price(price):
-    """Giá gồm VAT 8% (ô Giá chốt gõ gồm VAT trên báo giá sửa, TUẤN 27/11/2026)."""
+    """Giá gồm VAT theo Thuế VAT mặc định (ô Giá chốt gõ gồm VAT trên báo giá sửa, TUẤN 27/11/2026)."""
     from ..price_book import with_vat
     return with_vat(price)
 
 
 templates.env.filters["vat_price"] = vat_price
+
+
+def vat_label(snap) -> str:
+    """Chữ thuế suất trên báo giá đã gửi, lấy từ bản chụp lúc lập (TUẤN 23/12/2026): bản chụp cũ = 8%,
+    nhiều thuế suất trong một báo giá thì không ghi số %. Đổi Thuế VAT mặc định không làm báo giá cũ đổi chữ."""
+    from ..vat import snapshot_rate
+    rate = snapshot_rate(snap)
+    return f'{rate}%' if rate is not None else ''
+
+
+templates.env.globals["vat_label"] = vat_label
+from ..vat import TERM_NOTE as _VAT_NOTE  # noqa: E402
+templates.env.globals["vat_note"] = _VAT_NOTE
 templates.env.filters["urlquote"] = lambda value: quote(str(value), safe="")
 
 
@@ -404,8 +417,8 @@ async def checked_form(request: Request, user: User = Depends(web_user)):
 
 
 def render(request: Request, name: str, **ctx) -> HTMLResponse:
-    from ..config import DEFAULT_VAT_RATE
-    ctx.setdefault("default_vat_rate", DEFAULT_VAT_RATE)
+    from ..vat import current as vat_now
+    ctx.setdefault("default_vat_rate", vat_now())
     status = ctx.pop("status", 200)
     if ctx.get("error") or ctx.get("error_code"):
         request.state.form_business_error = True

@@ -44,15 +44,15 @@
 <div class="chips bg-chips" aria-label="Nhóm máy">{% for g in machine_groups %}<a class="chip-btn{{ ' on' if g.id == gid }}" href="/bang-gia?tab=goi&nhom={{ g.id }}">{{ g.name }}</a>{% endfor %}</div>
 {% call ui.list_bar('/bang-gia', q, 'Tìm dịch vụ (vd: cụm sấy, nguồn)…') %}<input type="hidden" name="tab" value="goi"><input type="hidden" name="nhom" value="{{ gid }}">{% endcall %}
 {% if rows %}<div class="table-scroll"><table class="list-table lt-cards bg-table bg-goi">
-<thead><tr><th>Dịch vụ (tên khách thấy)</th>{% for lv, label in levels.items() %}<th class="num">Cấp {{ lv }} · {{ label }}</th>{% endfor %}<th class="num">Bảo hành</th>{% if can_edit %}<th class="bg-row-act"></th>{% endif %}</tr></thead><tbody>
+<thead><tr><th>Dịch vụ (tên khách thấy)</th>{% for lv, label in levels.items() %}<th class="num">{{ label }}</th>{% endfor %}<th class="num">Bảo hành</th>{% if can_edit %}<th class="bg-row-act"></th>{% endif %}</tr></thead><tbody>
 {% for r in rows %}{% set s = r.service %}{% set edit_url = '/bang-gia/nhom/' ~ gid ~ '/goi/' ~ s.id %}<tr data-package-row="{{ s.id }}" id="goi-{{ s.id }}"{% if can_edit %} data-href="{{ edit_url }}"{% endif %}>
 <td class="lt-first"><b>{{ s.name }}</b>{% if r.empty %}<span class="lt-sub lt-bad">Chưa có giá nhóm nào</span>{% elif not r.levels %}<span class="lt-sub lt-bad">Chưa có giá cho nhóm này</span>{% endif %}{% if r.overrides %}<span class="lt-sub">Giá riêng: {{ r.overrides|join(', ') }}</span>{% endif %}{% if not s.active %}<span class="lt-sub">Ngừng dùng</span>{% endif %}</td>
-{% for lv in levels %}{% set p = r.levels.get(lv) %}<td class="num" data-level="{{ lv }}" data-label="Cấp {{ lv }}">{% if p %}<b>{{ p.price|money }}</b><span class="lt-sub">gồm VAT {{ with_vat(p.price)|money }}{% if p.price_genuine %} · CH {{ p.price_genuine|money }}{% endif %}</span>{% else %}<span class="lt-sub">—</span>{% endif %}</td>{% endfor %}
+{% for lv in levels %}{% set p = r.levels.get(lv) %}<td class="num" data-level="{{ lv }}" data-label="{{ levels[lv] }}">{% if p %}<b>{{ p.price|money }}</b><span class="lt-sub">gồm VAT {{ with_vat(p.price)|money }}{% if p.price_genuine %} · CH {{ p.price_genuine|money }}{% endif %}</span>{% else %}<span class="lt-sub">—</span>{% endif %}</td>{% endfor %}
 <td class="num" data-label="Bảo hành">BH {% for lv in levels %}{% set p = r.levels.get(lv) %}{{ p.warranty_months if p else "—" }}{{ " · " if not loop.last }}{% endfor %} th</td>
 {% if can_edit %}<td class="bg-row-act">{% if r.levels %}<a class="btn btn-ghost bg-small" href="{{ edit_url }}" data-group-edit>Sửa</a><a class="btn btn-ghost bg-small bg-del" href="{{ edit_url }}?xoa=1#xoa" data-group-remove>Xóa</a>{% else %}<a class="btn btn-ghost bg-small" href="{{ edit_url }}" data-group-edit>Đặt giá</a>{% endif %}</td>{% endif %}
 </tr>{% endfor %}</tbody></table></div>
 {% else %}{{ ui.empty('Nhóm máy này chưa có gói sửa nào có giá.' ~ (' Bấm + Thêm gói cho nhóm này để bắt đầu.' if can_edit else '')) }}{% endif %}
-<p class="hint">Giá chưa VAT, giá gồm VAT ghi nhỏ bên dưới; CH = khi khách chọn linh kiện chính hãng; ô "—" là cấp không áp dụng. Model khác nhóm thì đặt giá riêng ở màn Sửa. Cấp do phương án kỹ thuật chính: không thay linh kiện chính → cấp 1, thay 1 → cấp 2, từ 2 → cấp 3.</p>
+<p class="hint">Giá chưa VAT, giá gồm VAT ghi nhỏ bên dưới; CH = khi khách chọn linh kiện chính hãng; ô "—" là nhóm không làm loại đó. <b>Tại cửa hàng</b>: khách mang máy tới. <b>Tận nơi</b>: gồm công thợ, nhận máy, trả máy, bảo hành tận nơi. Model khác nhóm thì đặt giá riêng ở màn Sửa.</p>
 <div class="action-bar bg-actions">{% if can_edit and gid %}<a class="btn btn-new" href="/bang-gia/nhom/{{ gid }}/goi/moi" data-group-add>+ Thêm gói cho nhóm này</a>{% endif %}{% if can_edit %}<a class="btn btn-ghost" href="/bang-gia/dich-vu/moi?kind=GOI">+ Gói cho nhiều nhóm</a>{% endif %}<a class="btn btn-new" href="/bang-gia/gia-model">Giá theo model</a><a class="btn btn-ghost" href="/bang-gia/model-may">Model máy · {{ model_count }}</a>{% if can_edit %}<a class="btn btn-ghost" href="/bang-gia/dieu-kien-bao-hanh">Điều kiện bảo hành</a>{% endif %}</div>
 
 <section class="card bg-lookup" id="tra-gia" aria-label="Tra giá theo model">
@@ -61,33 +61,30 @@
 <label>Model máy<input name="model" list="bg-models" value="{{ tra.model if tra else '' }}" placeholder="vd: Canon LBP 2900" autocomplete="off" required></label>
 <datalist id="bg-models">{% for n in model_names %}<option value="{{ n }}">{% endfor %}</datalist>
 <label>Dịch vụ<select name="dv" required><option value="">Chọn dịch vụ</option>{% for s in packages %}<option value="{{ s.id }}" {% if tra and tra.dv|string == s.id|string %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label>
-<div class="seg" role="group" aria-label="Cấp">{% for lv, label in levels.items() %}<label><input type="radio" name="cap" value="{{ lv }}" {% if (tra.cap if tra else '2')|string == lv|string %}checked{% endif %}><span>Cấp {{ lv }}</span></label>{% endfor %}</div>
+<div class="seg" role="group" aria-label="Loại giá">{% for lv, label in levels.items() %}<label><input type="radio" name="cap" value="{{ lv }}" {% if (tra.cap if tra else '1')|string == lv|string %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</div>
 <label class="bg-check"><input type="checkbox" name="ch" value="1" {% if tra and tra.ch %}checked{% endif %}> Linh kiện chính hãng</label>
 <button class="btn btn-ghost">Tra giá</button>
 </form>
-{% if tra and tra.result %}{% set res = tra.result %}{% if res.ok %}<div class="alert ok bg-result" data-lookup="ok"><b>{{ res.name }}</b> · cấp {{ res.level }}: <b>{{ res.price|money }}</b> chưa VAT · <b>{{ res.price_vat|money }}</b> gồm VAT · bảo hành {{ res.warranty }} tháng<span class="hint">{{ 'Giá riêng của model' if res.source == 'model' else 'Giá theo nhóm máy của model' }}</span></div>
+{% if tra and tra.result %}{% set res = tra.result %}{% if res.ok %}<div class="alert ok bg-result" data-lookup="ok"><b>{{ res.name }}</b> · {{ levels.get(res.level, '')|lower }}: <b>{{ res.price|money }}</b> chưa VAT · <b>{{ res.price_vat|money }}</b> gồm VAT · bảo hành {{ res.warranty }} tháng<span class="hint">{{ 'Giá riêng của model' if res.source == 'model' else 'Giá theo nhóm máy của model' }}</span></div>
 {% else %}<div class="alert warn bg-result" data-lookup="xac-minh"><b>Cần kỹ thuật xác nhận.</b> {{ res.reason }}</div>{% endif %}{% endif %}
 </section>
 
 {% else %}
 {% call ui.list_bar('/bang-gia', q, 'Tìm hiện tượng, dịch vụ…') %}<input type="hidden" name="tab" value="hien-tuong">{% endcall %}
 {% if rows %}<div class="table-scroll"><table class="list-table lt-cards bg-table">
-<thead><tr><th>Hiện tượng khách tả</th><th>Dịch vụ có thể cần</th><th>Cấp</th><th>Nhóm máy</th>{% if can_edit %}<th></th>{% endif %}</tr></thead><tbody>
+<thead><tr><th>Hiện tượng khách tả</th><th>Dịch vụ có thể cần</th><th>Nhóm máy</th>{% if can_edit %}<th></th>{% endif %}</tr></thead><tbody>
 {% for r in rows %}<tr data-symptom-row="{{ r.id }}">
 <td class="lt-first"><b>{{ r.name }}</b>{% if r.note %}<span class="lt-sub">{{ r.note }}</span>{% endif %}{% if not r.active %}<span class="lt-sub">Ngừng dùng</span>{% endif %}</td>
 <td>{{ service_names.get(r.service_id, '') }}</td>
-<td>{{ 'Cấp ' ~ r.level_min if r.level_min == r.level_max else 'Cấp ' ~ r.level_min ~ '–' ~ r.level_max }}</td>
 <td>{{ group_names.get(r.group_id, 'Mọi nhóm máy') }}</td>
 {% if can_edit %}<td><form method="post" action="/bang-gia/hien-tuong/luu" class="bg-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="xoa" value="1"><button class="btn btn-ghost bg-small">Xóa</button></form></td>{% endif %}
 </tr>{% endfor %}</tbody></table></div>
-{% else %}{{ ui.empty('Chưa có hiện tượng nào. Ví dụ: "In bị nhăn giấy" → Sửa chữa cụm sấy, cấp 1–3.') }}{% endif %}
+{% else %}{{ ui.empty('Chưa có hiện tượng nào. Ví dụ: "In bị nhăn giấy" → Sửa chữa cụm sấy.') }}{% endif %}
 {% if can_edit %}{% if packages %}<form method="post" action="/bang-gia/hien-tuong/luu" class="card bg-form" aria-label="Thêm hiện tượng">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
 <h2 class="doc-h">Thêm hiện tượng</h2>
 <label>Hiện tượng khách tả<input name="name" value="{{ form.get('name', '') }}" placeholder="vd: In bị nhăn giấy, bản in mờ một bên" required></label>
 <label>Dịch vụ có thể cần<select name="service_id" required><option value="">Chọn gói sửa</option>{% for s in packages %}<option value="{{ s.id }}" {% if form.get('service_id')|string == s.id|string %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label>
-<div class="bg-two"><label>Từ cấp<select name="level_min">{% for lv in levels %}<option {% if form.get('level_min', '1')|string == lv|string %}selected{% endif %}>{{ lv }}</option>{% endfor %}</select></label>
-<label>Đến cấp<select name="level_max">{% for lv in levels %}<option {% if form.get('level_max', '3')|string == lv|string %}selected{% endif %}>{{ lv }}</option>{% endfor %}</select></label></div>
 <label>Nhóm máy<select name="group_id"><option value="">Mọi nhóm máy</option>{% for g in machine_groups %}<option value="{{ g.id }}" {% if form.get('group_id')|string == g.id|string %}selected{% endif %}>{{ g.name }}</option>{% endfor %}</select></label>
 <label>Ghi chú nội bộ<input name="note" value="{{ form.get('note', '') }}"></label>
 <div class="action-bar"><button class="btn-ok">Lưu hiện tượng</button></div>

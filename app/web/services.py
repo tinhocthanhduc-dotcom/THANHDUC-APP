@@ -39,7 +39,7 @@ TRANSITIONS = {
     "TAM_DUNG": "Tạm dừng", "HOAN_THANH": "Hoàn thành", "DA_DONG": "Đóng hồ sơ", "KHONG_LAM_DUOC": "Không làm được", "DA_HUY": "Hủy",
 }
 STEPS = {"create": "Nhận đơn", "depart": "Thợ đi tới khách", "late": "Thợ báo trễ", "assign": "Giao thợ", "reassign": "Giao lại", "set_kind": "Chọn loại dịch vụ", "set_machine": "Chọn máy", "split":"Tách phiếu",
-         "transition": "Chuyển trạng thái", "reschedule": "Dời hẹn", "fix_dates": "Sửa ngày phiếu", "cancel": "Hủy", "workshop_handover":"Bàn giao máy về xưởng","quote_approve":"Khách đồng ý","quote_reopen":"Sửa báo giá","quote_custom_price":"Giá riêng phiếu","quote_custom_warranty":"Bảo hành riêng phiếu","quote_decline":"Khách không sửa","repair_reported":"Thợ báo sửa xong","repair_failed":"Thợ báo không sửa được","repair_extra":"Thợ báo phát sinh, báo lại khách","quote_reschedule":"Đổi ngày hẹn trả","workshop":"Mang máy về xưởng", "repair_done":"Sửa xong, chờ trả máy", "counter_intake":"Nhận máy tại quầy", "counter_return":"Khách lấy máy tại quầy",
+         "transition": "Chuyển trạng thái", "reschedule": "Dời hẹn", "fix_dates": "Sửa ngày phiếu", "cancel": "Hủy", "workshop_handover":"Bàn giao máy về xưởng","quote_approve":"Khách đồng ý","quote_reopen":"Sửa báo giá","quote_custom_price":"Giá riêng phiếu","quote_custom_warranty":"Bảo hành riêng phiếu","quote_price_type":"Đổi loại giá","quote_decline":"Khách không sửa","repair_reported":"Thợ báo sửa xong","repair_failed":"Thợ báo không sửa được","repair_extra":"Thợ báo phát sinh, báo lại khách","quote_reschedule":"Đổi ngày hẹn trả","workshop":"Mang máy về xưởng", "repair_done":"Sửa xong, chờ trả máy", "counter_intake":"Nhận máy tại quầy", "counter_return":"Khách lấy máy tại quầy",
          "transfer_request": "Xin chuyển việc", "transfer_reject": "Từ chối chuyển",
          "no_show": "Không gặp khách", "reopen": "Mở lại", "close": "Đóng hồ sơ", "update_info": "Sửa thông tin phiếu",
          "goods_ok": "Đã nhận đủ hàng", "unassign": "Hủy giao thợ", "goods_short": "Báo thiếu hàng", "expense": "Chi phí phát sinh"}
@@ -522,11 +522,21 @@ def pick_customer(request: Request, q: str = "", user: User = Depends(web_user),
 
 
 @router.get("/dich-vu/chon-khach")
-def pick_choices(request: Request, customer_code: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
+def pick_choices(request: Request, customer_code: str = "", hg: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
     sites, machines = _choices(session, customer_code)
     customer = session.get(Customer, customer_code[:50]) if customer_code else None
     repeat = service_repeat.last_ink(session, customer.code) if customer and has_role(user, *svc.CREATORS) else []
-    return render(request, "dich_vu_chon_may.jinja", **_intake_info(session, customer.code if customer else '', machines, user), repeat=repeat, can_create_machine=service_machines.can_create(user),sites=sites, machines=machines, sites_main_address=customer.address if customer else '', d=dict(site_id=str(sites[0].id) if len(sites)==1 else '', serial='', site_keep='1'))
+    d = dict(site_id=str(sites[0].id) if len(sites)==1 else '', serial='', site_keep='1')
+    if hg and service_machines.can_create(user):
+        # Đổi khách khi nhận đơn từ báo giá nhiều máy: giữ các khung máy đã điền sẵn.
+        from .. import quick_quotes
+        try:
+            nm = quick_quotes.ticket_machines(quick_quotes.load_open(session, user, hg), service_machines.MAX_NEW)
+        except BusinessError:
+            nm = []
+        if nm:
+            d.update(create_machine='1', nm=nm, hg_machines=str(len(nm)))
+    return render(request, "dich_vu_chon_may.jinja", **_intake_info(session, customer.code if customer else '', machines, user), repeat=repeat, can_create_machine=service_machines.can_create(user),sites=sites, machines=machines, sites_main_address=customer.address if customer else '', d=d)
 
 
 @router.get("/dich-vu/moi")
@@ -547,8 +557,13 @@ def new(request: Request, user: User = Depends(web_user), session: Session = Dep
             raise BusinessError('INK_ONLY', 'Kinh doanh chỉ nhận đơn Mực định kỳ. Hãy chuyển thành phiếu nhận máy hoặc nhờ điều phối hẹn thợ.', status=403)
         c = session.get(Customer, quick.customer_code) if quick.customer_code else None
         code = c.code if c and c.status == 'DANG_DUNG' else ''
-        return _new_form(request, session, dict(customer_code=code, kind='SUA_TAI_CHO', priority='THUONG',
-                                                symptom=quick_quotes.ticket_symptom(quick), warranty_of_id='', hg=str(quick.id)))
+        data = dict(customer_code=code, kind='SUA_TAI_CHO', priority='THUONG',
+                    symptom=quick_quotes.ticket_symptom(quick), warranty_of_id='', hg=str(quick.id))
+        nm = quick_quotes.ticket_machines(quick, service_machines.MAX_NEW)
+        if nm and service_machines.can_create(user):
+            # Báo giá nhiều máy: điền sẵn mỗi máy một khung máy mới, lưu thì mỗi máy một phiếu (TUẤN 22/12/2026).
+            data.update(create_machine='1', nm=nm, hg_machines=str(len(nm)))
+        return _new_form(request, session, data)
     bh = request.query_params.get('bao_hanh', '')
     if bh.isdigit() and len(bh) <= 18 and not _ink_only(user):
         # Bảo hành sửa chữa (Care, TUẤN duyệt 19/11/2026): nhận máy bảo hành từ phiếu cũ, điền sẵn khách/địa điểm/máy/phiếu gốc.

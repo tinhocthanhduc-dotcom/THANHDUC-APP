@@ -186,6 +186,7 @@ def _record(session, user, order, action, before, reason=''):
 
 
 ORDER_LEAD_FIELDS = quotes.LEAD_FIELDS + ('web_order_ref',)
+SHIP_TO_FIELDS = {'delivery_site_id', 'recipient_phone', 'save_site', 'site_name'}
 
 
 def _lead_from_quote(quote, body):
@@ -196,6 +197,34 @@ def _lead_from_quote(quote, body):
         if f in body.model_fields_set:
             out[f] = getattr(body, f)
     return out
+
+
+def _ship_to(session, user, order, body):
+    """Giao tới (TUẤN duyệt 23/12/2026): gắn địa điểm đã lưu của khách, SĐT người nhận; tick lưu thì địa chỉ gõ tay
+    thành địa điểm mới của khách (cùng giao dịch). Chỉ ghi chỗ giao, không đụng tiền, kho, công nợ."""
+    from .models import CustomerSite
+    if body.recipient_phone is not None:
+        order.recipient_phone = ' '.join(body.recipient_phone.split())
+    fields = body.model_fields_set
+    if body.save_site and body.delivery_site_id is None:
+        address = (order.delivery_address or '').strip()
+        if len(address) < 5:
+            raise BusinessError('BAD_SITE', 'Địa chỉ khác: nhập địa chỉ giao (ít nhất 5 ký tự) để lưu thành địa điểm.')
+        name = ' '.join((body.site_name or '').split()) or address[:200]
+        site = CustomerSite(customer_code=order.customer_code, name=name[:200], address=address[:2000],
+                            contact_name=(order.contact_name or '')[:200], contact_phone=(order.recipient_phone or '')[:32],
+                            note='Lưu từ đơn bán', created_by=user.id)
+        session.add(site)
+        session.flush()
+        from .customer_sites import snapshot as site_snapshot
+        audit.record(session, user, 'customer_site.create', 'customer_site', str(site.id), None, site_snapshot(site))
+        order.delivery_site_id = site.id
+    elif 'delivery_site_id' in fields or 'save_site' in fields:
+        if body.delivery_site_id is not None and body.delivery_site_id != order.delivery_site_id:
+            site = session.get(CustomerSite, body.delivery_site_id)
+            if site is None or site.customer_code != order.customer_code or not site.active:
+                raise BusinessError('BAD_SITE', 'Địa điểm giao không thuộc khách này hoặc đã ngừng dùng.')
+        order.delivery_site_id = body.delivery_site_id
 
 
 def _new(session, user, body, quote_id=None, action='create'):
@@ -213,6 +242,7 @@ def _new(session, user, body, quote_id=None, action='create'):
                        **quotes.lead_values(body, ORDER_LEAD_FIELDS))
     quotes._totals(order)
     _apply_terms(order,body)
+    _ship_to(session, user, order, body)
     from .pending_liquidation import check_fulfillment
     check_fulfillment(session,order)
     if getattr(body,'service_ticket_id',None) is not None:
@@ -255,6 +285,7 @@ def create_from_quote(session: Session, user, quote_id, body: SalesOrderFromQuot
                      contact_name=quote.contact_name if body.contact_name is None else body.contact_name,
                      delivery_address=body.delivery_address, note=quote.note if body.note is None else body.note,
                      lines=lines, promised_date=body.promised_date, **{k:getattr(body,k) for k in TERM_FIELDS},
+                     **{k:getattr(body,k) for k in body.model_fields_set & SHIP_TO_FIELDS},
                      **_lead_from_quote(quote, body)), quote_id, 'create_from_quote')
     return order
 
@@ -285,6 +316,7 @@ def update_in_tx(session: Session, user, order_id, body: SalesOrderUpdate):
             setattr(order, field, value)
     if 'promised_date' in body.model_fields_set:
         order.promised_date = body.promised_date
+    _ship_to(session, user, order, body)
     quotes.apply_lead(order, body, ORDER_LEAD_FIELDS)
     order.version += 1
     quotes._totals(order)
@@ -692,6 +724,8 @@ def copy_cancelled(session, user, order_id):
         if old.status != 'DA_HUY':
             raise BusinessError('BAD_STATUS', 'Chỉ lập lại từ đơn bán đã hủy.', status=409)
         body = SalesOrderIn(customer_code=old.customer_code, contact_name=old.contact_name, delivery_address=old.delivery_address,
+                            recipient_phone=old.recipient_phone,
+                            delivery_site_id=old.delivery_site_id if old.delivery_site and old.delivery_site.active else None,
                             note=old.note, fulfillment=old.fulfillment, payment_term=old.payment_term, due_days=old.due_days,
                             deposit_amount=old.deposit_amount if old.payment_term == 'DAT_COC' else None,
                             price_includes_vat=old.price_includes_vat, discount_amount=old.discount_amount,
@@ -727,6 +761,7 @@ def change_customer(session, user, order_id, version, customer_code):
         before = snapshot(order)
         order.customer_code = customer.code
         order.contact_name, order.delivery_address = '', customer.address or ''
+        order.delivery_site_id, order.recipient_phone = None, ''
         order.credit_override_by, order.credit_override_reason = None, ''
         order.version += 1
         _record(session, user, order, 'change_customer', before)
@@ -736,9 +771,10 @@ def change_customer(session, user, order_id, version, customer_code):
 DELIVERY_INFO_FIELDS = ('contact_name', 'delivery_address', 'note')
 
 
-def change_delivery_info(session, user, order_id, version, contact_name, delivery_address, note):
+def change_delivery_info(session, user, order_id, version, contact_name, delivery_address, note, ship_to=None):
     """Sửa người nhận, địa chỉ giao, ghi chú sau khi chốt, tới khi giao đủ (TUẤN 03/11/2026).
 
+    ship_to (SalesOrderShipTo, 23/12/2026): địa điểm giao, SĐT người nhận, lưu địa chỉ mới thành địa điểm.
     Không đụng hàng, giá, tiền hay kho; nhật ký giữ giá trị cũ và mới.
     """
     check_writer(user)
@@ -750,11 +786,19 @@ def change_delivery_info(session, user, order_id, version, contact_name, deliver
         order = _load(session, order_id, lock=True)
         _version(order, version)
         _status(order, ('DA_CHOT', 'GIAO_MOT_PHAN'))
-        if all(getattr(order, k) == v for k, v in values.items()):
+        if ship_to is not None:
+            # Chỉ so sánh trước; đổi thật sau khi chụp nhật ký.
+            same_ship = (not ship_to.save_site and ('delivery_site_id' not in ship_to.model_fields_set or ship_to.delivery_site_id == order.delivery_site_id)
+                         and (ship_to.recipient_phone is None or ' '.join(ship_to.recipient_phone.split()) == order.recipient_phone))
+        else:
+            same_ship = True
+        if same_ship and all(getattr(order, k) == v for k, v in values.items()):
             return order
         before = snapshot(order)
         for k, v in values.items():
             setattr(order, k, v)
+        if ship_to is not None:
+            _ship_to(session, user, order, ship_to)
         order.version += 1
         _record(session, user, order, 'delivery_info', before)
     return order

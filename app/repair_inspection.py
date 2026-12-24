@@ -1,7 +1,8 @@
 """Thợ kiểm tra máy + báo giá sửa chữa chính thức (TUẤN duyệt mẫu M3/M4 14/11/2026, đợt 3).
 
-- Máy ở xưởng (phiếu Tạm dừng · Chờ sửa ở xưởng): thợ chọn dịch vụ gói, tick phương án kỹ thuật. App tự ra cấp
-  theo số phương án "chính" (0 → C1, 1 → C2, từ 2 → C3). Chọn cấp khác phải ghi lý do; điều phối thấy lý do khi áp giá.
+- Máy ở xưởng (phiếu Tạm dừng · Chờ sửa ở xưởng): thợ chọn dịch vụ gói, tick phương án kỹ thuật (nội bộ, không đổi giá).
+  Từ 0137 (TUẤN duyệt 23/12/2026) bỏ cấp: loại giá tự theo luồng phiếu (price_type): khách mang máy tới quầy → Tại cửa hàng,
+  thợ nhận máy mang về / sửa tại chỗ → Tận nơi. Kinh doanh/GĐ đổi loại khi Duyệt giá (set_price_type, ghi lý do).
   Thợ ghi linh kiện dự kiến (nội bộ). Thợ không thấy giá.
 - Điều phối: giá lấy từ bảng giá chung (model ghi đè → giá nhóm), PA1 tiêu chuẩn hoặc PA2 chính hãng. "Áp vào báo giá"
   ghi mỗi dịch vụ thành MỘT dòng PHI trọn gói trên phiếu (tên cho khách, giá chưa VAT, VAT 8%), giữ các dòng khác.
@@ -20,11 +21,12 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from . import audit
 from . import contract_quotes as cq
 from . import price_book as pb
-from .config import DEFAULT_VAT_RATE
+from .vat import current as vat_now
 from .errors import BusinessError
 from .models import (CommissionRule, Employee, EmployeeSalaryVersion, Equipment, PriceService, Product, RepairInspection,
                      RepairInspectionItem, RepairModel, ServiceTicket, User)
@@ -166,7 +168,8 @@ def _parts(codes, qtys) -> list[dict]:
 
 
 def save(session: Session, user: User, ticket_id: int, form) -> RepairInspection:
-    """form: model, dv (list mã dịch vụ), opt_<dv> (list mã phương án), cap_<dv>, ly_do_<dv>, ch_<dv>, lk_<dv>/sl_<dv>, note, version."""
+    """form: model, dv (list mã dịch vụ), opt_<dv> (list mã phương án), ch_<dv>, lk_<dv>/sl_<dv>, note, version.
+    Loại giá không chọn ở đây: theo luồng phiếu, hoặc giữ loại kinh doanh/GĐ đã đổi lúc Duyệt giá."""
     t = load_ticket(session, user, ticket_id, lock=True)
     if not is_waiting(t):
         raise BusinessError('BAD_STATUS', 'Chỉ kiểm tra máy đang chờ sửa ở xưởng (chưa sửa xong, khách chưa từ chối).', status=409)
@@ -178,6 +181,9 @@ def save(session: Session, user: User, ticket_id: int, form) -> RepairInspection
     if len(model_name) < 2:
         raise BusinessError('BAD_MODEL', 'Ghi model máy (vd Canon LBP 2900) để điều phối tra giá.')
     model = pb.find_model(session, model_name)
+    auto = price_type(t)
+    kept = next(((i.level, i.level_reason) for i in (row.items if row else []) if i.level in pb.LEVELS and i.level != i.level_auto), None)
+    level, level_reason = kept if kept else (auto, '')
     service_ids = _ids(form.getlist('dv'), MAX_SERVICES)
     if not service_ids:
         raise BusinessError('NO_SERVICE', 'Chọn ít nhất một dịch vụ cần làm.')
@@ -188,14 +194,8 @@ def save(session: Session, user: User, ticket_id: int, form) -> RepairInspection
             raise BusinessError('BAD_SERVICE', 'Dịch vụ đã chọn không còn trong bảng giá, hãy tải lại trang.')
         opts = {o.id: o for o in pb.options(session, sid)}
         chosen = [opts[i] for i in _ids(form.getlist(f'opt_{sid}'), 20) if i in opts]
-        auto = pb.level_by_options(sum(1 for o in chosen if o.is_main))
-        raw = str(form.get(f'cap_{sid}', '') or '').strip()
-        level = int(raw) if raw in ('1', '2', '3') else auto
-        reason = ' '.join(str(form.get(f'ly_do_{sid}', '') or '').split())[:500]
-        if level != auto and len(reason) < 3:
-            raise BusinessError('LEVEL_REASON', f'{s.name}: chọn cấp {level} khác cấp app tính (cấp {auto}) thì ghi lý do.')
         items.append(RepairInspectionItem(service_id=sid, options=[o.name for o in chosen], level_auto=auto, level=level,
-                                          level_reason=reason if level != auto else '', sort=sort,
+                                          level_reason=level_reason if level != auto else '', sort=sort,
                                           genuine=str(form.get(f'ch_{sid}', '')) == '1',
                                           parts=_parts(form.getlist(f'lk_{sid}'), form.getlist(f'sl_{sid}'))))
     codes = {p['code'] for i in items for p in i.parts}
@@ -235,6 +235,58 @@ def save(session: Session, user: User, ticket_id: int, form) -> RepairInspection
     session.flush()
     audit.record(session, user, 'repair_inspection.save', 'service_ticket', str(t.id), before, snapshot(row))
     session.commit()
+    return row
+
+
+def price_type(t: ServiceTicket) -> int:
+    """Loại giá theo luồng phiếu (TUẤN 23/12/2026): khách mang máy tới quầy → 1 Tại cửa hàng; thợ tới nhận máy mang về
+    xưởng hoặc sửa tại chỗ → 2 Tận nơi (đã gồm công thợ, nhận/trả máy, bảo hành tận nơi)."""
+    return 1 if t.counter_intake else 2
+
+
+def current_type(row: RepairInspection | None) -> int | None:
+    return row.items[0].level if row is not None and row.items else None
+
+
+def set_price_type(session: Session, user: User, ticket_id: int, version, level, reason: str = '') -> RepairInspection:
+    """Kinh doanh/GĐ đổi loại giá của báo giá phiếu (Tại cửa hàng ⇄ Tận nơi). Mọi gói lấy giá loại mới; giá riêng phiếu đã chốt
+    bỏ (vì giá bảng đổi), phải Duyệt giá lại. Về đúng loại theo luồng thì không cần lý do."""
+    from . import service_tickets
+    from .stock_docs import _transaction
+    if not service_tickets.can_quote(user):
+        raise BusinessError('FORBIDDEN', 'Chỉ kinh doanh hoặc giám đốc đổi loại giá.', status=403)
+    try:
+        level = int(level)
+    except (TypeError, ValueError):
+        level = 0
+    if level not in pb.LEVELS:
+        raise BusinessError('BAD_TYPE', 'Chọn loại giá Tại cửa hàng hoặc Tận nơi.')
+    with _transaction(session):
+        t = load_ticket(session, user, ticket_id, lock=True)
+        service_tickets._check_version(t, version)
+        if not is_waiting(t):
+            raise BusinessError('BAD_STATUS', 'Phiếu không ở bước chờ sửa tại xưởng.', status=409)
+        row = session.get(RepairInspection, t.id, with_for_update=True)
+        if row is None or not row.items:
+            raise BusinessError('NO_INSPECTION', 'Thợ chưa ghi kết quả kiểm tra máy.', status=409)
+        old = current_type(row)
+        if old == level:
+            return row
+        auto = price_type(t)
+        why = ' '.join(str(reason or '').split())[:300]
+        if level != auto and len(why) < 3:
+            why = f'Đổi loại giá khi duyệt ({user.full_name or user.username})'[:300]
+        before = snapshot(row)
+        for i in row.items:
+            i.level_auto, i.level, i.level_reason = auto, level, why if level != auto else ''
+            i.custom_price, i.custom_reason, i.custom_gross = None, '', None
+        if row.applied_at is not None:
+            row.applied_at = row.applied_by = None  # giá đổi: phải Duyệt giá lại rồi mới in, gửi
+        flag_modified(row, 'model_name')  # tăng version kết quả kiểm tra (trang đang mở phải tải lại)
+        session.flush()
+        service_tickets._record(session, user, t, 'quote_price_type', service_tickets.snapshot(t), t.status,
+                                f'Loại giá: {pb.level_label(old)} → {pb.level_label(level)}' + (f' · {why}' if level != auto else ''))
+        audit.record(session, user, 'repair_inspection.price_type', 'service_ticket', str(t.id), before, snapshot(row))
     return row
 
 
@@ -521,14 +573,14 @@ def apply(session: Session, user: User, ticket_id: int, version, choices: dict, 
             text = ' '.join(str((notes or {}).get(ln['item'].service_id, '') or '').split())[:MAX_NOTE] or ln['description']
             ln['item'].customer_note = ln['description'] = text
         if not q['ok']:
-            missing = ', '.join(f"{ln['service'].name} cấp {ln['item'].level}" for ln in q['lines'] if not ln['ok'])
+            missing = ', '.join(f"{ln['service'].name} {pb.level_label(ln['item'].level).lower()}" for ln in q['lines'] if not ln['ok'])
             raise BusinessError('NO_PRICE', f'Bảng giá chưa có giá cho: {missing}. Giám đốc thêm giá (hoặc giá riêng model) rồi áp lại.', status=409)
         if q['margin']['below'] and 'director' not in user.roles:
             raise BusinessError('BELOW_FLOOR', f'Lãi trực tiếp dưới sàn {FLOOR_PCT}%: cần giám đốc duyệt và áp báo giá.', status=409)
         old = set(row.applied_lines or [])
         keep = [ServiceLineIn(**service_charges.line_input(x)) for x in t.lines if not (x.kind == 'PHI' and x.stock_doc_id is None and x.description in old)]
         new = [ServiceLineIn(kind='PHI', description=ln['customer_name'][:500], qty=Decimal(1), unit_price=ln['pick']['price'],
-                             vat_rate=DEFAULT_VAT_RATE, gross=ln['pick']['price_vat']) for ln in q['lines']]
+                             vat_rate=vat_now(), gross=ln['pick']['price_vat']) for ln in q['lines']]
         body = ServiceCharges(billing='THU_TIEN', lines=keep + new, version=t.version)
         service_charges.set_charges_in_tx(session, user, t, body)
         before = snapshot(row)

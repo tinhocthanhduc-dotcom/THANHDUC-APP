@@ -38,7 +38,7 @@ def _page(request, session, user, tab='muc', q='', nhom='', loc='', trang='', so
     tab = _tab(tab)
     q = q[:200]
     ctx = dict(tab=tab, tabs=svc.TABS, q=q, nhom=nhom, loc=loc, can_edit=svc.can_edit(user), can_cost=svc.can_cost(user),
-               levels=svc.LEVELS, error=error.message if error else None, error_code=error.code if error else '', saved=saved,
+               levels=svc.LEVELS, level_note=svc.LEVEL_NOTE, error=error.message if error else None, error_code=error.code if error else '', saved=saved,
                status=status, form=form or {})
     counts = svc.product_rows(session, 'muc')['counts']
     counts.update({'dich-vu': len(svc.services(session, 'PHI', active_only=True)), 'goi': len(svc.services(session, 'GOI', active_only=True)),
@@ -78,7 +78,7 @@ def listing(request: Request, tab: str = 'muc', q: str = '', nhom: str = '', loc
 
 
 @router.get('/bang-gia/tra-gia')
-def lookup(request: Request, dv: str = '', model: str = '', cap: str = '2', ch: str = '', nhom: str = '',
+def lookup(request: Request, dv: str = '', model: str = '', cap: str = '1', ch: str = '', nhom: str = '',
            user: User = Depends(web_user), session: Session = Depends(get_session)):
     svc.require_view(user)
     tra = dict(dv=dv, model=model[:160], cap=cap, ch=ch == '1')
@@ -103,11 +103,11 @@ def _service_page(request, session, user, service=None, kind='GOI', form=None, e
     opts = svc.options(session, s.id) if s else []
     known = svc.level_warranties(session, s.id) if s else {}
     level_warranty = {lv: max(v) for lv, v in known.items()}
-    mixed = '; '.join(f'cấp {lv}: ' + '–'.join(str(x) for x in sorted(v)) + ' tháng' for lv, v in sorted(known.items()) if len(v) > 1)
+    mixed = '; '.join(f'{svc.LEVELS.get(lv, lv)}: ' + '–'.join(str(x) for x in sorted(v)) + ' tháng' for lv, v in sorted(known.items()) if len(v) > 1)
     has_genuine = any(r.price_genuine for key in ('group', 'model') for lvls in table[key].values() for r in lvls.values())
     return render(request, 'bang_gia_dich_vu.jinja', s=s, kind=kind, form=form, machine_groups=svc.groups(session, active_only=False),
                   level_warranty=level_warranty, warranty_mixed=mixed, has_genuine=has_genuine,
-                  table=table, overrides=overrides, options=opts, levels=svc.LEVELS, can_edit=svc.can_edit(user),
+                  table=table, overrides=overrides, options=opts, levels=svc.LEVELS, level_note=svc.LEVEL_NOTE, can_edit=svc.can_edit(user),
                   model_names=[m.name for m in models.values() if m.active], with_vat=svc.with_vat,
                   sample_name=svc.customer_name(s, 'Canon LBP 2900') if s else '', saved=saved,
                   error=error.message if error else None, error_code=error.code if error else '', status=status)
@@ -175,7 +175,7 @@ def _group_package_page(request, session, user, group_id, service=None, form=Non
     known = svc.level_warranties(session, s.id) if s else {}
     return render(request, 'bang_gia_goi_nhom.jinja', g=g, s=s, in_group=g.id in in_groups, cur=table['group'].get(g.id, {}),
                   other_groups=[names[i] for i in sorted(in_groups - {g.id}) if i in names], pickable=pickable,
-                  default_bh={lv: max(v) for lv, v in known.items()}, levels=svc.LEVELS, with_vat=svc.with_vat, form=form, open_delete=open_delete,
+                  default_bh={lv: max(v) for lv, v in known.items()}, levels=svc.LEVELS, level_note=svc.LEVEL_NOTE, with_vat=svc.with_vat, form=form, open_delete=open_delete,
                   error=error.message if error else None, error_code=error.code if error else '', status=status)
 
 
@@ -261,7 +261,7 @@ def _sheet_page(request, session, user, model='', q='', loc='', trang='', so='',
     query = dict(model=m.name if m else '', q=q, loc=loc)
     link = paging.linker('/bang-gia/gia-model', query)
     ctx = dict(m=m, model=model[:160], q=q, loc=loc, filters=svc.SHEET_FILTERS, link=link, can_edit=svc.can_edit(user),
-               levels=svc.LEVELS, with_vat=svc.with_vat, form=form, saved=saved, query=query,
+               levels=svc.LEVELS, level_note=svc.LEVEL_NOTE, with_vat=svc.with_vat, form=form, saved=saved, query=query,
                error=error.message if error else None, error_code=error.code if error else '', status=status,
                all_models=[(x.name, x.search_text, x.group_id) for x in svc.models(session) if x.active],
                group_names={g.id: g.name for g in svc.groups(session, active_only=False)})
@@ -405,11 +405,11 @@ def print_page(request: Request, tab: str = 'muc', nhom: str = '', q: str = '', 
         for r in (svc.package_rows(session, gid) if gid else []):
             if r['empty'] or not r['service'].active:
                 continue
-            prices = [(svc.with_vat(lv.price) if show_vat else lv.price) if lv else None for lv in (r['levels'].get(i) for i in (1, 2, 3))]
-            months = [str(r['levels'][i].warranty_months) if i in r['levels'] else '—' for i in (1, 2, 3)]
+            prices = [(svc.with_vat(lv.price) if show_vat else lv.price) if lv else None for lv in (r['levels'].get(i) for i in svc.LEVELS)]
+            months = [str(r['levels'][i].warranty_months) if i in r['levels'] else '—' for i in svc.LEVELS]
             rows.append(dict(name=svc.customer_name(r['service']), note=r['service'].description, prices=prices,
                              warranty_text=' · '.join(months)))
-        cols = 5
+        cols = 4
     else:
         raise BusinessError('BAD_TAB', 'Tab Hiện tượng không xuất cho khách.', status=404)
     return render(request, 'bang_gia_in.jinja', title=title, rows=rows, tab=tab, show_vat=show_vat, cols=cols, today=_today(), nhom=nhom)

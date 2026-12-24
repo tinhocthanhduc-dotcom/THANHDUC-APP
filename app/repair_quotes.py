@@ -157,7 +157,7 @@ def extra_lines(session: Session, t: ServiceTicket, row: RepairInspection) -> li
         months = (product.warranty_months if product is not None else 0) if x.kind == 'VAT_TU' else FEE_WARRANTY
         pa = dict(price=x.amount, vat=x.vat_amount, warranty=months)
         line = dict(name=(name or 'Phí dịch vụ')[:500], description='', PA1=pa, PA2=None, pick='PA1', extra=True,
-                    qty=f'{qty:f}', unit=x.unit_price)
+                    qty=f'{qty:f}', unit=x.unit_price, vat_rate=x.vat_rate)
         if is_inspect_fee(x):
             line['free_if_agree'] = True  # TUẤN chọn 20/11/2026: khách đồng ý sửa thì miễn phí kiểm tra
         out.append(line)
@@ -247,21 +247,40 @@ def snapshot(session: Session, t: ServiceTicket, row: RepairInspection, days: in
     alt = _totals(lines + extras, other) if any(ln[other] for ln in lines) else None
     if alt and alt['total'] == chosen['total']:
         alt = None
-    return dict(number=t.number, customer=customer.name if customer else t.customer_code, model=row.model_name, serial=t.serial or '',
+    # Thuế suất in trên báo giá (TUẤN 23/12/2026): gói theo Thuế VAT mặc định lúc gửi, dòng khác theo dòng phiếu; nhiều mức = None.
+    from .vat import current as vat_now
+    rates = ({vat_now()} if any(not ln.get('extra') for ln in lines) else set()) | {ln['vat_rate'] for ln in extras if ln['PA1']['price'] > 0}
+    return dict(vat_rate=rates.pop() if len(rates) == 1 else (vat_now() if not rates else None),
+                number=t.number, customer=customer.name if customer else t.customer_code, model=row.model_name, serial=t.serial or '',
                 symptom=' '.join((t.symptom or '').split())[:300], lines=lines + extras, pick=pick, chosen=chosen, alt=alt,
                 alt_key=other if alt else '', missing=pv['missing'], days=days if days in LEAD_DAYS else None, terms=terms(session),
-                fee=pv['fee'] if pv['fee']['total'] else None)
+                fee=pv['fee'] if pv['fee']['total'] else None, loai=loai_text(row))
+
+
+def loai_text(row: RepairInspection) -> str:
+    """Hình thức sửa ghi trên báo giá (TUẤN 23/12/2026: giá theo Tại cửa hàng / Tận nơi). Bản chụp cũ không có khóa này."""
+    lv = row.items[0].level if row.items else None
+    return {1: 'Sửa tại cửa hàng (khách mang máy tới, nhận máy tại cửa hàng)',
+            2: 'Sửa tận nơi (đã gồm công thợ, nhận máy, trả máy, bảo hành tận nơi)'}.get(lv, '')
 
 
 def _matches_ticket(t: ServiceTicket, row: RepairInspection, snap: dict) -> bool:
     """Dòng phí đã áp trên phiếu phải đúng bằng giá trong bản chụp (không gửi giá khác với tiền thật của phiếu)."""
-    applied = {x.description: x.unit_price for x in t.lines if x.kind == 'PHI' and x.stock_doc_id is None and x.description in (row.applied_lines or [])}
-    want = {ln['name'][:500]: (ln[ln['pick']] or {}).get('price') for ln in snap['lines'] if not ln.get('extra')}
+    # So cả tổng gồm VAT: đổi Thuế VAT mặc định sau khi Duyệt giá thì phải Duyệt lại giá (TUẤN 23/12/2026).
+    applied = {x.description: (x.unit_price, x.amount + x.vat_amount) for x in t.lines
+               if x.kind == 'PHI' and x.stock_doc_id is None and x.description in (row.applied_lines or [])}
+    want = {}
+    for ln in snap['lines']:
+        if not ln.get('extra'):
+            p = ln[ln['pick']] or {}
+            want[ln['name'][:500]] = (p.get('price'), (p.get('price') or 0) + (p.get('vat') or 0))
     return applied == want
 
 
 def zalo_text(snap: dict, row: RepairQuoteVersion) -> str:
     out = [f'Dạ, Thành Đức gửi báo giá sửa máy {snap["model"]} ({snap["number"]}, lần {row.no}):']
+    if snap.get('loai'):
+        out.append(f'Hình thức: {snap["loai"]}.')
     for ln in snap['lines']:
         p = ln[ln['pick']]
         if ln.get('free_if_agree'):
@@ -575,7 +594,7 @@ def keep_previous(session: Session, user: User, vid: int, note: str = '') -> Rep
     """Khách không đồng ý phần phát sinh, chỉ sửa theo lần đã đồng ý: phí trên phiếu về đúng lần cũ, khách đồng ý lại
     theo lần cũ, cùng thợ sửa tiếp (TUẤN duyệt 17/11/2026)."""
     from . import service_charges, service_workshop
-    from .config import DEFAULT_VAT_RATE
+    from .vat import current as vat_now
     from .schemas import ServiceCharges, ServiceLineIn
     from .stock_docs import _transaction
     from decimal import Decimal
@@ -593,7 +612,7 @@ def keep_previous(session: Session, user: User, vid: int, note: str = '') -> Rep
         p = ln.get(pick) or ln.get('PA1')
         if p is None:
             raise BusinessError('NO_PREVIOUS', f'Lần {old.no} thiếu giá, gửi lại báo giá mới.', status=409)
-        fees.append(ServiceLineIn(kind='PHI', description=str(ln['name'])[:500], qty=Decimal(1), unit_price=p['price'], vat_rate=DEFAULT_VAT_RATE))
+        fees.append(ServiceLineIn(kind='PHI', description=str(ln['name'])[:500], qty=Decimal(1), unit_price=p['price'], vat_rate=vat_now()))
     note = ' '.join(str(note or '').split())[:500]
     with _transaction(session):
         t = session.scalars(select(ServiceTicket).where(ServiceTicket.id == v.ticket_id).with_for_update()

@@ -811,6 +811,9 @@ class SalesOrder(Base):
     quote_id: Mapped[int | None] = mapped_column(ForeignKey('quotes.id'))
     contact_name: Mapped[str] = mapped_column(String(200), default='')
     delivery_address: Mapped[str] = mapped_column(Text, default='')
+    # Giao tới địa điểm đã lưu của khách + SĐT người nhận (TUẤN duyệt 23/12/2026, migration 0136).
+    delivery_site_id: Mapped[int | None] = mapped_column(ForeignKey('customer_sites.id'))
+    recipient_phone: Mapped[str] = mapped_column(String(32), default='', server_default='')
     promised_date: Mapped[date | None] = mapped_column(Date)
     delivery_assignee_id: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     delivery_assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -844,6 +847,7 @@ class SalesOrder(Base):
     web_order_ref: Mapped[str | None] = mapped_column(String(60))
     version: Mapped[int] = mapped_column(Integer, default=1)
 
+    delivery_site: Mapped['CustomerSite | None'] = relationship(lazy='select')
     lines: Mapped[list['SalesOrderLine']] = relationship(back_populates='order', cascade='all, delete-orphan',
                                                         order_by='SalesOrderLine.line_no')
     __mapper_args__ = {'version_id_col': version}
@@ -2902,9 +2906,12 @@ class PriceService(Base):
 
 
 class RepairPrice(Base):
-    """0092 Giá gói một cấp (1 Nhẹ, 2 TB, 3 Nặng) của dịch vụ GOI cho một nhóm máy, hoặc giá riêng cho một model."""
+    """0092 Giá gói của dịch vụ GOI cho một nhóm máy, hoặc giá riêng cho một model.
+
+    0137 (TUẤN duyệt 23/12/2026): bỏ 3 cấp, level là LOẠI GIÁ: 1 = Tại cửa hàng (khách mang máy tới),
+    2 = Tận nơi (gồm công thợ, nhận/trả máy, bảo hành tận nơi). Dịch vụ PHI theo model chỉ dùng level 1."""
     __tablename__ = 'repair_prices'
-    __table_args__ = (CheckConstraint('level between 1 and 3', name='ck_repair_prices_level'),
+    __table_args__ = (CheckConstraint('level between 1 and 2', name='ck_repair_prices_level'),
                       CheckConstraint('price > 0', name='ck_repair_prices_price'),
                       CheckConstraint('price_genuine is null or price_genuine > 0', name='ck_repair_prices_genuine'),
                       CheckConstraint('warranty_months between 0 and 60', name='ck_repair_prices_warranty'),
@@ -2923,8 +2930,18 @@ class RepairPrice(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class Repair3CapArchive(Base):
+    """0137 Bản cất giá gói 3 cấp cũ (repair_prices + phạm vi/giờ chuẩn của gói) trước khi đổi sang 2 loại giá.
+    Chỉ để đối chiếu và để downgrade trả lại; app không đọc. kind: PRICE | SERVICE | SPLIT (gói "Thay …" tách ra)."""
+    __tablename__ = 'repair_3cap_archive'
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8))
+    data: Mapped[dict] = mapped_column(JSONB)
+    archived_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class RepairOption(Base):
-    """0092 Phương án kỹ thuật của một dịch vụ gói (nội bộ). Số phương án "chính" quyết định cấp: 0→1, 1→2, từ 2→3."""
+    """0092 Phương án kỹ thuật của một dịch vụ gói (nội bộ). Từ 0137 chỉ để ghi việc kỹ thuật, không quyết định giá."""
     __tablename__ = 'repair_options'
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     service_id: Mapped[int] = mapped_column(ForeignKey('price_services.id', ondelete='CASCADE'), index=True)
@@ -2988,6 +3005,15 @@ class QuickQuote(Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     edits: Mapped[int] = mapped_column(Integer, default=0, server_default='0')
+    # 0134 Hỏi giá sửa bản 3 đợt 1: ghi chú in trên báo giá; lựa chọn sửa dòng (tên in, mô tả, BH, thứ tự, bỏ dòng, phí).
+    print_note: Mapped[str] = mapped_column(Text, default='', server_default='')
+    line_edits: Mapped[dict] = mapped_column(JSONB, default=dict, server_default='{}')
+    # 0135 bản 3 đợt 2: nhiều máy một báo giá (mỗi máy model/hiện tượng/số lượng/sửa dòng; lines gắn "may") + mẫu in đã chụp.
+    machines: Mapped[list] = mapped_column(JSONB, default=list, server_default='[]')
+    template: Mapped[dict] = mapped_column(JSONB, default=dict, server_default='{}')
+    # 0138: thuế suất lúc lập/sửa phiếu (TUẤN 23/12/2026). Phiếu lưu giá gồm VAT nên tách chưa VAT/thuế theo đúng số này,
+    # đổi Thuế VAT mặc định không làm phiếu đã gửi hiện khác đi. Phiếu cũ = 8.
+    vat_rate: Mapped[int] = mapped_column(Integer, default=8, server_default='8')
 
 
 class RepairInspection(Base):
@@ -3016,13 +3042,15 @@ class RepairInspection(Base):
 
 
 class RepairInspectionItem(Base):
-    """0095 Một dịch vụ gói thợ chọn khi kiểm tra: phương án, cấp tự tính, cấp chọn (khác thì có lý do), linh kiện dự kiến."""
+    """0095 Một dịch vụ gói thợ chọn khi kiểm tra: phương án, cấp tự tính, cấp chọn (khác thì có lý do), linh kiện dự kiến.
+    Từ 0137: level/level_auto là loại giá (1 Tại cửa hàng, 2 Tận nơi; 3 chỉ còn ở phiếu cũ). level_auto theo luồng phiếu,
+    level khác level_auto khi kinh doanh/GĐ đổi loại lúc Duyệt giá (level_reason ghi lý do)."""
     __tablename__ = 'repair_inspection_items'
     __table_args__ = (
         CheckConstraint('level between 1 and 3 and level_auto between 1 and 3', name='ck_repair_inspection_items_level'),
         CheckConstraint("level = level_auto or btrim(level_reason) <> ''", name='ck_repair_inspection_items_reason'),
         CheckConstraint("custom_price is null or (custom_price > 0 and btrim(custom_reason) <> '')", name='ck_repair_inspection_items_custom'),
-        CheckConstraint('custom_gross is null or (custom_price is not null and abs(custom_gross - custom_price * 1.08) <= 1)', name='ck_repair_inspection_items_custom_gross'),
+        CheckConstraint('custom_gross is null or (custom_price is not null and custom_gross >= custom_price and custom_gross <= custom_price * 1.1 + 1)', name='ck_repair_inspection_items_custom_gross'),
         UniqueConstraint('ticket_id', 'service_id', name='uq_repair_inspection_items_service'),
     )
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)

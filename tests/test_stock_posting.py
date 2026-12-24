@@ -262,3 +262,41 @@ def test_kiem_ke_du_kho_chua_co_gia_lay_binh_quan_kho_khac(client, kho, gd, db):
     posted(client, gd, "KK", [{"product_code": "TD-0001", "qty": "3"}])
     b = db.get(StockBalance, ("K58", "TD-0001"))
     assert (b.qty, b.value, b.avg_cost) == (Decimal("3.000"), 390_000, 130_000)
+
+
+def test_kiem_ke_chua_duyet_khoa_xuat_nhap_dung_ma_dung_kho(client, kho, gd, db):
+    """TUẤN 22/12/2026: còn phiếu kiểm kê chưa duyệt thì chặn xuất nhập mã đó ở kho đó."""
+    receive(client, kho, 10, 100_000)
+    receive(client, kho, 5, 50_000, product="TD-0002")
+    receive(client, kho, 3, 100_000, warehouse="K145")
+    kk = make(client, kho, "KK", [{"product_code": "TD-0001", "qty": "8"}])
+
+    r = issue(client, kho, 1)
+    assert r.status_code == 409 and r.json()["error"] == "COUNT_PENDING", r.text
+    assert kk["number"] in r.json()["message"]
+    r = post(client, kho, make(client, kho, "PN", [{"product_code": "TD-0001", "qty": "1", "unit_cost": 1}]))
+    assert r.json()["error"] == "COUNT_PENDING"
+    # Chuyển kho từ kho khác vào kho đang kiểm kê cũng bị chặn.
+    r = post(client, kho, make(client, kho, "CK", [{"product_code": "TD-0001", "qty": "1"}],
+                               warehouse_code="K145", to_warehouse_code="K58"))
+    assert r.json()["error"] == "COUNT_PENDING"
+    assert balance(db)[0] == Decimal("10.000")
+
+    # Mã khác cùng kho, cùng mã kho khác vẫn chạy.
+    assert issue(client, kho, 1, product="TD-0002").status_code == 200
+    assert issue(client, kho, 1, warehouse="K145").status_code == 200
+
+    # GĐ duyệt xong thì mở khóa, số kiểm kê đúng với lúc đếm.
+    assert post(client, gd, kk).status_code == 200
+    assert balance(db)[0] == Decimal("8.000")
+    assert issue(client, kho, 1).status_code == 200
+
+
+def test_kiem_ke_chua_duyet_khoa_huy_phieu_va_huy_nhap_mo_khoa(client, kho, gd, db):
+    pn = receive(client, kho, 10, 100_000)
+    kk = make(client, kho, "KK", [{"product_code": "TD-0001", "qty": "8"}])
+    r = client.post(f"/stock-docs/{pn['id']}/void", json={"reason": "Nhập nhầm", "version": pn["version"]}, headers=kho)
+    assert r.json()["error"] == "COUNT_PENDING"
+    r = client.post(f"/stock-docs/{kk['id']}/cancel", json={"reason": "Đếm lại"}, headers=kho)
+    assert r.status_code == 200, r.text
+    assert issue(client, kho, 1).status_code == 200

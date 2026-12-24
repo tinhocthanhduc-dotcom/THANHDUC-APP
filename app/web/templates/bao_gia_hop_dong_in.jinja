@@ -22,7 +22,7 @@
 </style>
 {% set n_machines = s.models|sum(attribute='qty') %}
 <div class="in-cards">{{ f.card('Khách hàng', customer.name, [('Mã khách', customer.code), ('Mã số thuế', customer.tax_code), ('Địa chỉ', customer.address), ('Người liên hệ', q.contact_name), ('Điện thoại', q.contact_phone or (customer|customer_phones(q.contact_name)))]) }}
-{{ f.card('Phạm vi báo giá', '', [('Thiết bị', (s.models|length) ~ ' model · ' ~ n_machines ~ ' máy in'), ('Đơn giá', 'Trọn gói công + linh kiện, đã gồm VAT 8%'), ('Ưu đãi', ('Giảm ' ~ q.discount_pct ~ '% so với bảng giá chung') if q.discount_pct else ''), ('Áp giá', q.apply_months ~ ' tháng kể từ ngày ký'), ('Người lập', maker.full_name if maker else '')]) }}</div>
+{{ f.card('Phạm vi báo giá', '', [('Thiết bị', (s.models|length) ~ ' model · ' ~ n_machines ~ ' máy in'), ('Đơn giá', ('Trọn gói công + linh kiện, đã gồm VAT ' ~ vat_label(s))|trim), ('Ưu đãi', ('Giảm ' ~ q.discount_pct ~ '% so với bảng giá chung') if q.discount_pct else ''), ('Áp giá', q.apply_months ~ ' tháng kể từ ngày ký'), ('Người lập', maker.full_name if maker else '')]) }}</div>
 <table class="in-it"><colgroup><col style="width:9mm"><col>{% for lv in levels %}<col style="width:{{ cw }}mm">{% endfor %}<col style="width:18mm"></colgroup>
 <thead><tr><th class="c">STT</th><th>Gói sửa chữa</th>{% for lv in levels %}<th class="m">{{ level_short[lv] }}<small>{{ level_hint[lv] }}</small></th>{% endfor %}<th class="c">Bảo hành</th></tr></thead><tbody>
 {% for m in s.models %}<tr class="hd-grp"><td colspan="{{ levels|length + 3 }}">{{ loop.index }}. {{ m.name }}<span>{{ m.group }} · {{ m.qty }} máy</span></td></tr>
@@ -33,12 +33,14 @@
 <thead><tr><th class="c">STT</th><th>Dịch vụ kèm theo</th><th class="m">Đơn giá<small>đã gồm VAT</small></th><th>Ghi chú</th></tr></thead><tbody>
 {% for x in s.extras %}<tr><td class="c">{{ loop.index }}</td><td class="n">{{ x.name }}</td><td class="m">{{ (x.price + x.vat)|money if x.price else 'Miễn phí' }}</td><td>{{ x.note }}</td></tr>{% endfor %}
 </tbody></table>{% endif %}
-<div class="hd-lv"><div><b>Cấp 1 · Nhẹ</b>Chỉnh, vệ sinh, thay chi tiết nhỏ; không thay linh kiện chính.</div><div><b>Cấp 2 · Trung bình</b>Thay 1 linh kiện chính của cụm.</div><div><b>Cấp 3 · Nặng</b>Thay từ 2 linh kiện chính hoặc thay cả cụm.</div></div>
+{% if legacy %}<div class="hd-lv"><div><b>Cấp 1 · Nhẹ</b>Chỉnh, vệ sinh, thay chi tiết nhỏ; không thay linh kiện chính.</div><div><b>Cấp 2 · Trung bình</b>Thay 1 linh kiện chính của cụm.</div><div><b>Cấp 3 · Nặng</b>Thay từ 2 linh kiện chính hoặc thay cả cụm.</div></div>
+{% else %}<div class="hd-lv"><div><b>Tại cửa hàng</b>Khách mang máy tới cửa hàng, nhận máy tại cửa hàng.</div><div><b>Tận nơi</b>Đã gồm công thợ, nhận máy, trả máy và bảo hành tận nơi (nội thành).</div><div><b>Chính hãng</b>Dùng linh kiện chính hãng, theo cách sửa tương ứng.</div></div>{% endif %}
 <div class="hd-terms"><h4>Điều khoản áp dụng</h4><ol>
-<li>Kỹ thuật Thành Đức kiểm tra máy, báo cấp sửa và giá theo bảng này. Chỉ sửa khi khách hàng đồng ý (Zalo, điện thoại hoặc ký phiếu).</li>
+<li>Kỹ thuật Thành Đức kiểm tra máy, báo {{ 'cấp sửa' if legacy else 'gói sửa' }} và giá theo bảng này. Chỉ sửa khi khách hàng đồng ý (Zalo, điện thoại hoặc ký phiếu).</li>
 <li>Bảo hành tính từ ngày bàn giao máy, cho hạng mục đã sửa. Không bảo hành hư hỏng do cháy nổ, vào nước, rơi vỡ, dùng mực hoặc giấy không đúng chuẩn.</li>
-<li>Ô "Báo khi kiểm tra" và cấp không có trong bảng: kỹ thuật kiểm tra rồi báo giá riêng. Thiết bị ngoài danh sách trên áp dụng bảng giá chung của công ty.</li>
+<li>Ô "Báo khi kiểm tra" và {{ 'cấp' if legacy else 'gói' }} không có trong bảng: kỹ thuật kiểm tra rồi báo giá riêng. Thiết bị ngoài danh sách trên áp dụng bảng giá chung của công ty.</li>
 <li>Thanh toán: {{ q.payment_terms }}</li>
+<li>Đơn giá chưa VAT giữ theo hợp đồng; {{ vat_note[0]|lower }}{{ vat_note[1:] }}</li>
 <li>Bảng giá có hiệu lực đến hết ngày {{ q.valid_until.strftime('%d/%m/%Y') }}. Sau khi hai bên ký, đơn giá áp dụng {{ q.apply_months }} tháng kể từ ngày ký và là phụ lục của hợp đồng dịch vụ.</li></ol></div>
 {% endblock %}
 {% block signatures %}<div class="in-sd">Thành phố Hồ Chí Minh, {{ q.updated_at|vn_long_date }}</div>

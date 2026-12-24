@@ -355,7 +355,7 @@ def _warehouse(session: Session) -> str | None:
 
 def make_purchase(session: Session, staff: User, read: dict, log: ZaloAgentLog, image: bytes) -> tuple[str, str]:
     from . import attachments, purchase_orders
-    from .config import DEFAULT_VAT_RATE
+    from .vat import current as vat_now
     from .schemas import PurchaseOrderIn, PurchaseOrderLineIn
     h = _section(read, 'hoa_don')
     lines = [x for x in (h.get('dong') if isinstance(h.get('dong'), list) else []) if isinstance(x, dict)][:60]
@@ -373,7 +373,7 @@ def make_purchase(session: Session, staff: User, read: dict, log: ZaloAgentLog, 
     for ln in lines:
         product = _match(session, supplier.code, ln)
         qty, cost = _qty(ln.get('sl')), _int(ln.get('don_gia'))
-        vat = _int(ln.get('thue')) if _int(ln.get('thue')) in (0, 5, 8, 10) else DEFAULT_VAT_RATE
+        vat = _int(ln.get('thue')) if _int(ln.get('thue')) in (0, 5, 8, 10) else vat_now()
         if product is None or qty is None or cost < 0:
             missing.append(dict(ten=str(ln.get('ten') or ln.get('ma') or '')[:200], sl=str(ln.get('sl') or ''), don_gia=cost))
             continue
