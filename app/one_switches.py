@@ -7,7 +7,7 @@ gửi xong báo lại (POST /ext/v1/sent-log): đã gửi / lỗi / bị chặn 
 - Chỉ có hiệu lực khi ONE quyết (TD_ONE_QUYET_NHAC + TD_ONE_URL + khóa, one_outbox.one_decides). Chưa nối ONE thì app
   gửi như cũ.
 - Hỏi ONE không được (mạng, khóa thiếu quyền): tin cho KHÁCH không gửi (an toàn hơn gửi sai); tin nội bộ cho giám đốc
-  (bản tin sáng) vẫn gửi.
+  (bản tin sáng) và tin giao dịch (xác nhận đơn, TRANSACTIONAL) vẫn gửi.
 - Nhớ câu trả lời 60 giây để một đợt nhiều tin chỉ hỏi một lần.
 - Báo tin đã gửi là việc phụ: lỗi thì ghi log rồi thôi, không làm hỏng việc gửi.
 """
@@ -20,9 +20,11 @@ from . import one_outbox
 log = logging.getLogger(__name__)
 CACHE = timedelta(seconds=60)
 INTERNAL = ('morning_brief', 'morning_brief_backup')
+# Tin giao dịch khách đang chờ (TUẤN 24/12/2026 duyệt): không hỏi được ONE thì vẫn gửi; chỉ giữ khi anh chủ động tắt ở ONE.
+TRANSACTIONAL = ('zns_order_confirm',)
 KIND = re.compile(r'^[a-z][a-z_]{0,39}$')
 REF = re.compile(r'[^A-Za-z0-9_.:-]')
-_cache = dict(at=None, value=None)
+_cache = dict(at=None, value=None, error='')
 
 
 def active() -> bool:
@@ -37,10 +39,12 @@ def _fetch(now) -> dict | None:
         raw = data.get('switches') if isinstance(data, dict) else None
         value = {k: v for k, v in raw.items() if isinstance(k, str) and KIND.match(k) and isinstance(v, bool)} \
             if isinstance(raw, dict) else None
+        error = ''
     except Exception as exc:  # noqa: BLE001 - hỏi ONE lỗi gì cũng coi như không hỏi được
-        log.warning('ONE công tắc tin: %s', type(exc).__name__ if not isinstance(exc, one_outbox.OneError) else exc)
+        error = str(exc) if isinstance(exc, one_outbox.OneError) else type(exc).__name__
+        log.warning('ONE công tắc tin: %s', error)
         value = None
-    _cache['at'], _cache['value'] = now, value
+    _cache['at'], _cache['value'], _cache['error'] = now, value, error[:120]
     return value
 
 
@@ -50,14 +54,15 @@ def allowed(kind: str, now: datetime | None = None) -> bool:
         return True
     switches = _fetch(now or datetime.now(timezone.utc))
     if switches is None:
-        return kind in INTERNAL  # không hỏi được ONE: chỉ tin nội bộ được gửi
+        return kind in INTERNAL or kind in TRANSACTIONAL  # không hỏi được ONE: chỉ tin nội bộ + tin giao dịch được gửi
     return switches.get(kind, False) is True  # loại ONE không biết: coi như tắt
 
 
 def reason_off(kind: str) -> str:
     """Câu ngắn cho người dùng app khi loại tin không được gửi."""
     if _cache['value'] is None:
-        return 'Không hỏi được Office AI ONE công tắc Tin gửi đi, tạm chưa gửi tin cho khách.'
+        why = f' ({_cache["error"]})' if _cache.get('error') else ''
+        return f'Không hỏi được Office AI ONE công tắc Tin gửi đi{why}, tạm chưa gửi tin cho khách.'
     return 'Anh đang tạm dừng loại tin này ở Office AI ONE (Khách hàng › Tin gửi đi).'
 
 

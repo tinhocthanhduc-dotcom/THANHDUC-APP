@@ -66,6 +66,7 @@ def test_switch_read_cached_unknown_off_and_unreachable_only_internal(one):
     later = t + timedelta(seconds=61)
     assert one_switches.allowed('zns_followup', later) is False    # không hỏi được ONE: không gửi khách
     assert one_switches.allowed('morning_brief', later) is True    # tin nội bộ vẫn gửi
+    assert one_switches.allowed('zns_order_confirm', later) is True  # 24/12: tin giao dịch xác nhận đơn vẫn gửi
     assert 'Không hỏi được' in one_switches.reason_off('zns_followup')
 
 

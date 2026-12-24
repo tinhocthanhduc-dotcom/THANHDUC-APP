@@ -438,3 +438,53 @@ def test_zalo_site_menu_has_oa_pages(client, db, zp):
     m = nav.site_menu(zp['sales'], '/zalo-oa/dot', None, site)
     oa = [i['href'] for g in m['groups'] if g['label'] == 'Zalo OA' for i in g['items']]
     assert oa == ['/zalo-oa/dot']
+
+
+# ---------- 24/12/2026: tin kẹt khi không hỏi được ONE ----------
+
+def test_order_confirm_sends_when_one_unreachable_but_followup_held_and_warned(db, zp, one):
+    from app import one_outbox, one_switches
+    p = zp
+    auto.set_switch(db, p['director'], 'DON_HANG', True)
+    auto.set_switch(db, p['director'], 'SUA_XONG', True)
+    _order(db, p, 'KTD-000001', NOW + timedelta(minutes=1), 'DB-26-00601')
+    t = _ticket(db, p, 'KTD-000001', 'DV-26-00601')
+    db.add(ServiceStep(ticket_id=t.id, action='repair_done', from_status='DANG_LAM', to_status='TAM_DUNG', actor_id=p['technician'].id,
+                       at=NOW + timedelta(minutes=1)))
+    db.commit()
+
+    def down(method, path, body=None, timeout=15):
+        raise one_outbox.OneError('ONE trả 401', 401)
+    mp = pytest.MonkeyPatch()
+    mp.setattr(one_outbox, '_request', down)
+    try:
+        one_switches._cache.update(at=None, value=None)
+        p['clock']['now'] = NOW + timedelta(minutes=2)
+        sender, notes = Sender(), Notes()
+        out = _run(db, p, sender, notes)
+        assert out['sent'] == 1 and sender.calls[0][0] == '684279'          # xác nhận đơn vẫn đi
+        ready = db.query(ZnsMessage).filter_by(kind='SUA_XONG').one()
+        assert ready.status == 'CHO' and 'Không hỏi được' in ready.error and 'ONE trả 401' in ready.error and notes == []
+        ready.created_at = NOW + timedelta(minutes=2)
+        db.commit()
+        # 31 phút sau vẫn kẹt: báo giám đốc một lần, kèm lý do; lượt sau không nhắn lại.
+        one_switches._cache.update(at=None, value=None)
+        p['clock']['now'] = NOW + timedelta(minutes=33)
+        _run(db, p, sender, notes)
+        assert len(notes) == 1 and 'quá 30 phút' in notes[0][0] and 'Không hỏi được' in notes[0][0]
+        assert notes[0][1].startswith('zns:ket:2026-12-16:')
+        one_switches._cache.update(at=None, value=None)
+        p['clock']['now'] = NOW + timedelta(minutes=50)
+        _run(db, p, sender, notes)
+        assert {m for _, m in notes} == {notes[0][1]}
+    finally:
+        mp.undo()
+    # ONE trả lời và anh chủ động tắt Xác nhận đơn: lúc đó mới giữ.
+    one_switches._cache.update(at=None, value=None)
+    one['switches'] = {'zns_followup': True, 'zns_order_confirm': False, 'zns_repair_done': True}
+    _order(db, p, 'KTD-000001', NOW + timedelta(minutes=51), 'DB-26-00602')
+    p['clock']['now'] = NOW + timedelta(minutes=52)
+    sender2 = Sender()
+    _run(db, p, sender2, Notes())
+    held = db.query(ZnsMessage).filter(ZnsMessage.params['ma_don'].astext == 'DB-26-00602').one()
+    assert held.status == 'CHO' and 'tạm dừng' in held.error and all(c[0] != '684279' for c in sender2.calls)

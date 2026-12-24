@@ -52,6 +52,7 @@ READY = 'SUA_XONG_CHO_TRA'
 HOI_THAM_HOUR = 9
 HOI_THAM_DAYS = (2, 3)      # 2 ngày sau hoàn thành; ngày 3 để bù khi máy chủ tắt
 LOOKBACK = timedelta(days=2)  # chỉ xếp tin cho việc mới, không quét lại lịch sử cũ
+STUCK = timedelta(minutes=30)  # tin chờ quá 30 phút trong giờ gửi thì báo giám đốc một lần (TUẤN 24/12/2026)
 EXPIRE = timedelta(days=3)    # tin chờ quá 3 ngày (vd dừng lâu) thì bỏ, khỏi gửi tin cũ
 PRODUCT_MAX = 90
 EVERY = 60
@@ -375,7 +376,24 @@ def send_queue(session: Session, cfg: ZaloOaConfig, now_fn, sender, notify) -> i
             oa._log(logged, oa.ONE_KIND[msg.kind], msg, 'failed', 'zalo_error')
         session.commit()
     one_switches.report(logged)
+    _warn_stuck(session, now_fn(), notify)
     return sent
+
+
+def _warn_stuck(session: Session, now: datetime, notify) -> None:
+    """Tin tự gửi nằm Chờ quá STUCK trong giờ gửi (vd không hỏi được ONE, công tắc ONE tắt): nhắn giám đốc một lần cho mỗi
+    lần kẹt (mốc theo tin kẹt lâu nhất), kèm lý do. Đang dừng tự gửi / đủ giới hạn ngày đã có tin báo riêng."""
+    if not oa.in_hours(now):
+        return
+    rows = list(session.scalars(select(ZnsMessage).where(ZnsMessage.batch_id.is_(None), ZnsMessage.status == 'CHO',
+                                                         ZnsMessage.created_at < now - STUCK).order_by(ZnsMessage.id)))
+    if not rows:
+        return
+    oldest = rows[0]
+    why = oldest.error or 'chưa rõ lý do, anh xem Nhật ký tin.'
+    since = oldest.created_at.astimezone(TZ)
+    notify(session, f'Có {len(rows)} tin ZNS tự gửi đang chờ quá 30 phút (lâu nhất từ {since:%H:%M}): {why}\n'
+                    'Xem ở Zalo OA › Nhật ký tin.', f'zns:ket:{since:%Y-%m-%d}:{oldest.id}')
 
 
 def run_once(session: Session, now_fn=None, sender=None, notify=None) -> dict:
