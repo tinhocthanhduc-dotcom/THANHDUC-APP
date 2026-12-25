@@ -6246,3 +6246,82 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .rq-type-seg { display: inline-flex; gap: 6px; }
 .rq-type-seg .btn { min-height: 40px; }
 .rq-type .hint { margin: 6px 0 0; }
+
+/* Chi phí phát sinh kế toán (25/12/2026, mẫu 2mJxGpdtCcBwzKPN5rNQDd): ô số = tab, trả theo người, duyệt tại dòng. */
+.cp-page .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 14px; }
+.cp-how { margin: -4px 0 12px; font-size: .9rem; color: var(--muted); }
+.cp-how summary { cursor: pointer; color: var(--accent); min-height: 32px; display: flex; align-items: center; width: max-content; }
+.cp-how p { margin: 4px 0 0; max-width: 75ch; }
+.cp-page small { display: block; color: var(--muted); font-size: .84rem; font-weight: 400; }
+.cp-pay { display: grid; grid-template-columns: 320px minmax(0, 1fr); column-gap: 14px; align-items: start; }
+.cp-pay > .cp-ppl-h, .cp-pay > .cp-person { grid-column: 1; background: var(--surface); border: 1px solid var(--line); border-top: 0; }
+.cp-ppl-h { margin: 0; padding: 12px 14px; font-size: 1rem; border-top: 1px solid var(--line) !important; border-radius: 12px 12px 0 0; }
+.cp-pay > .cp-person:last-of-type { border-radius: 0 0 12px 12px; }
+.cp-person { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 12px 14px; color: var(--text); text-decoration: none; min-height: 64px; }
+.cp-person:hover { background: var(--bg); }
+.cp-person.on { background: var(--info-bg); box-shadow: inset 4px 0 0 var(--info-solid); }
+.cp-person b { display: block; }
+.cp-av { width: 40px; height: 40px; border-radius: 50%; background: var(--tag); display: grid; place-items: center; font-weight: 700; color: var(--accent); }
+.cp-av.dt { border-radius: 10px; background: var(--warn-bg); color: var(--warn); }
+.cp-pa { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cp-pay { grid-template-rows: repeat(var(--cp-n, 1), auto) 1fr; }
+.cp-pane { grid-column: 2; grid-row: 1 / -1; padding: 0; overflow: hidden; margin: 0; }
+.cp-ph { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.cp-ph h2 { margin: 0; font-size: 1.1rem; }
+.cp-ph span { color: var(--muted); font-size: .9rem; }
+.cp-table { width: 100%; border-collapse: collapse; }
+.cp-table th { font-size: .8rem; color: var(--muted); text-align: left; font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.cp-table td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.cp-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cp-table .ck { width: 44px; text-align: center; }
+.cp-table input[type=checkbox], .cp-ap input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--info-solid); }
+.cp-table .d { white-space: nowrap; color: var(--muted); }
+.cp-table .c a { font-weight: 600; text-decoration: none; white-space: nowrap; }
+.cp-foot { display: grid; gap: 10px; padding: 12px 14px; background: var(--bg); }
+.cp-foot .fund-picker { margin: 0; }
+.cp-go { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+.cp-go label { display: grid; gap: 4px; font-weight: 700; font-size: .85rem; }
+.cp-go .btn-ok { margin-left: auto; min-height: 48px; padding: 0 20px; }
+.cp-filter { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.cp-filter .chip-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 22px; color: var(--text); text-decoration: none; }
+.cp-filter .chip-link.on { border-color: var(--info-solid); background: var(--info-bg); color: var(--info-solid); font-weight: 700; }
+.cp-ap { display: grid; grid-template-columns: 44px minmax(0, 1fr) 150px 230px; gap: 10px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.cp-ap > input[type=checkbox] { justify-self: center; }
+.cp-what b { display: block; }
+.cp-what a { font-weight: 600; text-decoration: none; }
+.cp-amt { text-align: right; font-size: 1.1rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cp-ap .ar-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; }
+.cp-ap .ar-acts form { margin: 0; }
+.cp-no { flex: 0 1 auto; }
+.cp-no[open] { flex: 1 1 100%; }
+.cp-no-btn { list-style: none; cursor: pointer; color: var(--bad); border: 1.5px solid var(--bad); background: transparent; min-height: 44px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: 12px; font-weight: 700; }
+.cp-no-btn::-webkit-details-marker { display: none; }
+.cp-no form { margin-top: 8px; text-align: left; }
+.cp-bulk { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 14px; background: var(--bg); margin: 0; }
+.cp-bulk .btn-ok:disabled { opacity: .45; cursor: not-allowed; }
+.cp-done td.c b { display: block; }
+@media (max-width: 900px) {
+  .cp-pay { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .cp-pane { grid-column: 1; grid-row: auto; margin: 8px; border-radius: 12px; }
+  .cp-pay > .cp-pane + .cp-person, .cp-pay > .cp-person.on { border-bottom: 0; }
+  .cp-pay > .cp-pane { border: 1px solid var(--line); }
+  .cp-ap { grid-template-columns: 36px minmax(0, 1fr) auto; align-items: start; }
+  .cp-ap .ar-acts { grid-column: 1 / -1; }
+  .cp-ap .ar-acts > form, .cp-ap .ar-acts > .cp-no { flex: 1 1 0; }
+  .cp-ap .ar-acts .btn-ok, .cp-no-btn { width: 100%; justify-content: center; min-height: 52px; }
+}
+@media (max-width: 640px) {
+  .cp-page .tiles.keep-phone { grid-template-columns: 1fr 1fr; }
+  .cp-pane .cp-table, .cp-pane .cp-table tbody { display: block; }
+  .cp-pane .cp-table thead { display: none; }
+  .cp-pane .cp-table tr { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 4px 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .cp-pane .cp-table td { display: block; border: 0; padding: 0; }
+  .cp-pane .cp-table td.ck { grid-row: 1 / 3; width: auto; text-align: left; }
+  .cp-pane .cp-table td.x { grid-column: 2; grid-row: 1; font-weight: 600; }
+  .cp-pane .cp-table td.num { grid-column: 3; grid-row: 1; }
+  .cp-pane .cp-table td.c { grid-column: 2; grid-row: 2; }
+  .cp-pane .cp-table td.c small { display: inline; margin-left: 4px; }
+  .cp-pane .cp-table td.d { grid-column: 3; grid-row: 2; text-align: right; font-size: .82rem; }
+  .cp-go .btn-ok { margin-left: 0; width: 100%; }
+  .cp-go label { flex: 1 1 100%; }
+}

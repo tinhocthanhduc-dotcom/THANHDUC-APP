@@ -193,7 +193,7 @@ def test_order_page_shows_internal_box_and_profit_only_to_finance(client, db, pe
     html = client.get(f'/don-ban/{o.id}').text
     assert 'data-order-profit' in html and 'Lãi thực tế' in html  # đợt 3 09/12: nhãn B
     html = client.get('/chi-phi-tho').text
-    assert 'Gửi hàng' in html and o.number in html and 'Giá vốn 60.000 · HĐ 10%' in html
+    assert 'Gửi hàng' in html and o.number in html and 'HĐ 10% · vốn 60.000' in html
 
 
 def test_dispatcher_adds_on_ticket_page_and_technician_delivery_screen(client, db, held):

@@ -1,29 +1,47 @@
 {% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}{% from '_payroll.jinja' import fund_picker %}
 {% block title %}Chi phí phát sinh{% endblock %}
-{% block main %}<div class="page-wide">
-{% call ui.page_head('Chi phí phát sinh', sub='Chi phí nội bộ ghi trên phiếu dịch vụ và đơn bán (mua ngoài không nhập kho, trả đối tác sửa, gửi hàng...). Khoản đã duyệt tính vào giá vốn đơn (chưa VAT). Kế toán duyệt trong hạn mức, trên mức giám đốc duyệt; gộp theo người nhận lập một phiếu chi. Ở đây chỉ trả lại tiền cho nhân viên đã tự trả hoặc trả đối tác, không phải hoàn tiền cho khách.') %}{% endcall %}
+{% block main %}<div class="page-wide cp-page">
+{% call ui.page_head('Chi phí phát sinh', sub='Trả lại tiền nhân viên đã tự ứng, hoặc trả đối tác. Không phải hoàn tiền cho khách.') %}{% endcall %}
+<details class="cp-how"><summary>Cách tính và ai duyệt</summary><p>Khoản đã duyệt tính vào giá vốn đơn (chưa VAT). Kế toán duyệt trong hạn mức, trên mức giám đốc duyệt. Gộp theo người nhận lập một phiếu chi.</p></details>
 {% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}">{{ error }}</p>{% endif %}
-{{ ui.list_tabs(tabs) }}
-<section class="card frame">
-{% set tones = dict(CHO_DUYET='cho', DA_DUYET='lam', DA_HOAN='xong', TU_CHOI='huy') %}
-{% macro line(r) %}{% set e=r.row %}<div><b>{{ r.technician }}</b> · <a href="{{ r.href }}">{{ r.ticket }}</a><span class="hr-sub">{{ r.customer }}</span><span class="hr-sub">{{ 'Công ty trả đối tác ' ~ e.place if e.payer=='DOI_TAC' else 'Người ghi tự trả bằng tiền riêng' }}</span></div>
-<div>{{ e.description }}<span class="hr-sub">{{ kinds[e.kind] }}{{ ' · ' ~ e.place if e.place and e.payer!='DOI_TAC' else '' }} · {{ e.created_at|service_short }}{% if photos.get(e.id) %} · <a href="/attachments/{{ photos[e.id] }}/file" target="_blank" rel="noopener">xem ảnh</a>{% endif %}</span>{% if e.note %}<span class="hr-sub">Ghi muộn: {{ e.note }}</span>{% endif %}{% if e.decision_note %}<span class="hr-sub">{{ e.decision_note }}</span>{% endif %}{% if r.cash %}<span class="hr-sub">Phiếu chi <a href="/thu-chi/{{ e.cash_doc_id }}">{{ r.cash }}</a></span>{% endif %}</div>
-<div><b class="hr-amount">{{ e.amount|money }}</b> đồng<span class="hr-sub">{{ 'Giá vốn ' ~ (e.cost|money) ~ ' · HĐ ' ~ e.vat_rate ~ '%' if e.vat_rate else 'Không hóa đơn' }}</span></div>{% endmacro %}
+{{ ui.tiles(tiles, keep_phone=true) }}
+{% macro photo(e) %}{% if photos.get(e.id) %} · <a href="/attachments/{{ photos[e.id] }}/file" target="_blank" rel="noopener">Xem ảnh</a>{% endif %}{% endmacro %}
+{% macro meta(e) %}{{ kinds[e.kind] }}{{ ' · ' ~ e.place if e.place and e.payer!='DOI_TAC' else '' }} · {{ 'Công ty trả đối tác' if e.payer=='DOI_TAC' else 'Tự trả' }} · {{ ('HĐ ' ~ e.vat_rate ~ '% · vốn ' ~ (e.cost|money)) if e.vat_rate else 'Không HĐ' }}{{ photo(e) }}{% endmacro %}
+{% macro notes(e) %}{% if e.note %}<small>Ghi muộn: {{ e.note }}</small>{% endif %}{% if e.decision_note %}<small>{{ e.decision_note }}</small>{% endif %}{% endmacro %}
 {% if tab=='cho-hoan' %}
-{% for g in groups %}<form method="post" action="/chi-phi-tho/hoan-tien" class="form expense-pay" data-expense-group="{{ g.technician_id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
-<div class="frame-group"><h2>{{ ('Đối tác ' if g.partner else '') ~ g.technician }}</h2><span class="fg-note">{{ g.rows|length }} khoản · {{ g.rows|sum(attribute='row.amount')|money }} đồng</span></div>
-{% for r in g.rows %}<article class="advance-row" id="cp-{{ r.row.id }}"><label class="chip"><input type="checkbox" name="expense_ids" value="{{ r.row.id }}" checked aria-label="Trả khoản {{ r.row.id }}"><span>Trả</span></label>{{ line(r) }}</article>{% endfor %}
-{{ fund_picker(funds, d.get('fund_code','')) }}<label>Ngày trả<input type="date" name="pay_date" value="{{ d.get('pay_date', pay_day) }}" required></label>
-<div class="action-bar"><button class="btn-ok">{{ 'Trả đối tác ' ~ g.technician if g.partner else 'Trả lại ' ~ g.technician }} · lập phiếu chi</button></div></form>
-{% else %}{{ ui.empty('Không có khoản nào chờ trả tiền.') }}{% endfor %}
-{% else %}
-{% for r in rows %}{% set e=r.row %}<article class="advance-row" id="cp-{{ e.id }}">{{ line(r) }}
-<div>{{ ui.badge({'CHO_DUYET':'Chờ duyệt','DA_DUYET':'Chờ trả tiền','DA_HOAN':'Đã trả tiền','TU_CHOI':'Từ chối'}[e.status], tones.get(e.status,'nhap')) }}</div>
-{% if e.status=='CHO_DUYET' and r.over_limit %}<div class="ar-acts"><span class="tag tone-warn" data-over-limit>{{ 'Khoản bạn ghi · chờ GĐ duyệt' if e.technician_id==user.id else 'Trên hạn mức · chờ GĐ duyệt' }}</span></div>
-{% elif e.status=='CHO_DUYET' %}<div class="ar-acts"><form method="post" action="/chi-phi-tho/{{ e.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ e.version }}"><button class="btn-ok">Duyệt</button></form>
-<details><summary class="btn btn-danger">Từ chối…</summary><form method="post" action="/chi-phi-tho/{{ e.id }}/tu-choi" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ e.version }}"><label>Lý do từ chối<textarea name="note" required minlength="3" maxlength="1000"></textarea></label>{{ ui.fill_chips(['Không có hóa đơn','Không thuộc đơn này','Ghi trùng'],'note') }}<button class="btn-danger">Từ chối</button></form></details></div>{% endif %}
-</article>{% else %}{{ ui.empty('Không có khoản nào.') }}{% endfor %}
-{% endif %}
-<div class="frame-foot"><span>{{ rows|length }} khoản</span><span>Tổng {{ total|money }} đồng</span></div>
+{% if groups %}<div class="cp-pay" style="--cp-n: {{ groups|length + 1 }}">
+<h2 class="cp-ppl-h">Người nhận tiền · {{ groups|length }}</h2>
+{% for g in groups %}<a class="cp-person{{ ' on' if g is sameas selected }}" href="/chi-phi-tho?tab=cho-hoan&amp;nguoi={{ g.key|urlencode }}#cp-pane" data-expense-group="{{ g.key }}"{% if g is sameas selected %} aria-current="true"{% endif %}><span class="cp-av{{ ' dt' if g.partner }}" aria-hidden="true">{{ 'ĐT' if g.partner else (g.technician.split()[-1][:1]|upper if g.technician else '?') }}</span><span class="cp-pn"><b>{{ g.technician }}</b><small>{{ 'Đối tác · ' if g.partner }}{{ g.rows|length }} khoản</small></span><b class="cp-pa">{{ g.total|money }} đ</b></a>
+{% if g is sameas selected %}<form method="post" action="/chi-phi-tho/hoan-tien" class="card cp-pane expense-pay" id="cp-pane" data-cp-pay><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="nguoi" value="{{ g.key }}">
+<div class="cp-ph"><h2>{{ ('Trả đối tác ' if g.partner else 'Trả lại ') ~ g.technician }}</h2><span>{{ g.rows|length }} khoản · {{ g.total|money }} đ</span></div>
+<table class="cp-table"><thead><tr><th class="ck"><input type="checkbox" checked data-cp-all aria-label="Chọn tất cả"></th><th>Ngày</th><th>Phiếu · khách</th><th>Nội dung</th><th class="num">Số tiền</th></tr></thead><tbody>
+{% for r in g.rows %}{% set e=r.row %}<tr id="cp-{{ e.id }}"><td class="ck"><input type="checkbox" name="expense_ids" value="{{ e.id }}" data-amount="{{ e.amount }}" checked aria-label="Trả khoản {{ e.description }}"></td><td class="d">{{ e.created_at|service_short }}</td><td class="c"><a href="{{ r.href }}">{{ r.ticket }}</a><small>{{ r.customer }}</small></td><td class="x">{{ e.description }}<small>{{ meta(e) }}</small>{{ notes(e) }}</td><td class="num"><b>{{ e.amount|money }}</b></td></tr>{% endfor %}
+</tbody></table>
+<div class="cp-foot">{{ fund_picker(funds, d.get('fund_code','')) }}<div class="cp-go"><label>Ngày trả<input type="date" name="pay_date" value="{{ d.get('pay_date', pay_day) }}" required></label><button class="btn-ok" data-cp-btn>Lập phiếu chi · <span data-cp-sum>{{ g.total|money }}</span> đ</button></div></div>
+</form>{% endif %}{% endfor %}
+</div>{% else %}<section class="card frame">{{ ui.empty('Không có khoản nào chờ trả tiền.') }}</section>{% endif %}
+{% elif tab=='cho-duyet' %}
+<section class="card frame cp-approve">
+{% if people|length > 1 %}<nav class="cp-filter chips" aria-label="Lọc theo người"><a class="chip-link{{ ' on' if not who }}" href="/chi-phi-tho?tab=cho-duyet">Tất cả · {{ rows|length }}</a>{% for p in people %}<a class="chip-link{{ ' on' if who==p.id }}" href="/chi-phi-tho?tab=cho-duyet&amp;nguoi={{ p.id }}">{{ p.name.split()[-1] if p.name else '?' }} · {{ p.n }}</a>{% endfor %}</nav>{% endif %}
+{% set ns = namespace(can=0) %}
+{% for r in shown %}{% set e=r.row %}<article class="cp-ap" id="cp-{{ e.id }}">
+{% if not r.over_limit %}{% set ns.can = ns.can + 1 %}<input type="checkbox" name="expense_ids" value="{{ e.id }}" form="cp-bulk" data-cp-pick aria-label="Chọn {{ e.description }}"><input type="hidden" name="v{{ e.id }}" value="{{ e.version }}" form="cp-bulk">{% else %}<span></span>{% endif %}
+<div class="cp-what"><b>{{ e.description }}</b><small>{{ r.technician }} · <a href="{{ r.href }}">{{ r.ticket }}</a> · {{ r.customer }}</small><small>{{ meta(e) }} · {{ e.created_at|service_short }}</small>{{ notes(e) }}</div>
+<b class="cp-amt">{{ e.amount|money }} đ</b>
+{% if r.over_limit %}<div class="ar-acts"><span class="tag tone-warn" data-over-limit>{{ 'Khoản bạn ghi · chờ GĐ duyệt' if e.technician_id==user.id else 'Trên hạn mức · chờ GĐ duyệt' }}</span></div>
+{% else %}<div class="ar-acts"><form method="post" action="/chi-phi-tho/{{ e.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ e.version }}"><button class="btn-ok">Duyệt</button></form>
+<details class="cp-no"><summary class="btn btn-ghost cp-no-btn">Từ chối</summary><form method="post" action="/chi-phi-tho/{{ e.id }}/tu-choi" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ e.version }}"><label>Lý do từ chối<textarea name="note" required minlength="3" maxlength="1000"></textarea></label>{{ ui.fill_chips(['Không có hóa đơn','Không thuộc đơn này','Ghi trùng'],'note') }}<button class="btn-danger">Từ chối</button></form></details></div>{% endif %}
+</article>{% else %}{{ ui.empty('Không có khoản nào chờ duyệt.') }}{% endfor %}
+{% if ns.can > 1 %}<form method="post" action="/chi-phi-tho/duyet-nhieu" id="cp-bulk" class="cp-bulk"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><button class="btn-ok" data-cp-bulk disabled>Duyệt <span data-cp-n>0</span> khoản đã chọn</button><span class="hint">Chỉ chọn được khoản trong hạn mức của bạn.</span></form>{% endif %}
+<div class="frame-foot"><span>{{ shown|length }} khoản</span><span>Tổng {{ shown|sum(attribute='row.amount')|money }} đồng</span></div>
 </section>
-</div>{% endblock %}
+{% else %}
+<section class="card frame"><div class="table-scroll" role="region" aria-label="Danh sách" tabindex="0"><table class="cp-table cp-done"><thead><tr><th>Ngày</th><th>Người nhận</th><th>Nội dung</th><th class="num">Số tiền</th><th>{{ 'Phiếu chi' if tab=='da-hoan' else 'Lý do' }}</th></tr></thead><tbody>
+{% for r in shown %}{% set e=r.row %}<tr id="cp-{{ e.id }}"><td class="d">{{ (e.paid_at or e.decided_at or e.created_at)|service_short }}</td><td class="c"><b>{{ r.payee }}</b>{% if r.payee != r.technician %}<small>Người ghi: {{ r.technician }}</small>{% endif %}</td><td class="x">{{ e.description }}<small><a href="{{ r.href }}">{{ r.ticket }}</a> · {{ r.customer }} · {{ kinds[e.kind] }}{{ photo(e) }}</small></td><td class="num"><b>{{ e.amount|money }}</b></td><td class="x">{% if r.cash %}<a href="/thu-chi/{{ e.cash_doc_id }}">{{ r.cash }}</a>{% else %}{{ e.decision_note or '—' }}{% endif %}</td></tr>
+{% else %}<tr><td colspan="5">{{ ui.empty('Không có khoản nào.') }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% call ui.list_foot(pager, 'khoản') %}Tổng {{ total|money }} đồng{% endcall %}
+</section>
+{% endif %}
+</div>
+<script src="{{ asset('chi-phi-tho.js') }}" defer></script>{% endblock %}
