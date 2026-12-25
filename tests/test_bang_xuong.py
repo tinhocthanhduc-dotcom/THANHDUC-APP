@@ -244,6 +244,7 @@ def test_technician_reports_repaired_then_kho_closes(client, db, workshop, make_
     service_login(client, kho)
     page = client.get(f'/dich-vu/{tid}').text
     assert 'báo sửa xong' in page and 'test in 20 trang' in page and 'id="workshop-repaired"' in page
+    assert 'Báo thay thợ' not in page and 'Bước tiếp · điều phối' in page  # thợ đã báo: kho/điều phối chốt Sửa xong
 
 
 def _agreed(db, p, make_user, tho, parts=()):

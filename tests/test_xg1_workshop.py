@@ -164,6 +164,9 @@ def test_dispatch_workshop_forms_primary_sequence_and_handover_ui(client,db,hold
     assert r.status_code==200,r.text
     db.refresh(t)
     assert t.quote_approved_at and 'id="workshop-repaired"' in r.text and 'Sửa xong' in r.text
+    # TUẤN 25/12/2026: thợ đang sửa báo sửa xong trên màn thợ; văn phòng chỉ có nút phụ Báo thay thợ.
+    assert 'Bước tiếp · thợ sửa (' in r.text and 'Sửa xong thì báo trên màn thợ' in r.text
+    assert 'class="btn btn-ghost next-primary"' in r.text and '>Báo thay thợ</button>' in r.text
     # Phương án A (TUẤN 27/10): kết quả 2 nút + lỗi · việc đã làm gập, không còn ô gõ cách xử lý.
     assert 'data-report-fold' in r.text and 'name="repair_result"' in r.text and 'name="fix"' not in r.text
     hand=custody.pending(db,eq.serial);custody.confirm(db,p['warehouse'],hand.id,hand.version)
