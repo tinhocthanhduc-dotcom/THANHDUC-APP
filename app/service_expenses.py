@@ -365,6 +365,12 @@ def counts(session):
     return dict(session.execute(select(ServiceExpense.status, func.count()).group_by(ServiceExpense.status)).all())
 
 
+def totals(session):
+    """{status: (số khoản, tổng tiền)} cho các ô số màn kế toán."""
+    return {s: (int(n), int(a or 0)) for s, n, a in session.execute(
+        select(ServiceExpense.status, func.count(), func.sum(ServiceExpense.amount)).group_by(ServiceExpense.status))}
+
+
 # ---------- Lãi đơn (chỉ GĐ/KT xem) ----------
 
 def _profit(session, kinds_ids, start, extra_pending):

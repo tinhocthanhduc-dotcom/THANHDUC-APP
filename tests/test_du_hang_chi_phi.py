@@ -258,11 +258,11 @@ def test_expense_screens(client, db, working, fund):
     assert client.get('/chi-phi-tho').status_code == 403
     service_login(client, p['finance'])
     html = client.get('/chi-phi-tho').text
-    assert 'Bánh răng' in html and 'Chờ duyệt <span>1</span>' in html
+    assert 'Bánh răng' in html and '<span class="t-label">Chờ duyệt</span><span class="t-n">1</span>' in html
     row = db.scalar(select(ServiceExpense))
     assert client.post(f'/chi-phi-tho/{row.id}/duyet', data=dict(csrf=csrf_of(html), version=row.version), follow_redirects=False).status_code == 303
     html = client.get('/chi-phi-tho?tab=cho-hoan').text
-    assert 'Trả lại ' in html and ' · lập phiếu chi' in html and 'Hoàn tiền' not in html
+    assert 'Trả lại ' in html and 'Lập phiếu chi · <span data-cp-sum>150.000</span> đ' in html and 'Hoàn tiền' not in html
     r = client.post('/chi-phi-tho/hoan-tien', data=dict(csrf=csrf_of(html), expense_ids=str(row.id), fund_code='TM', pay_date=DAY.isoformat()), follow_redirects=False)
     assert r.status_code == 303 and r.headers['location'].startswith('/thu-chi/')
     assert db.scalar(select(CashDoc).where(CashDoc.source_type == 'SERVICE_EXPENSE')).amount == 150000
@@ -290,3 +290,36 @@ def test_cho_anh_duyet_gathers_waiting_items(client, db, working):
     assert client.get('/cho-anh-duyet?nhom=kho').text.count('class="ap-row"') == 0
     service_login(client, p['technician'])
     assert client.get('/cho-anh-duyet', follow_redirects=False).status_code == 403
+
+
+def test_expense_page_redesign_bulk_approve_and_pay_by_person(client, db, working, fund):
+    """25/12/2026 thiết kế lại /chi-phi-tho: ô số = tab, duyệt nhiều khoản một lần (từng khoản kiểm hạn mức), trả theo người, Đã trả có link phiếu chi."""
+    p, t = working
+    a = spend(db, p, t, amount='40.000', description='Gửi xe')
+    b = spend(db, p, t, amount='60.000', description='Dây nguồn')
+    big = spend(db, p, t, amount='620.000', description='Bo nguồn')
+    db.commit()
+    service_login(client, p['finance'])
+    html = client.get('/chi-phi-tho').text
+    assert 'class="tiles keep-phone"' in html and '720.000 đ' in html
+    assert f'name="v{a.id}"' in html and f'name="v{big.id}"' not in html and 'data-over-limit' in html  # trên hạn mức: không có ô chọn
+    # Khoản trên hạn mức gửi kèm vẫn bị chặn riêng, hai khoản trong hạn mức được duyệt.
+    r = client.post('/chi-phi-tho/duyet-nhieu', data={'csrf': csrf_of(html), 'expense_ids': [str(a.id), str(b.id), str(big.id)],
+                                                    f'v{a.id}': a.version, f'v{b.id}': b.version, f'v{big.id}': big.version})
+    assert r.status_code == 409 and 'Đã duyệt 2 khoản, 1 khoản chưa duyệt' in r.text
+    db.expire_all()
+    assert [db.get(ServiceExpense, i).status for i in (a.id, b.id, big.id)] == ['DA_DUYET', 'DA_DUYET', 'CHO_DUYET']
+    html = client.get('/chi-phi-tho?tab=cho-hoan').text
+    assert 'id="cp-pane"' in html and html.count('class="cp-person') == 1 and 'Lập phiếu chi · <span data-cp-sum>100.000</span> đ' in html
+    key = f"NV_UNG-{p['technician'].id}"
+    assert f'nguoi={key}' in html
+    r = client.post('/chi-phi-tho/hoan-tien', data=dict(csrf=csrf_of(html), expense_ids=str(a.id), fund_code='TM', pay_date=DAY.isoformat(), nguoi=key),
+                    follow_redirects=False)
+    assert r.status_code == 303
+    html = client.get('/chi-phi-tho?tab=da-hoan').text
+    doc = db.scalar(select(CashDoc).where(CashDoc.source_type == 'SERVICE_EXPENSE'))
+    assert doc.amount == 40000 and f'href="/thu-chi/{doc.id}"' in html and 'Gửi xe' in html and 'Dây nguồn' not in html
+    # Còn khoản 60.000 chờ trả; người khác không gửi được nhiều khoản rỗng.
+    assert 'Lập phiếu chi · <span data-cp-sum>60.000</span> đ' in client.get(f'/chi-phi-tho?tab=cho-hoan&nguoi={key}').text
+    html = client.get('/chi-phi-tho').text
+    assert client.post('/chi-phi-tho/duyet-nhieu', data=dict(csrf=csrf_of(html))).status_code == 400
