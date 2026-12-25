@@ -106,6 +106,8 @@ class Settings(BaseSettings):
     # Chỉ tiêu doanh thu từng nhân viên kinh doanh do ONE chia (TUẤN 20/12/2026 "ONE chia, app QL nhận", app/one_chi_tieu.py):
     # cùng khóa ONE, cần quyền "Đọc chỉ tiêu ONE chia". Tháng đã có số ONE thì ô doanh thu riêng từng người khóa sửa tay.
     one_chi_tieu: bool = True
+    # Nhắn Zalo giám đốc khi ONE hỏng (TUẤN 25/12/2026, app/one_bao_hong.py): cùng khóa ONE, quyền "Đọc bản tin sáng".
+    one_bao_hong: bool = True
 
     # Tin nhắn Zalo Bot (TUẤN 05/11/2026). Trống thì webhook từ chối mọi yêu cầu.
     zalo_bot_token: str = ''
