@@ -23,6 +23,16 @@ SERVICE_TONE = {'MOI': 'cho', 'DA_GIAO': 'lam', 'DA_NHAN': 'lam', 'DA_HEN': 'lam
                 'TAM_DUNG': 'cho', 'HOAN_THANH': 'xong', 'DA_DONG': 'xong', 'KHONG_LAM_DUOC': 'huy', 'DA_HUY': 'huy'}
 
 
+def waiting_repairer(session, t):
+    """Máy ở xưởng, khách đã đồng ý, đã có thợ sửa và thợ chưa báo sửa xong: bước tiếp là của thợ."""
+    if session is None or not t.assignee_id or t.declined_at or t.quote_approved_at is None:
+        return False
+    if t.status != 'TAM_DUNG' or t.hold_reason != 'CHO_SUA_XUONG':
+        return False
+    from ..service_workshop import reported
+    return t.id not in reported(session, [t.id])
+
+
 def _service_next(t, names, session=None):
     """Bước tiếp của phiếu dịch vụ: (ai, việc). Chỉ để nhắc, không thay luật chuyển trạng thái.
     Có session thì phiếu HOAN_THANH nói đúng điều kiện tự đóng (AD1) còn thiếu."""
@@ -41,6 +51,9 @@ def _service_next(t, names, session=None):
     if t.status == 'CHO_LINH_KIEN':
         return 'kho', 'Cấp linh kiện cho thợ'
     if t.status == 'TAM_DUNG' and t.hold_reason == 'CHO_SUA_XUONG':
+        if waiting_repairer(session, t):
+            # TUẤN 25/12/2026: thợ đang sửa tự báo sửa xong trên màn thợ; văn phòng chỉ báo thay khi thợ quên.
+            return f'thợ sửa ({tho})', 'Sửa xong thì báo trên màn thợ (ảnh nghiệm thu + vuốt Sửa xong)'
         if t.declined_at or t.quote_approved_at:
             return 'điều phối', 'Sửa xong rồi giao thợ trả máy' if t.quote_approved_at else 'Giao thợ trả máy'
         return 'điều phối', 'Báo giá, hỏi khách đồng ý'
