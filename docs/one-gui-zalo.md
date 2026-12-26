@@ -3,12 +3,19 @@
 TUẤN 13/12/2026: nhắc nợ, nhắc mực, hỏi thăm sau sửa do **ONE quyết danh sách và giao Việc**; app này **chỉ là nơi gửi Zalo**.
 
 ## Luồng
-1. ONE soạn tin (AI làm thay). Anh xem ở ONE › AI làm thay, bấm **Gửi qua Zalo** cho từng tin (vẫn là anh duyệt từng tin).
+1. ONE soạn tin (AI làm thay). Anh xem ở ONE › AI làm thay, bấm **Gửi qua Zalo** cho từng tin. Từ 26/12/2026 anh có thể duyệt
+   một **quy tắc tự quyền gửi thật** cho tin nhắc nợ ở ONE (mặc định tắt); tin thuộc quy tắc đi cùng đường này, app không phân biệt.
 2. Vòng nền của app (cùng vòng báo điều phối, mỗi 2 phút) gọi `POST http://one-api:8000/ext/v1/outbox/take` với khóa ONE.
 3. Mỗi tin (id, mã khách, nội dung): app ghi dòng `one_outbox` rồi gửi qua Zalo Bot công ty vào chat riêng đã gắn với mã khách
    (cùng chỗ gắn ở Tin nhắn Zalo). Tin hiện trong hộp thư Zalo của app như tin gửi tay.
 4. App báo ONE `sent` / `no_chat` (khách chưa gắn Zalo, hoặc đã nhắn ngừng nhận tin) / `failed` (Zalo lỗi).
    `sent` → Việc ở ONE tự sang bước kế. `no_chat`, `failed` → tin quay lại anh ở ONE để tự gửi.
+
+## Khách phàn nàn hoặc xin ngừng → ONE tự dừng gửi
+Trước mỗi lần lấy tin, app gọi `POST /ext/v1/outbox/reactions` với các tin ONE (7 ngày gần nhất) mà sau đó khách nhắn lời phàn nàn,
+nói nhắc nhầm/sai số, hoặc xin ngừng nhận tin. Chỉ gửi mã tin và loại (`complaint`, `opt_out`), không gửi chữ hay tên khách.
+Danh sách rỗng vẫn gửi: quá 60 phút không thấy app báo thì quy tắc tự gửi ở ONE ngừng gửi. Báo lỗi (trừ ONE bản cũ trả 404) thì
+lượt đó không lấy tin mới. Nhận ra lời phàn nàn bằng từ khóa (`zalo_cong.HANDOFF`, `one_outbox.WRONG`) nên có thể sót.
 
 ## An toàn
 - Một tin ONE chỉ gửi **một lần** (id ONE là khóa chính `one_outbox`). ONE trả lại tin cũ thì app chỉ báo lại kết quả.
