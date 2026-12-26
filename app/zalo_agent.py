@@ -490,6 +490,8 @@ def _run(session: Session, system: str, question: str, tools: list, handlers: di
 def _brief(result: dict) -> str:
     if 'loi' in result:
         return 'Lỗi: ' + str(result['loi'])[:200]
+    if 'da_gui_nguyen_van' in result:
+        return 'ONE trả lời, gửi nguyên văn'
     if 'da_tao' in result:
         return 'Tạo ' + result['da_tao']
     for key in ('ket_qua', 'da_mua', 'hang_muc', 'phieu_dang_mo_theo_thu_tu'):
@@ -878,11 +880,24 @@ def _staff(session, chat, staff, msg, log):
         team_tools, team_handlers = tnc.build(session, staff, msg.text)
         tools += team_tools
         handlers.update(team_handlers)
+    from . import one_hoi
+    from_one, one_errors = [], []  # câu trả lời của ONE, gửi nguyên văn (TUẤN 26/12/2026)
+    ask_one = one_hoi.enabled(staff)
+    if ask_one:
+        tools.append(one_hoi.TOOL)
+        
+        def send_one(text):
+            from . import zalo_bot
+            from_one.append(text)
+            log.answer, log.result = '\n\n'.join(from_one), 'TRA_LOI'  # ghi trước khi gửi: AI hỏng lượt sau thì không báo "chưa trả lời được"
+            zalo_bot.send_text(session, chat, text, None, one_hoi.KIND)
+        handlers['hoi_one'] = one_hoi.handler(send_one, one_errors)
     roles = ', '.join(staff.roles)
     abilities = (['tồn kho' + (', giá bán' if rights['price'] else '')] + (['giá gói sửa theo model'] if repair_ok else [])
                  + (['lên đơn nháp'] if rights['draft'] else [])
                  + (['lên phiếu dịch vụ nháp'] if ticket_ok else []) + (['soạn tin gửi khách'] if message_ok else [])
-                 + zalo_tra_cuu.labels(zalo_tra_cuu.rights(staff)) + (tnc.ABILITIES if team else []))
+                 + zalo_tra_cuu.labels(zalo_tra_cuu.rights(staff)) + (tnc.ABILITIES if team else [])
+                 + ([one_hoi.ABILITY] if ask_one else []))
     system = STAFF_PROMPT.format(
         today=_now().strftime('%d/%m/%Y'), name=staff.full_name, roles=roles, abilities=', '.join(abilities),
         price_rule=('Được nói giá bán danh mục (chưa VAT).' if rights['price'] else 'Không nói giá bán hàng hóa.')
@@ -890,11 +905,15 @@ def _staff(session, chat, staff, msg, log):
         draft_rule=DRAFT_RULE if rights['draft'] else '- Không lên đơn. Nhờ lên đơn thì bảo nhắn kinh doanh.\n',
         ticket_rule=TICKET_RULE if ticket_ok else '- Không lên phiếu dịch vụ. Nhờ lên phiếu thì bảo nhắn điều phối.\n',
         message_rule=(MESSAGE_RULE if message_ok else '- Không soạn tin gửi khách.\n')
-        + (tnc.RULE.format(today=_now().strftime('%d/%m/%Y')) if team else ''))
+        + (tnc.RULE.format(today=_now().strftime('%d/%m/%Y')) if team else '') + (one_hoi.RULE if ask_one else ''))
     if engine != 'api':  # Codex/Claude trên Z2 chậm hơn API (20–60 giây): báo trước để người hỏi khỏi tưởng bot treo
         from . import zalo_bot
         zalo_bot.send_text(session, chat, Z2_WAIT_TEXT, None, 'tro_ly')
-    answer = _run(session, system, tnc.question(session, chat, msg) if team else msg.text, tools, handlers, log, engine) or FAIL_TEXT
+    answer = _run(session, system, tnc.question(session, chat, msg) if team else msg.text, tools, handlers, log, engine)
+    if ask_one:
+        answer = one_hoi.rest(from_one, one_errors, answer)
+    if not answer and not from_one:
+        answer = FAIL_TEXT
     if 'order' in state:
         log.order_id, log.result, log.need_pick = state['order'].id, 'DON_NHAP', '; '.join(state['picks'])
         if state['order'].number not in answer:
@@ -910,7 +929,11 @@ def _staff(session, chat, staff, msg, log):
             answer += f"\nMở để xem lại và gửi: {link}"
     else:
         log.result = 'TRA_LOI'
-    _reply(session, chat, log, answer)
+    if answer.strip():
+        _reply(session, chat, log, answer)
+        if from_one:
+            log.answer = '\n\n'.join([*from_one, answer.strip()])
+    session.commit()
 
 
 def _customer(session, chat, customer, msg, log, cfg_row):

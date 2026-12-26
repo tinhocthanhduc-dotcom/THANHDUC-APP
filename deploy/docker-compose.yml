@@ -52,6 +52,8 @@ services:
       # Chỉ tiêu doanh thu từng nhân viên do ONE chia (ADR-0009 ONE chỗ 1).
       TD_ONE_CHI_TIEU: ${TD_ONE_CHI_TIEU:-true}
       TD_ONE_BAO_HONG: ${TD_ONE_BAO_HONG:-true}
+      # Giám đốc hỏi ONE qua Zalo (app/one_hoi.py); false là tắt.
+      TD_ONE_HOI: ${TD_ONE_HOI:-true}
     networks:
       default:
       # Mạng riêng cho ONE: chỉ có api (tên thanhduc-api), không có db; ONE gọi http://thanhduc-api:8000/one/v1.

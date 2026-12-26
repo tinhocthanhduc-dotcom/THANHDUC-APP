@@ -56,6 +56,11 @@ Chỉ có hiệu lực khi đã có `TD_ONE_URL` + `TD_ONE_OUTBOX_KEY` (chưa n�
 Bản tin sáng ONE cần thêm quyền: ONE › App kết nối › app Bán hàng › Đổi quyền, tick **Đọc bản tin sáng để gửi Zalo cho giám đốc**
 (`reports.read`, ONE-158). Chưa tick thì app gửi bản của app kèm dòng "ONE chưa có bản tin sáng hôm nay".
 
+**Giám đốc hỏi ONE qua Zalo** (`app/one_hoi.py`, ONE-228): giám đốc nhắn trợ lý Zalo câu tổng hợp như "tháng này ai nợ nhiều nhất",
+trợ lý gọi `POST /ext/v1/ask` và app gửi **nguyên văn** câu trả lời của ONE; AI không thấy số, tên khách. Không có lãi, giá vốn.
+Cần ONE bản có §152 và quyền **Hỏi ONE thay giám đốc qua Zalo** (`answers.read`) ở ONE › App kết nối › app Bán hàng › Đổi quyền.
+Chưa tích thì trợ lý nói cần tích quyền, các câu khác vẫn như cũ. Tắt hẳn: `TD_ONE_HOI=false`.
+
 Luôn áp dụng (bật hay không): khách vừa nhận (hoặc đang được gửi) tin ONE qua Zalo trong 7 ngày thì không lên đợt ZNS nào,
 và tin ZNS của khách đó trong đợt đang gửi bị bỏ (cùng luật 1 tin/7 ngày).
 
