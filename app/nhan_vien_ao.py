@@ -52,7 +52,7 @@ AGENTS = {
                                   recent_days=90, repeat_count=3, repeat_days=60, zalo=True)),
     'TRUONG_NHOM': dict(name='Trưởng nhóm AI', what='Chia mỗi việc cho một người kèm hạn, xếp 3 việc làm tiếp, nhắc và báo lên khi treo, đổi thợ khi quá tải',
                         defaults=dict(overload=8, gap=3, reassign=True, undo_minutes=10, times=['07:45', '13:30'],
-                                      chat=True, summary='17:15', alert_overload=True)),
+                                      chat=True, summary='17:15', alert_overload=True, dp_main=None, dp_backup=None)),
     # Nhân sự AI (TUẤN duyệt 15/11/2026): xem app/nhan_su_ai.py. Chỉ đọc chấm công, KPI, hoa hồng, lương rồi nhắn; không sửa số.
     'NHAN_SU': dict(name='Nhân sự AI', what='Nhắc quên vào ca, báo giám đốc đi trễ về sớm, gửi KPI và hoa hồng tạm tính mỗi tuần, soát bảng lương trước kỳ',
                     defaults=dict(remind_at='07:45', report_times=['08:30', '17:45'], weekly_day=5, weekly_time='17:00',
@@ -62,7 +62,8 @@ AGENTS = {
                     defaults=dict(times=['08:30', '13:45', '17:45'])),
 }
 # Mốc tin của nhân viên AI gửi giám đốc theo giờ: gắn loại để Tin gộp giám đốc giữ lại (tin gấp không có ở đây).
-MARK_KINDS = (('nsa-cc:', 'nhan_su_bao'), ('nsa-dung:', 'dung_app'), ('tn-cuoi:', 'tom_tat_doi'), ('txn:', 'tu_xac_nhan'))
+MARK_KINDS = (('nsa-cc:', 'nhan_su_bao'), ('nsa-dung:', 'dung_app'), ('tn-cuoi:', 'tom_tat_doi'), ('txn:', 'tu_xac_nhan'),
+              ('tn-gd:', 'tn_bao_gd'))   # 26/12/2026: báo giám đốc việc trễ quá 1 ngày đi qua Tin gộp
 MODES = {'TU_LAM': 'Tự làm', 'CHAY_THU': 'Chạy thử'}
 ACTIONS = {'GIAO': 'Đã giao', 'CHAY_THU': 'Chạy thử', 'BO_QUA': 'Bỏ qua', 'NHAC': 'Đã nhắc', 'BAO': 'Đã báo',
            'HOAN_TAC': 'Hoàn tác', 'CAI_DAT': 'Đổi cài đặt', 'DOI_NGUOI': 'Đổi người', 'DOC_TIN': 'Đọc tin Zalo', 'LENH': 'Lệnh giám đốc'}
@@ -129,6 +130,21 @@ def _times(raw) -> list[str]:
     return sorted(set(out))
 
 
+def dispatchers(session) -> list[User]:
+    """Người có vai Điều phối đang làm (chọn người nhận tin điều phối)."""
+    return [u for u in session.scalars(select(User).where(User.active.is_(True), User.username != SYSTEM_USERNAME).order_by(User.full_name))
+            if 'dispatcher' in (u.roles or [])]
+
+
+def _dispatcher(session, raw, label):
+    raw = str(raw or '').strip()
+    if not raw:
+        return None
+    if not raw.isdecimal() or int(raw) not in {u.id for u in dispatchers(session)}:
+        raise BusinessError('VALIDATION', f'{label}: chọn một người có vai Điều phối.')
+    return int(raw)
+
+
 def save(session, user, code: str, form) -> VirtualAgent:
     """form: dict-like từ trang cài đặt. Chỉ giám đốc. Ghi nhật ký CAI_DAT."""
     _director(user)
@@ -177,6 +193,8 @@ def save(session, user, code: str, form) -> VirtualAgent:
                               reassign=str(get('reassign') or '') == '1', times=_times(get('times')),
                               chat=str(get('chat') or '') == '1', alert_overload=str(get('alert_overload') or '') == '1',
                               summary=(_times(get('summary')) or [''])[0] if str(get('summary') or '').strip() else '')
+                main, backup = _dispatcher(session, get('dp_main'), 'Người nhận tin điều phối'), _dispatcher(session, get('dp_backup'), 'Người nhận thay')
+                config.update(dp_main=main, dp_backup=backup if main and backup != main else None)
             elif code == 'NHAN_SU':
                 one = lambda key: _times(get(key))[0]  # noqa: E731
                 config.update(remind_at=one('remind_at') if str(get('remind_at') or '').strip() else '',

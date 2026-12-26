@@ -44,7 +44,7 @@ def _page(request, session, user, ngay='', loai='', trang='', so='', luu='', err
                   modes=nva.MODES, actions=nva.ACTIONS, kinds=nva.KIND_LABELS, dispatch_kinds=nva.DISPATCH_KINDS,
                   priorities=nva.PRIORITY_LABELS, stats=nva.today_stats(session), counts=counts, total=total, entries=entries,
                   trial=nva.trial_results(session, entries), names=names, p=p, tabs=tabs, day=day, ngay=ngay, loai=loai, luu=luu,
-                  error=error, open_code=open_code, zalo=nva._zalo_ready(), status=status)
+                  error=error, open_code=open_code, zalo=nva._zalo_ready(), status=status, dispatchers=nva.dispatchers(session))
 
 
 @router.get('/nhan-vien-ao')

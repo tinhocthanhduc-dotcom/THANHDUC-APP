@@ -38,13 +38,44 @@ def working_now(session, now) -> bool:
     return session.get(AttendanceHoliday, local.date()) is None
 
 
-def recipients(session) -> list[tuple[User, ZaloChat]]:
+def all_dispatchers(session) -> list[tuple[User, ZaloChat]]:
     out = []
     for user, chat in session.execute(select(User, ZaloChat).join(ZaloChat, ZaloChat.user_id == User.id)
                                       .where(User.active.is_(True), ZaloChat.chat_type == 'PRIVATE').order_by(User.id, ZaloChat.id)):
         if 'dispatcher' in user.roles and all(u.id != user.id for u, _ in out):
             out.append((user, chat))
     return out
+
+
+def on_shift(session, user_id: int, now=None) -> bool:
+    """Đã chấm công vào ca hôm nay và chưa chấm ra (giờ Việt Nam)."""
+    from datetime import datetime, time
+    from .models import AttendancePunch
+    now = now or service_tickets._now()
+    start = datetime.combine(now.astimezone(TZ).date(), time(0), TZ)
+    last = session.scalar(select(AttendancePunch.kind).where(AttendancePunch.user_id == user_id, AttendancePunch.at >= start,
+                                                             AttendancePunch.at <= now).order_by(AttendancePunch.at.desc(), AttendancePunch.id.desc()).limit(1))
+    return last == 'IN'
+
+
+def route(session) -> tuple[int | None, int | None]:
+    """(người điều phối chính, người nhận thay) cài ở Trưởng nhóm AI (TUẤN duyệt 26/12/2026). Trống = mọi người điều phối."""
+    from . import nhan_vien_ao as nva
+    c = nva.cfg(nva.rows(session)['TRUONG_NHOM'])
+    main, backup = c.get('dp_main'), c.get('dp_backup')
+    return (int(main) if main else None), (int(backup) if backup else None)
+
+
+def recipients(session, now=None) -> list[tuple[User, ZaloChat]]:
+    """Người nhận tin điều phối. Có người chính: chỉ người chính; người chính chưa vào ca thì người nhận thay (nếu có)."""
+    out = all_dispatchers(session)
+    main, backup = route(session)
+    by_id = {u.id: (u, c) for u, c in out}
+    if main not in by_id:
+        return out
+    if backup in by_id and backup != main and not on_shift(session, main, now):
+        return [by_id[backup]]
+    return [by_id[main]]
 
 
 def _place(session, t):
@@ -117,7 +148,7 @@ def run_once(session, now=None, sender=None) -> int:
     now = now or service_tickets._now()
     if not working_now(session, now):
         return 0
-    people = recipients(session)
+    people = recipients(session, now)
     if not people:
         return 0
     todo = events(session, now)
