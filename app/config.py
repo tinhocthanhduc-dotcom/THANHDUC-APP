@@ -108,6 +108,8 @@ class Settings(BaseSettings):
     one_chi_tieu: bool = True
     # Nhắn Zalo giám đốc khi ONE hỏng (TUẤN 25/12/2026, app/one_bao_hong.py): cùng khóa ONE, quyền "Đọc bản tin sáng".
     one_bao_hong: bool = True
+    # Giám đốc hỏi ONE qua Zalo (TUẤN 26/12/2026, app/one_hoi.py): cùng khóa ONE, quyền "Hỏi ONE thay giám đốc".
+    one_hoi: bool = True
 
     # Tin nhắn Zalo Bot (TUẤN 05/11/2026). Trống thì webhook từ chối mọi yêu cầu.
     zalo_bot_token: str = ''
