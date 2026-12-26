@@ -29,7 +29,7 @@ from .config import get_settings
 from .db import get_session
 from .errors import BusinessError
 from .models import (AiKey, Customer, CustomerOpeningDebt, CustomerPhone, CustomerSite, SalesRefund, ServiceLine, OneTombstone, Product, Quote, QuoteLine,
-                     SalesDelivery, SalesDeliveryLine, SalesOrder, SalesOrderLine, SalesReceipt, SalesReturn, ServiceStep,
+                     SalesDelivery, SalesDeliveryLine, SalesOrder, SalesOrderLine, SalesReceipt, SalesReturn, RepairQuoteVersion, ServiceStep,
                      ServiceTicket, StockBalance, StockLedger, StockMinLevel, Warehouse)
 
 router = APIRouter(prefix='/one/v1', tags=['Office AI ONE (chỉ đọc)'])
@@ -549,6 +549,65 @@ def service_tickets(updated_since: str | None = None, cursor: str | None = None,
                 lines=tlines.get(t.id, []), created_at=_iso(t.created_at), updated_at=_iso(t.updated_at)))
         return _out(items, nxt)
     return _serve(session, key, '/service-tickets', dict(updated_since=updated_since, cursor=bool(cursor), limit=lim), build)
+
+
+# ---------- service-jobs (ảnh chụp phiếu đang mở) ----------
+
+TICKET_OPEN = ('MOI', 'DA_GIAO', 'DA_NHAN', 'DA_HEN', 'DANG_LAM', 'CHO_LINH_KIEN', 'TAM_DUNG')
+READY_HOLD = 'SUA_XONG_CHO_TRA'
+READY_ACTIONS = ('repair_done', 'quote_decline')
+
+
+@router.get('/service-jobs')
+def service_jobs(cursor: str | None = None, limit: str | None = None,
+                 key: AiKey = Depends(read_key), session: Session = Depends(get_session)):
+    """Phiếu dịch vụ chưa xong, kể cả chưa có tiền: đang chờ gì, hẹn khi nào. Không trả triệu chứng, ghi chú, liên hệ,
+    link báo giá. Phiếu xong/đóng/hủy không có ở đây (tiền xem /service-tickets)."""
+    cur, lim = decode_cursor(cursor, 1), _limit(limit)
+    if cur is not None and not isinstance(cur[0], int):
+        raise BusinessError('BAD_CURSOR', 'cursor không đúng; dùng nguyên giá trị next_cursor đã nhận.', status=422)
+
+    def build():
+        t = ServiceTicket
+        cols = (t.id, t.number, t.customer_code, t.kind, t.status, t.hold_reason, t.assignee_id, t.serial, t.appointment_at,
+                t.due_at, t.promised_return_on, t.declined_at, t.quote_approved_at, t.counter_intake, t.created_at, t.updated_at)
+        stmt = select(*cols).where(t.status.in_(TICKET_OPEN), _real_customer(t.customer_code))
+        if cur is not None:
+            stmt = stmt.where(t.id > cur[0])
+        rows = list(session.execute(stmt.order_by(t.id).limit(lim + 1)))
+        more = len(rows) > lim
+        rows = rows[:lim]
+        ids = [r.id for r in rows]
+        quotes = {}
+        if ids:
+            v = RepairQuoteVersion
+            # Lần gửi mới nhất đang chờ khách; bản chụp chỉ lấy đúng số tiền khách phải trả.
+            for q in session.execute(select(v.ticket_id, v.no, v.sent_at, v.valid_until, v.opened_count,
+                                            v.snapshot['chosen']['total'].as_float().label('total')).where(
+                    v.ticket_id.in_(ids), v.status == 'CHO', v.sent_at.is_not(None)).order_by(v.no)):
+                quotes[q.ticket_id] = q
+        ready_ids = [r.id for r in rows if r.status == 'TAM_DUNG' and r.hold_reason == READY_HOLD]
+        ready = {}
+        if ready_ids:
+            ready = dict(session.execute(select(ServiceStep.ticket_id, func.max(ServiceStep.at)).where(
+                ServiceStep.ticket_id.in_(ready_ids), ServiceStep.action.in_(READY_ACTIONS)).group_by(ServiceStep.ticket_id)).all())
+        items = []
+        for r in rows:
+            q = quotes.get(r.id)
+            waiting = r.id in ready_ids
+            items.append(dict(
+                external_id=str(r.id), number=r.number, customer_external_id=r.customer_code, kind=r.kind, status_raw=r.status,
+                hold_reason=r.hold_reason or None, staff_external_id=_sid(r.assignee_id), equipment_external_id=r.serial,
+                counter_intake=r.counter_intake, appointment_at=_iso(r.appointment_at), due_at=_iso(r.due_at),
+                promised_return_on=_day(r.promised_return_on), quote_approved_at=_iso(r.quote_approved_at),
+                quote=dict(no=q.no, sent_at=_iso(q.sent_at), valid_until=_day(q.valid_until), opened=bool(q.opened_count),
+                           total_with_vat=_int(q.total)) if q else None,
+                ready=waiting, ready_since=_iso(ready.get(r.id) or r.updated_at) if waiting else None,
+                repaired=r.declined_at is None if waiting else None,
+                created_at=_iso(r.created_at), updated_at=_iso(r.updated_at)))
+        nxt = encode_cursor(rows[-1].id) if more and rows else None
+        return _out(items, nxt)
+    return _serve(session, key, '/service-jobs', dict(cursor=bool(cursor), limit=lim), build)
 
 
 # ---------- receipts (Báo thu) ----------

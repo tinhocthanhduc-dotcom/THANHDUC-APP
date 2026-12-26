@@ -145,10 +145,10 @@ def test_tai_chinh_can_quyen_one_finance(client, db, report_people):
     assert ai_agent.AGENTS['one']['scopes'] == ('one_read', 'one_cost', 'one_finance')
 
 
-def test_30_duong_get_va_chi_get(client, db, report_people):
+def test_31_duong_get_va_chi_get(client, db, report_people):
     from app.one_api import router
     paths = sorted(r.path for r in router.routes)
-    assert len(paths) == 30 and {'/one/v1' + x for x in MORE + FINANCE} <= set(paths)
+    assert len(paths) == 31 and {'/one/v1' + x for x in MORE + FINANCE} <= set(paths)
     assert all(r.methods == {'GET'} for r in router.routes)
 
 

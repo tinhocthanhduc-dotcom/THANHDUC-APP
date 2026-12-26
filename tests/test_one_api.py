@@ -8,14 +8,14 @@ from sqlalchemy import event, select, text
 
 from app import ai_agent, finance_reports, one_api
 from app.config import get_settings
-from app.models import (AuditLog, Customer, CustomerOpeningDebt, CustomerPhone, Product, Quote, QuoteLine, SalesDelivery,
+from app.models import (AuditLog, RepairQuoteVersion, ServiceStep, Customer, CustomerOpeningDebt, CustomerPhone, Product, Quote, QuoteLine, SalesDelivery,
                         SalesDeliveryLine, SalesOrder, SalesOrderLine, SalesReceipt, SalesReturn, ServiceTicket, StockBalance,
                         StockDoc, StockLedger, StockMinLevel, StockReservation, Warehouse)
 
-BASE = ('/meta', '/customers', '/products', '/product-costs', '/quotes', '/orders', '/service-tickets', '/receipts',
-        '/receivables', '/inventory', '/deleted')
+BASE = ('/meta', '/customers', '/products', '/product-costs', '/quotes', '/orders', '/service-tickets', '/service-jobs',
+        '/receipts', '/receivables', '/inventory', '/deleted')
 LISTS = BASE[1:]
-# Đủ 30 đường: 11 chính + 6 bổ sung + 13 tài chính (tests/test_one_api_more.py kiểm số liệu của 19 đường sau).
+# Đủ 31 đường: 12 chính + 6 bổ sung + 13 tài chính (tests/test_one_api_more.py kiểm số liệu của 19 đường sau).
 PATHS = BASE + ('/staff', '/kpi-targets', '/equipment', '/contracts', '/ink-calls', '/quick-quotes',
                 '/suppliers', '/purchase-orders', '/supplier-payments', '/payables', '/funds', '/cash-categories', '/cash-docs',
                 '/service-expenses', '/stock-movements', '/pl-monthly', '/day-closings', '/payroll-monthly', '/commissions')
@@ -266,6 +266,39 @@ def test_tham_so_sai(client, db, make_user):
         r = client.get('/one/v1/customers', headers=h, params={'cursor': bad})
         assert r.status_code == 422 and r.json()['error'] == 'BAD_CURSOR', bad
     r = client.get('/one/v1/receivables', headers=h, params={'cursor': 'abc.def'})
+    assert r.status_code == 422 and r.json()['error'] == 'BAD_CURSOR'
+
+
+def test_service_jobs_phieu_dang_mo(client, db, make_user):
+    gd, h, ids = _data(db, make_user)
+    mk = lambda n, **kw: ServiceTicket(number=f'DV-26-1000{n}', customer_code=kw.pop('customer_code', 'KTD-0002'), kind='MANG_VE',
+                                       symptom='kẹt giấy', assignee_id=gd.id, created_by=gd.id, **kw)
+    cho = mk(1, status='TAM_DUNG', hold_reason='CHO_SUA_XUONG', promised_return_on=date(2026, 12, 9), status_reason='ghi chú riêng')
+    xong = mk(2, status='TAM_DUNG', hold_reason='SUA_XONG_CHO_TRA')
+    tra = mk(3, status='TAM_DUNG', hold_reason='SUA_XONG_CHO_TRA', declined_at=T0)
+    huy, thu = mk(4, status='DA_HUY'), mk(5, status='DA_NHAN', customer_code='KTD-0009')
+    db.add_all([cho, xong, tra, huy, thu])
+    db.flush()
+    snap = dict(chosen=dict(total=790000), items=[dict(name='Chị Lan')])
+    db.add_all([RepairQuoteVersion(ticket_id=cho.id, no=1, token='bimat1', status='THAY_THE', snapshot=snap, valid_until=date(2026, 12, 8),
+                                   sent_at=T0, created_by=gd.id),
+                RepairQuoteVersion(ticket_id=cho.id, no=2, token='bimat2', snapshot=dict(chosen=dict(total=650000)), opened_count=1,
+                                   valid_until=date(2026, 12, 10), sent_at=T0 + timedelta(days=1), created_by=gd.id),
+                RepairQuoteVersion(ticket_id=xong.id, no=1, token='bimat3', snapshot=snap, valid_until=date(2026, 12, 8),
+                                   created_by=gd.id)])  # chưa gửi khách
+    for t, action, day in ((xong, 'repair_done', 2), (xong, 'note', 5), (tra, 'quote_decline', 3)):
+        db.add(ServiceStep(ticket_id=t.id, action=action, to_status='TAM_DUNG', actor_id=gd.id, at=T0 + timedelta(days=day)))
+    db.commit()
+    items, _ = _all(client, h, '/service-jobs', limit=1)
+    got = {x['number']: x for x in items}
+    assert set(got) == {'DV-26-00002', 'DV-26-10001', 'DV-26-10002', 'DV-26-10003'}  # bỏ phiếu xong, hủy, khách thử
+    a, b, c = (got[f'DV-26-1000{n}'] for n in (1, 2, 3))
+    assert a['quote']['no'] == 2 and a['quote']['total_with_vat'] == 650000 and a['quote']['opened'] is True
+    assert a['quote']['valid_until'] == a['promised_return_on'][:8] + '10' and a['ready'] is False and a['ready_since'] is None
+    assert b['quote'] is None and b['ready'] and b['repaired'] is True and b['ready_since'].startswith('2026-12-03')
+    assert c['repaired'] is False and c['ready_since'].startswith('2026-12-04')
+    assert 'bimat' not in str(items) and 'Chị Lan' not in str(items) and 'ghi chú' not in str(items)
+    r = client.get('/one/v1/service-jobs', headers=h, params={'cursor': one_api.encode_cursor('x')})
     assert r.status_code == 422 and r.json()['error'] == 'BAD_CURSOR'
 
 

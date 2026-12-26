@@ -4,7 +4,7 @@ TUẤN 11/12/2026, theo tài liệu "Yêu cầu kỹ thuật: API dữ liệu b�
 thẳng database qua view `one_export.*` (role `one_reader`). View và role cũ **chưa xóa**: chạy song song tới khi ONE
 chuyển hẳn sang cổng.
 
-Code: `app/one_api.py` (11 đường chính), `app/one_api_more.py` (6 đường bổ sung + 13 đường tài chính).
+Code: `app/one_api.py` (12 đường chính), `app/one_api_more.py` (6 đường bổ sung + 13 đường tài chính).
 Test: `tests/test_one_api.py`, `tests/test_one_api_more.py`. Migration: `0126_cong_one.py`.
 
 ## Bật cổng trên Z2
@@ -76,6 +76,7 @@ Tham số: `updated_since` (ISO có múi giờ, tùy chọn), `limit` (1–1000,
 | `/quotes` | tăng dần | số, khách, `status`, hạn, tiền, `lead_source`, `campaign_code`, `lead_ref`, `replaced_by_external_id`, `staff_external_id` (người tạo), `order_external_id`, `lines[]` |
 | `/orders` | tăng dần | số, khách, báo giá, trạng thái, các mốc giờ, tiền (`total_with_vat`, `receivable`, `delivered_net`, `returned_net`, `net_revenue`), nguồn khách, `staff_external_id`, `confirmed_by_staff_external_id`, `delivery_staff_external_id`, `lines[]` (`unit_cost` chỉ khi có `one_cost`), `returns[]`, `refunds[]` |
 | `/service-tickets` | tăng dần | chỉ phiếu đã có tiền: số, khách, loại, trạng thái, `priced_at`, `completed_at`, tiền, `staff_external_id` (thợ phụ trách), `lead_source`, `equipment_external_id` (serial), `lines[]` |
+| `/service-jobs` | ảnh chụp | phiếu **chưa xong**, kể cả chưa có tiền: số, khách, loại, `status_raw`, `hold_reason`, `staff_external_id`, `equipment_external_id`, `counter_intake`, `appointment_at`, `due_at`, `promised_return_on`, `quote_approved_at`, `quote` (lần báo giá đang chờ khách: `no`, `sent_at`, `valid_until`, `opened`, `total_with_vat`), `ready`, `ready_since`, `repaired` (máy chờ trả; `repaired=false` là khách không sửa). Không trả triệu chứng, ghi chú, liên hệ, link báo giá |
 | `/receipts` | tăng dần | Báo thu: `source_type` (`order`/`service_ticket`/`opening_debt`), `source_external_id`, khách, `method`, `amount`, `received_at`, `status`, `decided_at`, `replaced_by_external_id` |
 | `/receivables` | ảnh chụp | công nợ khách từng chứng từ: `external_id` (`DB-`/`DV-`/`DK-` + số), nguồn, khách, `amount`, `paid`, `due_date`, `days_overdue`, `status` |
 | `/inventory` | ảnh chụp | tồn theo kho × mã: `quantity`, `reserved`, `available`, `min_level`; `avg_cost`, `value` chỉ khi có `one_cost`. `?warehouse_kind=KHO` chỉ lấy kho bán hàng |
