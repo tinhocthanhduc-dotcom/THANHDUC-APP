@@ -33,9 +33,15 @@ log = logging.getLogger(__name__)
 
 CODE = 'TRUONG_NHOM'
 EVERY = timedelta(minutes=5)
-URGENT_HOURS = 2           # Q2: việc gấp quá hạn 2 giờ thì báo giám đốc; việc gấp không có hạn riêng thì hạn 2 giờ
+URGENT_HOURS = 2           # việc gấp không có hạn riêng thì hạn 2 giờ
 DISPATCH_AFTER = timedelta(minutes=30)
-MAX_NUDGES = 4             # tối đa tin nhắc quá hạn mỗi người mỗi ngày
+MAX_NUDGES = 4             # tối đa tin nhắc lẻ mỗi người mỗi ngày (chỉ còn tin khách Zalo chờ, việc giám đốc nhắc)
+# Bớt tin (TUẤN duyệt 26/12/2026, mẫu B3o848tTHxHbq98ypjXSjT): việc quá hạn không nhắn lẻ nữa mà ghi trong tin 07:45 / 13:30;
+# việc thợ treo vào tin của người điều phối chính; báo giám đốc chỉ việc trễ quá 1 ngày làm việc, gộp vào Tin gộp giám đốc.
+ACCEPT_DUE = timedelta(minutes=30)   # thợ nhận phiếu được giao
+ACCEPTED_DUE = timedelta(hours=2)    # đã nhận, chưa đi (khi giờ hẹn đã qua hoặc không có)
+PAY_DUE = timedelta(hours=24)        # phiếu dịch vụ xong, chưa báo thu đủ
+PAY_KEYS = ('service_unreported', 'orders_unreported')   # báo thu chậm: đứng đầu tin báo giám đốc
 # Nhóm chỉ để biết, không tính là việc phải làm.
 SKIP = ('machines_held', 'service_working', 'service_workshop')
 # Nhóm không có hạn (không nhắc, không báo lên): mua hàng chưa gấp, báo giá chờ khách trả lời.
@@ -117,10 +123,17 @@ def _due(session, key, row, first_seen):
     if key == 'zalo_ticket_drafts' and row.get('received_at') is not None:   # Q6: tin Zalo 30 phút trong giờ làm
         from .zalo_doc_tin import due_after
         return due_after(session, row['received_at'])
+    if key == 'service_assigned':
+        return first_seen + ACCEPT_DUE
+    if key == 'service_unreported':
+        return first_seen + PAY_DUE
     for field in ('appointment_at', 'due_at'):
         value = row.get(field)
-        if value is not None and key != 'service_appointment_overdue':
+        # Giờ hẹn / hạn phiếu đã qua lúc việc xuất hiện thì bỏ, không để việc vừa có đã bị tính trễ.
+        if value is not None and key != 'service_appointment_overdue' and value > first_seen:
             return value
+    if key == 'service_accepted':
+        return first_seen + ACCEPTED_DUE
     if key in URGENT:
         return first_seen + timedelta(hours=URGENT_HOURS)
     return _add_workdays(session, first_seen)
@@ -273,9 +286,7 @@ def _director_due(session, t, now):
         return _past(t, now)
     if t.item_key in ZALO_KEYS:         # Q10: tin khách đã nhắc người phụ trách mà 30 phút sau vẫn chưa ai trả lời
         return t.reminded_at is not None and now - t.reminded_at >= DISPATCH_AFTER
-    if t.urgent:
-        return _past(t, now, URGENT_HOURS)
-    return now >= _add_workdays(session, t.due_at)
+    return now >= _add_workdays(session, t.due_at)   # 26/12/2026: gấp hay thường đều chỉ báo khi trễ quá 1 ngày làm việc
 
 
 def _lines(tasks, now, limit=6):
@@ -291,8 +302,18 @@ def _nudges_today(session, uid, now):
         VirtualAgentLog.at >= nva._day_start(now))) or 0
 
 
+INSTANT = ZALO_KEYS + (GD_NHAC,) + ONCE_16H   # vẫn nhắn ngay: khách Zalo đang chờ, việc giám đốc nhắc, đơn thợ giao 16:00
+
+
+def _boss_order(t):
+    return (t.item_key not in PAY_KEYS, t.due_at or t.first_seen_at, t.id)
+
+
 def escalate(session, now=None, sender=None) -> int:
-    """Nhắc người phụ trách, báo điều phối, báo giám đốc. Chỉ trong giờ làm việc."""
+    """Theo dõi việc quá hạn (chỉ trong giờ làm việc). Bớt tin 26/12/2026:
+    1) quá hạn: chỉ đánh dấu, ghi vào tin 07:45 / 13:30 của người đó; riêng tin khách Zalo, việc giám đốc nhắc, đơn thợ giao (16:00) nhắn ngay;
+    2) 30 phút sau vẫn treo (việc thợ, giao hàng, kho): đánh dấu, ghi vào tin của người điều phối chính;
+    3) trễ quá 1 ngày làm việc: báo giám đốc một lần, đi qua Tin gộp giám đốc (khách Zalo / việc giám đốc nhắc thì gửi ngay)."""
     now = now or _now()
     if not nva._working(session, now):
         return 0
@@ -306,16 +327,16 @@ def escalate(session, now=None, sender=None) -> int:
     base = nva._base()
     stamp = now.astimezone(TZ).strftime('%Y%m%d%H%M')
     count = 0
-    # 1) Nhắc người phụ trách: gộp các việc vừa quá hạn thành một tin.
+    # 1) Đánh dấu đã thấy quá hạn; chỉ nhắn lẻ việc khách Zalo đang chờ và việc giám đốc nhắc.
     by_owner = {}
     for t in tasks:
         if t.reminded_at is None:
-            by_owner.setdefault(t.owner_id, []).append(t)
+            t.reminded_at = now
+            if t.item_key in INSTANT:
+                by_owner.setdefault(t.owner_id, []).append(t)
+    session.commit()
     for uid, mine in by_owner.items():
         user = users.get(uid)
-        for t in mine:
-            t.reminded_at = now
-        session.commit()
         if user is None or _is_director(user) or uid not in people or _nudges_today(session, uid, now) >= MAX_NUDGES:
             continue
         mine.sort(key=lambda t: _rank(t, now))
@@ -325,27 +346,13 @@ def escalate(session, now=None, sender=None) -> int:
                                         reason=', '.join(t.number for t in mine)[:500]))
             session.commit()
             count += 1
-    # 2) Nhắc rồi 30 phút vẫn treo: báo điều phối (việc thợ, giao hàng, kho).
-    from .dispatch_alerts import recipients
-    late = [t for t in tasks if t.reminded_at is not None and t.dispatch_at is None and now - t.reminded_at >= DISPATCH_AFTER
-            and t.item_key.startswith(DISPATCH_TRACK) and t.item_key not in ONCE_16H]
-    if late:
-        for t in late:
+    # 2) Nhắc rồi 30 phút vẫn treo (việc thợ, giao hàng, kho): đánh dấu, lên tin 07:45 / 13:30 của người điều phối chính.
+    for t in tasks:
+        if (t.reminded_at is not None and t.dispatch_at is None and now - t.reminded_at >= DISPATCH_AFTER
+                and t.item_key.startswith(DISPATCH_TRACK) and t.item_key not in ONCE_16H):
             t.dispatch_at = now
-        session.commit()
-        names = {uid: u.full_name for uid, u in users.items()}
-        for user, chat in (recipients(session) if zalo else []):
-            mine = [t for t in late if t.owner_id != user.id]
-            if not mine:
-                continue
-            lines = [f'• {t.number} {t.title} · {names.get(t.owner_id, "")} ({when(t, now).lower()})' for t in mine[:6]]
-            body = '\n'.join([f'Trưởng nhóm AI báo điều phối: {len(mine)} việc đã nhắc mà vẫn treo', *lines, f'Xem: {base}/viec-cua-toi'])
-            if nva._send(session, chat, user.id, f'tn-dp:{stamp}', body, send):
-                session.add(VirtualAgentLog(agent=CODE, action='BAO', target_id=user.id, text=f'Báo điều phối {len(mine)} việc vẫn treo',
-                                            reason=', '.join(t.number for t in mine)[:500]))
-                session.commit()
-                count += 1
-    # 3) Quá lâu: báo giám đốc (Q2: việc gấp 2 giờ, việc thường 1 ngày làm việc).
+    session.commit()
+    # 3) Trễ quá 1 ngày làm việc: báo giám đốc. Báo thu chậm đứng đầu tin.
     boss = [t for t in tasks if t.director_at is None and t.reminded_at is not None and t.item_key not in ONCE_16H and _director_due(session, t, now)
             and not (t.owner_id in users and _is_director(users[t.owner_id]))]
     if boss:
@@ -355,12 +362,21 @@ def escalate(session, now=None, sender=None) -> int:
             session.add(VirtualAgentLog(agent=CODE, action='BAO', ticket_id=_ticket_id(t), target_id=t.owner_id,
                                         text=f'Báo giám đốc: {t.number} {t.title} · {names.get(t.owner_id, "")} {when(t, now).lower()}'))
         session.commit()
-        lines = [f'• {t.number} {t.title} · {names.get(t.owner_id, "")} ({when(t, now).lower()})' for t in boss[:6]]
-        body = '\n'.join([f'Trưởng nhóm AI báo giám đốc: {len(boss)} việc treo lâu, đã nhắc người làm và điều phối', *lines, f'Xem: {base}/doi-ai'])
-        for uid, chat in people.items():
-            user = users.get(uid)
-            if user is not None and _is_director(user) and nva._send(session, chat, uid, f'tn-gd:{stamp}', body, send):
-                count += 1
+        boss.sort(key=_boss_order)
+        for group, mark, head in (([t for t in boss if t.item_key in INSTANT], f'tn-gdg:{stamp}', 'việc cần anh biết ngay'),
+                                  ([t for t in boss if t.item_key not in INSTANT], f'tn-gd:{stamp}', 'việc trễ quá 1 ngày làm việc')):
+            if not group:
+                continue
+            pay = sum(1 for t in group if t.item_key in PAY_KEYS)
+            lines = [f'• {t.number} {t.title} · {names.get(t.owner_id, "")} ({when(t, now).lower()})' for t in group[:8]]
+            if len(group) > 8:
+                lines.append(f'• … và {len(group) - 8} việc nữa')
+            title = f'Trưởng nhóm AI báo giám đốc: {len(group)} {head}' + (f', trong đó {pay} việc báo thu chậm' if pay else '')
+            body = '\n'.join([title, *lines, f'Xem: {base}/doi-ai'])
+            for uid, chat in people.items():
+                user = users.get(uid)
+                if user is not None and _is_director(user) and nva._send(session, chat, uid, mark, body, send):
+                    count += 1
     return count
 
 
@@ -502,10 +518,15 @@ def undo(session, user, log_id: int) -> ServiceTicket:
 
 # ---------- tin Zalo 07:45 / 13:30 (Q4, gộp Thư ký phiếu) ----------
 
-def brief_text(user, nexts, groups, at, base) -> str:
+def brief_text(user, nexts, groups, at, base, late=None, team=None) -> str:
+    """late: ô AI nhắc (note_for) khi có việc trễ; team: dòng việc thợ treo cho người điều phối chính."""
     lines = [f'Chào {user.full_name}, việc nên làm tiếp lúc {at}:' if nexts else f'Việc còn treo lúc {at}:']
     for i, n in enumerate(nexts, 1):
         lines.append(f"{i}. {n['number']} {n['title']} ({n['when'].lower()})")
+    if late and late.get('late'):
+        lines += ['', f"Đang trễ: {late['head']}" + (': ' + '; '.join(late['parts']) if late['parts'] else '')]
+    if team:
+        lines += ['', f'Việc thợ đang treo ({len(team)}):', *team]
     if groups:
         if nexts:
             lines += ['', 'Còn treo:']
@@ -519,6 +540,16 @@ def brief_text(user, nexts, groups, at, base) -> str:
             lines.append(line)
     lines.append(f'Mở app: {base}/viec-cua-toi')
     return '\n'.join(lines)
+
+
+def team_lines(session, now, limit=6) -> list[str]:
+    """Việc thợ, giao hàng, kho đã nhắc mà vẫn treo (đánh dấu ở bước 2 của escalate), cho tin của người điều phối chính."""
+    rows = sorted((t for t in open_tasks(session) if t.dispatch_at is not None), key=lambda t: _rank(t, now))
+    names = dict(session.execute(select(User.id, User.full_name)).all())
+    out = [f'• {t.number} {t.title} · {names.get(t.owner_id, "")} ({when(t, now).lower()})' for t in rows[:limit]]
+    if len(rows) > limit:
+        out.append(f'• … và {len(rows) - limit} việc nữa')
+    return out
 
 
 def brief_once(session, now=None, sender=None) -> int:
@@ -538,6 +569,8 @@ def brief_once(session, now=None, sender=None) -> int:
     send = nva._sender(sender)
     base = nva._base()
     count = 0
+    from .dispatch_alerts import recipients
+    routed = {u.id for u, _ in recipients(session, now)}
     for uid, chat in nva.chats(session).items():
         if session.get(DispatchZaloSent, (mark, uid)) is not None:
             continue
@@ -546,11 +579,13 @@ def brief_once(session, now=None, sender=None) -> int:
             continue
         nexts = next_for(session, user, 3, now)
         groups = [g for g in my_work.collect(session, user, keys=nva.CLERK_KEYS) if g['count']]
-        if not nexts and not groups:
+        team = team_lines(session, now) if uid in routed else []
+        if not nexts and not groups and not team:
             session.add(DispatchZaloSent(mark=mark, user_id=uid))
             session.commit()
             continue
-        if nva._send(session, chat, uid, mark, brief_text(user, nexts, groups, at, base), send):
+        text = brief_text(user, nexts, groups, at, base, note_for(session, user, now), team)
+        if nva._send(session, chat, uid, mark, text, send):
             session.add(VirtualAgentLog(agent=CODE, action='BAO', target_id=uid,
                                         text=f'Gửi {user.full_name} {len(nexts)} việc làm tiếp lúc {at}',
                                         reason=', '.join(n['number'] for n in nexts)[:500]))

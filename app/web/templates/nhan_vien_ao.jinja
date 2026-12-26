@@ -73,7 +73,14 @@
 <label for="nva-tn-undo"><b>Điều phối được hoàn tác trong (phút)</b><input id="nva-tn-undo" name="undo_minutes" inputmode="numeric" value="{{ c.undo_minutes }}"></label>
 <label for="nva-tn-times"><b>Giờ gửi việc làm tiếp</b><input id="nva-tn-times" name="times" value="{{ c.times|join(', ') }}" placeholder="07:45, 13:30"></label>
 <label for="nva-tn-sum"><b>Tóm tắt cuối ngày cho giám đốc</b><input id="nva-tn-sum" name="summary" value="{{ c.summary }}" placeholder="17:15 (để trống là tắt)"></label>
+<label for="nva-dp-main"><b>Người nhận tin điều phối</b><select id="nva-dp-main" name="dp_main">
+<option value=""{% if not c.dp_main %} selected{% endif %}>Mọi người điều phối</option>
+{% for u in dispatchers %}<option value="{{ u.id }}"{% if c.dp_main == u.id %} selected{% endif %}>{{ u.full_name }}</option>{% endfor %}</select></label>
+<label for="nva-dp-backup"><b>Nhận thay khi người chính chưa vào ca</b><select id="nva-dp-backup" name="dp_backup">
+<option value=""{% if not c.dp_backup %} selected{% endif %}>Không ai</option>
+{% for u in dispatchers %}<option value="{{ u.id }}"{% if c.dp_backup == u.id %} selected{% endif %}>{{ u.full_name }}</option>{% endfor %}</select></label>
 </div>
+<small class="mu">Tin trễ hẹn, Điều phối AI vừa giao, phiếu cần giao, đơn thợ giao chờ nhận và việc thợ đang treo chỉ gửi người chính. Người chính chưa chấm công vào ca thì người nhận thay nhận.</small>
 <div class="field" role="group" aria-labelledby="nva-chat"><p class="group-label" id="nva-chat"><b>Giám đốc chat Zalo ra lệnh</b></p><div class="seg">
 <label><input type="radio" name="chat" value="1"{% if c.chat %} checked{% endif %}><span>Bật</span></label>
 <label><input type="radio" name="chat" value="0"{% if not c.chat %} checked{% endif %}><span>Tắt</span></label></div>
@@ -85,7 +92,7 @@
 <label><input type="radio" name="reassign" value="1"{% if c.reassign %} checked{% endif %}><span>Có</span></label>
 <label><input type="radio" name="reassign" value="0"{% if not c.reassign %} checked{% endif %}><span>Không</span></label></div>
 <small class="mu">Chỉ phiếu dịch vụ đã giao mà thợ chưa nhận, chưa cấp hàng, không Khẩn, không bảo hành; sang thợ đã vào ca. Việc có tiền và đơn bán không bao giờ tự đổi.</small></div>
-<p class="hint">Quá hạn: nhắc người làm, 30 phút sau vẫn treo thì báo điều phối, việc gấp quá 2 giờ hoặc việc thường quá 1 ngày làm việc thì báo giám đốc. Đang bật thì Thư ký phiếu gộp vào tin này.</p>
+<p class="hint">Mỗi người 2 tin việc mỗi ngày theo giờ trên, việc quá hạn ghi trong tin đó (khách Zalo chờ và việc giám đốc nhắc vẫn nhắn ngay). Việc thợ treo vào tin của người điều phối. Trễ quá 1 ngày làm việc thì báo giám đốc qua Tin gộp, báo thu chậm đứng đầu. Đang bật thì Thư ký phiếu gộp vào tin này.</p>
 {% elif code == 'NHAN_SU' %}
 <div class="nva-nums">
 <label for="nsa-remind"><b>Nhắc chưa vào ca lúc</b><input id="nsa-remind" name="remind_at" value="{{ c.remind_at }}" placeholder="07:45"><small class="mu">Để trống là không nhắc</small></label>

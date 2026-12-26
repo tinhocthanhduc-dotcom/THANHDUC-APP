@@ -125,10 +125,13 @@ def zalo_on(monkeypatch):
 
 
 def test_escalate_owner_then_dispatcher_then_director(db, team, monkeypatch, zalo_on):
+    """Bớt tin (TUẤN duyệt 26/12/2026): quá hạn không nhắn lẻ, chỉ đánh dấu cho tin 07:45 / 13:30; báo giám đốc khi trễ quá
+    1 ngày làm việc (gấp hay thường), một tin gộp đi qua Tin gộp giám đốc, báo thu chậm đứng đầu."""
     for key, u in (('z-thanh', team['thanh']), ('z-dp', team['thanh3']), ('z-gd', team['director']), ('z-a', team['a'])):
         link_zalo(db, u, key)
     fake_work(monkeypatch, {'dai.dp': [('parts_pending', 'Yêu cầu linh kiện chờ cấp', [row(1)])],
-                            'dai.thanh': [('orders_draft', 'Đơn nháp chưa chốt', [row(2)])],
+                            'dai.thanh': [('orders_draft', 'Đơn nháp chưa chốt', [row(2)]),
+                                          ('orders_unreported', 'Đã giao · chưa báo thu đủ', [row(5)])],
                             'dai.a': [('service_assigned', 'Mới giao · chờ nhận', [row(3, due_at=MON - timedelta(hours=5))])],
                             'dai.gd': [('refunds_pending', 'Hoàn tiền chờ duyệt', [row(4)])]})
     tn.sync(db, MON)
@@ -137,26 +140,50 @@ def test_escalate_owner_then_dispatcher_then_director(db, team, monkeypatch, zal
     assert tn.escalate(db, MON + timedelta(minutes=10), send) == 0   # chưa quá hạn
     t1 = MON + timedelta(hours=2, minutes=5)
     tn.escalate(db, t1, send)
-    texts = {s[1].chat_id: s[2] for s in sent}
-    assert set(texts) == {'z-dp'} and 'X-1' in texts['z-dp'] and 'quá hạn' in texts['z-dp']   # thợ: Nhắc hẹn AI lo; giám đốc: việc của mình
-    sent.clear()
-    tn.escalate(db, t1 + timedelta(minutes=10), send)
-    assert sent == []                                                  # mỗi việc nhắc một lần
+    assert sent == []                                                  # quá hạn: không nhắn lẻ nữa
+    assert task(db, 'parts_pending', 1).reminded_at == t1
     tn.escalate(db, t1 + timedelta(minutes=31), send)
-    assert sent == []                                                  # người làm chính là điều phối: không tự báo mình
-    tn.escalate(db, MON + timedelta(hours=4, minutes=6), send)        # việc gấp quá hạn 2 giờ
-    texts = {s[1].chat_id: s[2] for s in sent}
-    assert 'z-gd' in texts and 'X-1' in texts['z-gd'] and '/doi-ai' in texts['z-gd']
-    assert task(db, 'parts_pending', 1).director_at is not None
-    assert task(db, 'service_assigned', 3).reminded_at is None
-    # Đơn nháp (việc thường): nhắc sau 1 ngày làm việc, báo giám đốc thêm 1 ngày nữa.
-    sent.clear()
+    assert sent == [] and task(db, 'parts_pending', 1).dispatch_at is not None   # treo 30 phút: lên tin của điều phối
+    tn.escalate(db, MON + timedelta(hours=4, minutes=6), send)
+    assert sent == []                                                  # việc gấp quá 2 giờ: chưa báo giám đốc
+    assert task(db, 'service_assigned', 3).reminded_at is None        # Nhắc hẹn AI lo
     tue = datetime(2026, 11, 17, 9, 10, tzinfo=tn.TZ)
     tn.escalate(db, tue, send)
-    assert [s[1].chat_id for s in sent] == ['z-thanh']
+    assert sent == []
+    tn.escalate(db, tue + timedelta(days=1), send)                    # trễ quá 1 ngày làm việc: một tin cho giám đốc
+    assert [s[1].chat_id for s in sent] == ['z-gd'] and sent[0][4] == 'tn_bao_gd'
+    body = sent[0][2]
+    assert 'X-1' in body and 'X-2' in body and '/doi-ai' in body and 'báo thu chậm' in body
+    assert body.index('X-5') < body.index('X-1')                       # báo thu chậm đứng đầu
     sent.clear()
-    tn.escalate(db, tue + timedelta(days=1), send)
-    assert [s[1].chat_id for s in sent] == ['z-gd'] and 'X-2' in sent[0][2]
+    tn.escalate(db, tue + timedelta(days=1, minutes=10), send)
+    assert sent == []                                                  # mỗi việc báo một lần
+
+
+def test_gd_nhac_van_nhan_ngay(db, team, monkeypatch, zalo_on):
+    link_zalo(db, team['thanh'], 'z-thanh')
+    fake_work(monkeypatch, {})
+    db.add(TeamTask(item_key=tn.GD_NHAC, ref='n1', number='GĐ-1', title='Gọi lại khách Minh Phát', owner_id=team['thanh'].id,
+                    first_seen_at=MON, due_at=MON + timedelta(hours=1)))
+    db.commit()
+    sent = []
+    tn.escalate(db, MON + timedelta(hours=1, minutes=5), lambda *a: sent.append(a))
+    assert [s[1].chat_id for s in sent] == ['z-thanh'] and 'GĐ-1' in sent[0][2]
+
+
+def test_han_khong_som_hon_luc_viec_xuat_hien(db, team, monkeypatch):
+    past = MON - timedelta(hours=5)
+    fake_work(monkeypatch, {'dai.a': [('service_assigned', 'Mới giao · chờ nhận', [row(1, appointment_at=past)]),
+                                      ('service_accepted', 'Đã nhận', [row(2, appointment_at=past)]),
+                                      ('service_accepted', 'Đã nhận', [row(3, appointment_at=MON + timedelta(hours=4))]),
+                                      ('service_unreported', 'Đã xong · chưa báo thu đủ', [row(4, due_at=past)]),
+                                      ('service_ws_repair', 'Sửa ở xưởng', [row(5, due_at=past)])]})
+    tn.sync(db, MON)
+    assert task(db, 'service_assigned', 1).due_at == MON + timedelta(minutes=30)
+    assert task(db, 'service_accepted', 2).due_at == MON + timedelta(hours=2)
+    assert task(db, 'service_accepted', 3).due_at == MON + timedelta(hours=4)
+    assert task(db, 'service_unreported', 4).due_at == MON + timedelta(hours=24)
+    assert task(db, 'service_ws_repair', 5).due_at >= MON
 
 
 def test_rebalance_moves_unaccepted_ticket_and_undo(db, team, monkeypatch, zalo_on):
@@ -219,6 +246,50 @@ def test_brief_replaces_clerk(db, team, monkeypatch, zalo_on):
     assert sent[0][1].chat_id == 'z-thanh' and 'việc nên làm tiếp lúc 07:45' in body and '1. X-' in body and 'Còn treo' in body
     assert tn.brief_once(db, MON, lambda *a: sent.append(a)) == 0
     assert nva.clerk_once(db, MON, lambda *a: sent.append(a)) == 0 and len(sent) == 1
+
+
+def test_brief_dang_tre_va_viec_tho_treo_cho_dieu_phoi(db, team, monkeypatch, zalo_on):
+    link_zalo(db, team['thanh'], 'z-thanh')
+    link_zalo(db, team['thanh3'], 'z-dp')
+    fake_work(monkeypatch, {'dai.thanh': [('orders_draft', 'Đơn nháp chưa chốt', [row(1)])],
+                            'dai.a': [('parts_pending', 'Yêu cầu linh kiện chờ cấp', [row(2)])]})
+    tn.sync(db, MON)
+    task(db, 'orders_draft', 1).due_at = MON - timedelta(hours=3)
+    t = task(db, 'parts_pending', 2)
+    t.due_at, t.reminded_at, t.dispatch_at = MON - timedelta(hours=2), MON - timedelta(hours=1), MON - timedelta(minutes=20)
+    db.commit()
+    monkeypatch.setattr(nva, 'clerk_slot', lambda session, now, times: '07:45')
+    sent = []
+    tn._last['sync'] = MON
+    tn.brief_once(db, MON, lambda *a: sent.append(a))
+    texts = {s[1].chat_id: s[2] for s in sent}
+    assert 'Đang trễ: 1 việc trễ 3 giờ' in texts['z-thanh'] and 'Việc thợ đang treo' not in texts['z-thanh']
+    assert 'Việc thợ đang treo (1)' in texts['z-dp'] and 'X-2' in texts['z-dp']
+
+
+def test_nguoi_dieu_phoi_chinh_va_nguoi_thay(db, team, make_user):
+    from app import dispatch_alerts
+    backup = make_user('dai.dp2', 'dispatcher', 'sales')
+    link_zalo(db, team['thanh3'], 'z-dp')
+    link_zalo(db, backup, 'z-dp2')
+    ids = lambda: [u.id for u, _ in dispatch_alerts.recipients(db, MON)]
+    assert sorted(ids()) == sorted([team['thanh3'].id, backup.id])        # chưa cài: mọi người điều phối như cũ
+    nva.save(db, team['director'], 'TRUONG_NHOM', _tn_form(dp_main=str(team['thanh3'].id), dp_backup=str(backup.id)))
+    assert ids() == [backup.id]                                           # người chính chưa vào ca: người thay nhận
+    db.add(AttendancePunch(user_id=team['thanh3'].id, kind='IN', at=MON - timedelta(minutes=30), source='APP', off_hours=False))
+    db.commit()
+    assert ids() == [team['thanh3'].id]
+    with pytest.raises(Exception):
+        nva.save(db, team['director'], 'TRUONG_NHOM', _tn_form(dp_main=str(team['a'].id)))   # thợ không có vai điều phối
+
+
+def _tn_form(**extra):
+    class F(dict):
+        def getlist(self, key):
+            return []
+    base = dict(bat='1', cai_dat='1', overload='8', gap='3', undo_minutes='10', reassign='1', times='07:45, 13:30', chat='1',
+                alert_overload='1', summary='17:15')
+    return F({**base, **extra})
 
 
 def test_pages(db, team, client, monkeypatch):
