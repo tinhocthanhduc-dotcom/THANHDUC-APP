@@ -64,6 +64,7 @@ def enabled(session, user, engine: str) -> bool:
 
 def history(session, chat_pk: int, before_id: int) -> str:
     """Đoạn chat gần nhất (cũ → mới) để AI hiểu "phiếu đó", "ừ làm đi"."""
+    from . import one_hoi
     from .zalo_agent import Z2_WAIT_TEXT
     rows = list(session.scalars(select(ZaloMessage).where(ZaloMessage.chat_pk == chat_pk, ZaloMessage.id < before_id,
                                                           or_(ZaloMessage.direction == 'OUT', ZaloMessage.kind == 'text'),
@@ -72,7 +73,7 @@ def history(session, chat_pk: int, before_id: int) -> str:
     for m in rows:
         if m.text.strip() == Z2_WAIT_TEXT:
             continue
-        line = ('Giám đốc: ' if m.direction == 'IN' else 'Em: ') + ' '.join(m.text.split())[:300]
+        line = ('Giám đốc: ' if m.direction == 'IN' else 'Em: ') + (one_hoi.SEEN if m.kind == one_hoi.KIND else ' '.join(m.text.split())[:300])  # số của ONE không đi tới AI
         if size + len(line) > HISTORY_CHARS:
             break
         lines.append(line)
