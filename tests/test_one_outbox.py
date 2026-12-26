@@ -20,7 +20,7 @@ def one(db, monkeypatch):
     monkeypatch.setattr(cfg, 'one_outbox_key', 'one_app_test')
     monkeypatch.setattr(cfg, 'zalo_bot_token', 'tok')
     monkeypatch.setitem(ob._state, 'next_at', None)
-    state = dict(items=[], reports=[], zalo=[], fail_report=None, fail_zalo=False)
+    state = dict(items=[], reports=[], zalo=[], reactions=[], fail_report=None, fail_zalo=False)
 
     def fake_fetch():
         return list(state['items'])
@@ -37,6 +37,7 @@ def one(db, monkeypatch):
         return dict(message_id=f"z-{len(state['zalo'])}")
 
     monkeypatch.setattr(ob, 'fetch', fake_fetch)
+    monkeypatch.setattr(ob, 'report_reactions', lambda items: state['reactions'].append(items))
     monkeypatch.setattr(ob, 'report', fake_report)
     monkeypatch.setattr(zalo_bot, 'call', fake_call)
     db.add_all([Customer(code='KTD-000001', name='Công ty An Phú', search_text='ktd-000001 cong ty an phu'),
@@ -166,6 +167,77 @@ def test_goi_one_dung_khoa_va_duong(monkeypatch):
     assert seen[0][:3] == ('POST', 'http://one-api:8000/ext/v1/outbox/take', 'Bearer one_app_abc')
     assert seen[1][:2] == ('POST', f'http://one-api:8000/ext/v1/outbox/{ID1}/result')
     assert seen[1][3] == b'{"result": "sent", "app_ref": "12"}'
+
+
+def khach_nhan(db, text, at, chat=None):
+    chat = chat or db.query(ZaloChat).filter_by(chat_id='kh-1').one()
+    db.add(ZaloMessage(chat_pk=chat.id, zalo_message_id=f'in-{at.timestamp()}', direction='IN', kind='text', text=text,
+                       status='DA_NHAN', message_at=at))
+    db.commit()
+
+
+@pytest.mark.parametrize('text,kind', [
+    ('Bên em làm ăn kiểu gì vậy, tôi rất bực mình', 'complaint'), ('Nhắn nhầm rồi, bên chị trả rồi mà', 'complaint'),
+    ('Sai số tiền rồi em ơi', 'complaint'), ('Đừng gửi tin nữa', 'opt_out'), ('STOP', 'opt_out'),
+    ('Ok em, chiều chị chuyển khoản', ''), ('Chị chuyển khoản rồi nhé', ''), ('Xin công nợ tới cuối tháng trả', '')])
+def test_loai_phan_ung_cua_khach(text, kind):
+    assert ob.reaction_kind(text) == kind
+
+
+def test_bao_one_khach_phan_nan_truoc_khi_lay_tin(db, one):
+    now = datetime.now(timezone.utc)
+    khach_nhan(db, 'tệ quá, khiếu nại', now - timedelta(hours=1))  # trước tin ONE: không phải trả lời tin ONE
+    one['items'] = [item()]
+    ob.run_once(db, now)
+    assert one['reactions'] == [[]]  # chưa có gì vẫn báo: ONE biết app đang theo dõi
+    khach_nhan(db, 'Nhắn nhầm rồi em', now + timedelta(minutes=5))
+    one['items'] = []
+    ob.run_once(db, now + timedelta(minutes=10))
+    assert one['reactions'][-1] == [dict(id=ID1, kind='complaint')]
+    # Tin ONE sau đó: lời phàn nàn cũ vẫn tính cho tin trước nó; quá 7 ngày thì thôi.
+    db.add(OneOutbox(one_id=ID2, customer_code='KTD-000001', kind='x', result='sent', created_at=now + timedelta(minutes=20),
+                     chat_pk=db.get(OneOutbox, ID1).chat_pk))
+    db.commit()
+    assert ob.reactions(db, now + timedelta(minutes=30)) == [dict(id=ID1, kind='complaint')]
+    khach_nhan(db, 'ngừng nhận tin', now + timedelta(minutes=40))
+    assert dict(id=ID2, kind='opt_out') in ob.reactions(db, now + timedelta(hours=1))
+    assert ob.reactions(db, now + timedelta(days=8)) == []
+
+
+def test_ngung_nhan_ghi_o_hoi_thoai_cung_bao(db, one):
+    now = datetime.now(timezone.utc)
+    one['items'] = [item()]
+    ob.run_once(db, now)
+    db.query(ZaloChat).one().opt_out_at = now + timedelta(minutes=1)  # nhân viên đánh dấu, khách không nhắn đúng từ
+    db.commit()
+    assert ob.reactions(db, now + timedelta(minutes=2)) == [dict(id=ID1, kind='opt_out')]
+
+
+def test_bao_phan_ung_loi_thi_khong_lay_tin_moi(db, one, monkeypatch):
+    def loi(items):
+        raise ob.OneError('mạng', 503)
+    monkeypatch.setattr(ob, 'report_reactions', loi)
+    one['items'] = [item()]
+    assert ob.run_once(db) == 0 and one['zalo'] == []
+
+
+def test_duong_bao_phan_ung_va_one_ban_cu(monkeypatch):
+    seen = []
+    monkeypatch.setattr(ob, '_request', lambda *a: seen.append(a))
+    ob.report_reactions([])
+    assert seen == [('POST', '/ext/v1/outbox/reactions', dict(items=[]))]
+    ob.report_reactions([dict(id=ID1, kind='complaint')] * 51)
+    assert [len(a[2]['items']) for a in seen[1:]] == [50, 1]
+
+    def cu(status):
+        def call(*a):
+            raise ob.OneError('x', status)
+        return call
+    monkeypatch.setattr(ob, '_request', cu(404))
+    ob.report_reactions([])  # ONE bản cũ chưa có đường này: app vẫn lấy tin như trước
+    monkeypatch.setattr(ob, '_request', cu(422))
+    with pytest.raises(ob.OneError):
+        ob.report_reactions([])
 
 
 def test_compose_passes_every_one_setting():

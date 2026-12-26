@@ -8,6 +8,8 @@ rồi báo lại ONE (POST /ext/v1/outbox/{id}/result: sent | no_chat | failed).
 - Khách chưa gắn chat Zalo riêng với bot, hoặc đã nhắn ngừng nhận tin → không gửi, báo no_chat (tin quay lại anh ở ONE).
 - Zalo lỗi → báo failed, không tự gửi lại (người nhận có thể đã nhận). Anh tự gửi hoặc bấm gửi lại ở ONE.
 - Báo ONE lỗi mạng → giữ dòng chưa báo, lượt sau báo lại. Không ghi nội dung tin hay khóa vào log.
+- Khách trả lời tin ONE bằng lời phàn nàn hoặc xin ngừng nhận tin → báo ONE (mã tin + loại, không gửi chữ hay tên khách)
+  TRƯỚC khi lấy tin mới. Quy tắc tự gửi ở ONE (TUẤN 26/12/2026) tự dừng khi có báo này, và không chạy khi app thôi báo.
 - Tắt: để trống TD_ONE_URL hoặc TD_ONE_OUTBOX_KEY.
 """
 import json
@@ -19,14 +21,19 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from . import zalo_bot
+from . import zalo_bot, zalo_cong
 from .config import get_settings
-from .models import OneOutbox, ZaloChat
+from .models import OneOutbox, ZaloChat, ZaloMessage
 from .tin_gui_khach import linked_chat
 
 log = logging.getLogger(__name__)
 AGENT = 'app-thanhduc-zalo/1'
 MAX_ITEMS = 20  # ONE trả tối đa 20 tin một lượt
+REACT_DAYS = 7  # khách trả lời sau từng này ngày thì không tính là trả lời tin ONE
+MAX_REACTIONS = 50  # ONE nhận tối đa một lần
+# Khách nói ONE nhắc sai (không dấu, so theo từ như zalo_cong): cũng là phàn nàn, phải dừng để người xem lại số nợ.
+WRONG = ('nhan nham', 'gui nham', 'nham nguoi', 'nham khach', 'sai so tien', 'sai cong no', 'tinh sai', 'khong co no', 'khong con no',
+         'tra roi ma', 'thanh toan roi ma', 'chuyen khoan roi ma', 'dung nhac')
 ID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 CODE = re.compile(r'^[A-Za-z0-9._-]{1,32}$')
 _state = dict(next_at=None)
@@ -105,6 +112,51 @@ def report(one_id: str, result: str, app_ref: str | None = None) -> None:
     _request('POST', f'/ext/v1/outbox/{one_id}/result', body)
 
 
+def reaction_kind(text: str) -> str:
+    """'opt_out' | 'complaint' | '' cho một tin khách nhắn sau tin ONE."""
+    if zalo_cong.opt_out_said(text):
+        return 'opt_out'
+    if zalo_cong.handoff_reason(text) == 'Khiếu nại' or zalo_cong._has(zalo_cong._norm(text), WRONG):
+        return 'complaint'
+    return ''
+
+
+def reactions(session, now) -> list[dict]:
+    """Phản ứng xấu của khách với tin ONE đã gửi trong REACT_DAYS ngày, tính cho tin ONE gần nhất trước câu trả lời.
+    Mỗi lượt gửi lại cả danh sách: ONE ghi mỗi (tin, loại) một lần nên lỡ một lượt mạng cũng không mất."""
+    # Tin 'failed' vẫn tính: Zalo báo lỗi nhưng khách có thể đã nhận.
+    rows = session.scalars(select(OneOutbox).where(OneOutbox.chat_pk.is_not(None), OneOutbox.result.in_(('sent', 'failed')),
+                                                   OneOutbox.created_at >= now - timedelta(days=REACT_DAYS))
+                           .order_by(OneOutbox.created_at, OneOutbox.one_id)).all()
+    by_chat: dict[int, list[OneOutbox]] = {}
+    for row in rows:
+        by_chat.setdefault(row.chat_pk, []).append(row)
+    if not by_chat:
+        return []
+    said = [(m.chat_pk, m.message_at, reaction_kind(m.text)) for m in session.scalars(
+        select(ZaloMessage).where(ZaloMessage.chat_pk.in_(by_chat), ZaloMessage.direction == 'IN', ZaloMessage.text != '',
+                                  ZaloMessage.message_at >= rows[0].created_at).order_by(ZaloMessage.message_at, ZaloMessage.id))]
+    said += [(c.id, c.opt_out_at, 'opt_out') for c in session.scalars(
+        select(ZaloChat).where(ZaloChat.id.in_(by_chat), ZaloChat.opt_out_at.is_not(None)))]
+    found: dict[tuple[str, str], None] = {}
+    for chat_pk, at, kind in said:
+        before = [r for r in by_chat[chat_pk] if r.created_at <= at] if kind else []
+        if before:
+            found[before[-1].one_id, kind] = None
+    return [dict(id=one_id, kind=kind) for one_id, kind in found]
+
+
+def report_reactions(items: list[dict]) -> None:
+    """Báo ONE; danh sách rỗng vẫn báo để ONE biết app đang theo dõi. ONE bản cũ chưa có đường này (404) thì bỏ qua."""
+    for i in range(0, max(len(items), 1), MAX_REACTIONS):
+        try:
+            _request('POST', '/ext/v1/outbox/reactions', dict(items=items[i:i + MAX_REACTIONS]))
+        except OneError as exc:
+            if exc.status == 404:
+                return
+            raise
+
+
 def _valid(item) -> tuple[str, str, str, str] | None:
     if not isinstance(item, dict):
         return None
@@ -175,6 +227,8 @@ def run_once(session, now=None, sender=None) -> int:
     _state['next_at'] = now + timedelta(minutes=get_settings().one_outbox_every_minutes) - timedelta(seconds=5)
     _report_pending(session, now)
     try:
+        # Báo trước, lấy tin sau: báo chưa tới ONE thì không lấy tin mới, kẻo quy tắc tự gửi chạy tiếp sau lời phàn nàn.
+        report_reactions(reactions(session, now))
         items = fetch()
     except OneError as exc:
         log.warning('one outbox fetch: %s', exc)
