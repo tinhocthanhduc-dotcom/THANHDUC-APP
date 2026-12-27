@@ -162,6 +162,11 @@ def debt_totals(session, user):
 
 def customer_docs(session, user, customer_code):
     check_reader(user)
+    return customer_docs_of(session, customer_code)
+
+
+def customer_docs_of(session, customer_code):
+    """Như customer_docs nhưng người gọi tự kiểm quyền (Trợ lý Zalo: kinh doanh xem nợ khách mình từng bán, 27/12/2026)."""
     debts = _debts()
     days = func.greatest(0, literal(_today(), type_=Date) - debts.c.day)
     return _rows(session, select(debts, days.label('days')).where(debts.c.customer_code == customer_code)

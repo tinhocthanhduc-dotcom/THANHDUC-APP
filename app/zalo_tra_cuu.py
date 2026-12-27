@@ -48,17 +48,28 @@ def _dt(value) -> str:
     return value.astimezone(TZ).strftime('%H:%M %d/%m/%Y') if value else ''
 
 
-def rights(user: User) -> dict:
-    """Quyền tra cứu, theo đúng vai trò tài khoản app (giám đốc có mọi quyền)."""
+def rights(user: User, q=None) -> dict:
+    """Quyền tra cứu, theo đúng vai trò tài khoản app (giám đốc có mọi quyền).
+    q: zalo_quyen.Rights (bảng Quyền theo vai trò, 27/12/2026) thu hẹp hoặc cấp thêm theo ô giám đốc tick."""
     office = has_role(user, 'dispatcher', 'reception', 'finance', 'warehouse')
-    return dict(debt=has_role(user, 'finance'), revenue_all=has_role(user, 'finance'),
-                revenue_own=has_role(user, 'sales') and not has_role(user, 'finance'),
-                orders=has_role(user, 'sales', 'warehouse', 'finance'), tickets_all=office,
-                tickets_own=not office and 'technician' in user.roles, all_technicians=has_role(user, 'dispatcher'))
+    r = dict(lookup=True, debt=has_role(user, 'finance'), debt_own=False, revenue_all=has_role(user, 'finance'),
+             revenue_own=has_role(user, 'sales') and not has_role(user, 'finance'),
+             orders=has_role(user, 'sales', 'warehouse', 'finance'), tickets_all=office,
+             tickets_own=not office and 'technician' in user.roles, all_technicians=has_role(user, 'dispatcher'))
+    if q is None:
+        return r
+    if not q.ok('tra_cuu'):
+        r.update(lookup=False, orders=False, tickets_all=False, tickets_own=False, all_technicians=False)
+    r['debt'] = r['debt'] and q.on('cong_no', 'finance')
+    r['debt_own'] = not r['debt'] and q.grant('cong_no', 'sales')
+    revenue_all = (r['revenue_all'] and q.on('doanh_thu', 'finance')) or q.grant('doanh_thu', 'dispatcher') or q.grant('doanh_thu', 'warehouse')
+    r['revenue_own'] = not revenue_all and has_role(user, 'sales') and q.on('doanh_thu', 'sales')
+    r['revenue_all'] = revenue_all
+    return r
 
 
 def labels(r: dict) -> list[str]:
-    out = ['bảo hành theo serial', 'mã khách hay đặt']
+    out = ['bảo hành theo serial', 'mã khách hay đặt'] if r.get('lookup', True) else []
     if r['orders'] or r['tickets_all'] or r['tickets_own']:
         out.append('trạng thái ' + ('đơn, phiếu' if r['orders'] and (r['tickets_all'] or r['tickets_own']) else 'đơn' if r['orders'] else 'phiếu'))
     if r['tickets_all'] or r['tickets_own']:
@@ -66,6 +77,8 @@ def labels(r: dict) -> list[str]:
     out.append('việc của thợ' if r['all_technicians'] else 'phiếu của tôi' if r['tickets_own'] else '')
     if r['debt']:
         out.append('nợ khách')
+    elif r.get('debt_own'):
+        out.append('nợ của khách mình từng bán')
     if r['revenue_all']:
         out.append('doanh thu, đã thu')
     elif r['revenue_own']:
@@ -75,11 +88,18 @@ def labels(r: dict) -> list[str]:
 
 # ---------- Công cụ ----------
 
-def tool_debt(session: Session, user: User, customer_code: str) -> dict:
+def tool_debt(session: Session, user: User, customer_code: str, own_only: bool = False) -> dict:
     customer = session.get(Customer, str(customer_code or '').strip())
     if customer is None:
         return dict(loi='Không có mã khách này. Tìm bằng tim_khach trước.')
-    docs = finance_reports.customer_docs(session, user, customer.code)
+    if own_only:  # kinh doanh (ô giám đốc bật): chỉ khách có đơn do chính mình lập
+        sold = session.scalar(select(SalesOrder.id).where(SalesOrder.customer_code == customer.code, SalesOrder.created_by == user.id,
+                                                          SalesOrder.status != 'DA_HUY').limit(1))
+        if sold is None:
+            return dict(loi='Khách này anh/chị chưa từng bán, không xem được công nợ. Hỏi kế toán nhé.')
+        docs = finance_reports.customer_docs_of(session, customer.code)
+    else:
+        docs = finance_reports.customer_docs(session, user, customer.code)
     total = sum(int(d['remaining']) for d in docs)
     pending = sum(int(d['pending']) for d in docs)
     kinds = {'DB': 'Đơn bán', 'DV': 'Phiếu dịch vụ', 'DK': 'Nợ đầu kỳ'}
@@ -183,7 +203,9 @@ def tool_revenue(session: Session, user: User, r: dict, key: str) -> dict:
         mine = sales_reports.totals(session, user, start, end)  # kinh doanh: chỉ đơn của mình
         return dict(**span, doanh_so_cua_toi_chua_vat=mine['subtotal'], so_don=mine['orders'])
     from .dashboard import _service_revenue
-    sales = sales_reports.totals(session, user, start, end)
+    from types import SimpleNamespace  # điều phối/kho được giám đốc cho xem doanh thu cả công ty: đọc như kế toán, chỉ ở đây
+    reader = user if has_role(user, 'finance') else SimpleNamespace(id=user.id, roles=['finance'], active=True)
+    sales = sales_reports.totals(session, reader, start, end)
     service = int(session.scalar(select(func.coalesce(func.sum(ServiceTicket.subtotal), 0))
                                  .where(*_service_revenue(), *sales_reports._window(ServiceTicket.priced_at, start, end))) or 0)
     got = session.execute(select(func.coalesce(func.sum(SalesReceipt.amount), 0), func.count())
@@ -262,11 +284,13 @@ T_TECH = _fn('viec_tho', 'Việc của một thợ: số phiếu hoàn thành h�
              dict(ten_tho=dict(type='string', description='Tên thợ. Thợ tự hỏi việc của mình thì để trống.')), ['ten_tho'])
 
 
-def build(session: Session, user: User) -> tuple[list, dict]:
+def build(session: Session, user: User, q=None) -> tuple[list, dict]:
     """Công cụ đợt 1 theo quyền người hỏi. Công cụ không có quyền thì AI không thấy."""
-    r = rights(user)
-    tools = [T_WARRANTY]
-    handlers = dict(bao_hanh=lambda a: tool_warranty(session, a.get('serial')))
+    r = rights(user, q)
+    tools, handlers = [], {}
+    if r['lookup']:
+        tools.append(T_WARRANTY)
+        handlers['bao_hanh'] = lambda a: tool_warranty(session, a.get('serial'))
     if r['orders'] or r['tickets_all'] or r['tickets_own']:
         tools.append(T_STATUS)
         handlers['trang_thai'] = lambda a: tool_status(session, user, r, a.get('so_hoac_ma_khach'))
@@ -276,9 +300,9 @@ def build(session: Session, user: User) -> tuple[list, dict]:
     if r['all_technicians'] or r['tickets_own']:
         tools.append(T_TECH)
         handlers['viec_tho'] = lambda a: tool_technician(session, user, r, a.get('ten_tho'))
-    if r['debt']:
+    if r['debt'] or r['debt_own']:
         tools.append(T_DEBT)
-        handlers['no_khach'] = lambda a: tool_debt(session, user, a.get('ma_khach'))
+        handlers['no_khach'] = lambda a: tool_debt(session, user, a.get('ma_khach'), own_only=not r['debt'])
     if r['revenue_all'] or r['revenue_own']:
         tools.append(T_REVENUE)
         handlers['doanh_thu'] = lambda a: tool_revenue(session, user, r, a.get('ky'))
