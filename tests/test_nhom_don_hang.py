@@ -84,7 +84,7 @@ def greeted(db, *days):
 def test_don_chot_va_phieu_moi_danh_so_theo_ngay(db, ppl):
     greeted(db, '2026-12-28', '2026-12-29')
     sent = Sent()
-    order(db, ppl, 1, '2026-12-28T08:00', lines=5, promised_date=at('2026-12-29T00:00').date())
+    order(db, ppl, 1, '2026-12-28T08:00', lines=5, promised_date=at('2026-12-28T00:00').date())
     ticket(db, ppl, 'DV-T-1', '2026-12-28T08:05', priority='GAP', assignee_id=ppl['technician'].id)
     order(db, ppl, 2, '2026-12-28T08:06', status='NHAP')  # nháp không gửi
     order(db, ppl, 3, '2026-12-28T08:07', customer='KTD-000009')  # khách thử không gửi
@@ -92,7 +92,7 @@ def test_don_chot_va_phieu_moi_danh_so_theo_ngay(db, ppl):
     assert nd.run_once(db, at('2026-12-28T08:10'), sent) == 2
     a, b = sent[0][1], sent[1][1]
     assert a.startswith('#1 · 🛒 ĐƠN BÁN CHỐT · DB-T-1') and 'Công ty An Phú' in a and '2 × Hộp mực 1' in a
-    assert 'và 2 dòng khác' in a and 'Thợ giao · hẹn 29/12' in a and 'Người chốt: Thanh' in a and '/don-ban/' in a
+    assert 'và 2 dòng khác' in a and 'Thợ giao · hẹn 28/12' in a and 'Người chốt: Thanh' in a and '/don-ban/' in a
     assert 'Liên hệ: 0900000001' in a and 'Địa chỉ: 12 Đường Số 1, Quận 10' in a
     assert 'Thu khi giao: 1.000.000 đ' in a  # đơn thợ giao trả ngay: thợ cần biết thu bao nhiêu
     assert b.startswith('#2 · 🛠 PHIẾU DỊCH VỤ MỚI · DV-T-1') and 'Ưu tiên GẤP' in b and 'Thợ: Phong' in b and 'Kẹt giấy' in b
@@ -145,7 +145,7 @@ def test_ngoai_gio_gom_lai_gui_sau_tin_chao(db, ppl):
     assert nd.run_once(db, at('2026-12-28T20:01'), sent) == 0  # đã ghi chờ, chưa gửi
     assert db.scalar(select(ZaloGroupFeed).where(ZaloGroupFeed.key.like('don:%'))).sent_at is None
     assert nd.run_once(db, at('2026-12-29T07:30'), sent) == 2
-    assert 'CHÀO NGÀY MỚI' in sent[0][1] and sent[1][1].startswith('#1 · 🛒 ĐƠN BÁN CHỐT · DB-T-7')
+    assert 'CHÀO NGÀY MỚI' in sent[0][1] and sent[1][1].startswith('#1 · ⏳ CHƯA XONG TỪ 28/12 · DB-T-7')
 
 
 def test_giao_tho_xong_huy(db, ppl):
@@ -156,17 +156,18 @@ def test_giao_tho_xong_huy(db, ppl):
     t.assignee_id = ppl['technician'].id
     step(db, ppl, t, '2026-12-28T08:10', 'DA_GIAO', 'MOI')
     nd.run_once(db, at('2026-12-28T08:11'), sent)
-    assert sent[-1][1].startswith('#2 · 👷 GIAO THỢ · DV-T-9 → Phong') and '0900000001' in sent[-1][1]
+    assert sent[-1][1].startswith('👷 GIAO THỢ · DV-T-9 → Phong') and '0900000001' in sent[-1][1]
     step(db, ppl, t, '2026-12-28T09:00', 'DANG_LAM', 'DA_GIAO')  # cùng thợ: không báo lại
     step(db, ppl, t, '2026-12-28T10:00', 'HOAN_THANH', 'DANG_LAM')
     nd.run_once(db, at('2026-12-28T10:01'), sent)
-    assert len(sent) == 3 and sent[-1][1].startswith('#3 · ✅ HOÀN THÀNH · DV-T-9') and 'Thợ: Phong' in sent[-1][1]
+    assert len(sent) == 3 and sent[-1][1].startswith('✅ HOÀN THÀNH · DV-T-9') and 'Thợ: Phong' in sent[-1][1]
     t2 = ticket(db, ppl, 'DV-T-10', '2026-12-28T11:00')
     nd.run_once(db, at('2026-12-28T11:01'), sent)
+    assert sent[-1][1].startswith('#2 · 🛠 PHIẾU DỊCH VỤ MỚI · DV-T-10')  # tin giao thợ/xong không chiếm số
     t2.status_reason = 'Khách đổi ý'
     step(db, ppl, t2, '2026-12-28T11:05', 'DA_HUY', 'MOI')
     nd.run_once(db, at('2026-12-28T11:06'), sent)
-    assert sent[-1][1].startswith('#5 · ❌ ĐÃ HỦY · DV-T-10') and 'Lý do: Khách đổi ý' in sent[-1][1]
+    assert sent[-1][1].startswith('❌ ĐÃ HỦY · DV-T-10') and 'Lý do: Khách đổi ý' in sent[-1][1]
     t3 = ticket(db, ppl, 'DV-T-11', '2026-12-28T20:00')  # tạo ngoài giờ rồi hủy luôn: sáng mai không báo gì
     step(db, ppl, t3, '2026-12-28T20:05', 'DA_HUY', 'MOI')
     nd.run_once(db, at('2026-12-28T20:06'), sent)
@@ -183,3 +184,24 @@ def test_don_tai_quay_khong_bao_giao_xong(db, ppl):
     db.commit()
     nd.run_once(db, at('2026-12-28T08:01'), sent)
     assert len(sent) == 1 and 'Thu khi giao' not in sent[0][1] and 'Địa chỉ' not in sent[0][1]
+
+
+def test_sang_uu_tien_hen_hom_nay_roi_viec_cu_hen_sau_chua_len(db, ppl):
+    greeted(db, '2026-12-28')
+    sent = Sent()
+    cu = ticket(db, ppl, 'DV-T-20', '2026-12-28T10:00', assignee_id=ppl['technician'].id, status='DA_GIAO')
+    hen = order(db, ppl, 21, '2026-12-28T10:00', promised_date=at('2026-12-29T00:00').date())
+    sau = ticket(db, ppl, 'DV-T-22', '2026-12-28T10:30', appointment_at=at('2026-12-30T09:00'))
+    nd.run_once(db, at('2026-12-28T10:31'), sent)
+    assert [x[1].split('\n')[0] for x in sent] == ['#1 · 🛠 PHIẾU DỊCH VỤ MỚI · DV-T-20']  # hẹn ngày sau chưa lên
+    sent.clear()
+    nd.run_once(db, at('2026-12-29T07:30'), sent)
+    heads = [x[1].split('\n')[0] for x in sent]
+    assert heads == ['☀️ CHÀO NGÀY MỚI · Thứ Ba 29/12/2026', '#1 · 📅 HẸN HÔM NAY · DB-T-21', '#2 · ⏳ CHƯA XONG TỪ 28/12 · DV-T-20']
+    assert 'Đã giao thợ' in sent[2][1]
+    nd.run_once(db, at('2026-12-29T09:00'), sent)
+    assert len(sent) == 3  # không lên lại trong ngày
+    sent.clear()
+    nd.run_once(db, at('2026-12-30T07:30'), sent)
+    heads = [x[1].split('\n')[0] for x in sent]
+    assert heads[1] == '#1 · 📅 HẸN HÔM NAY · DV-T-22' and heads[2:] == ['#2 · ⏳ CHƯA XONG TỪ 28/12 · DB-T-21', '#3 · ⏳ CHƯA XONG TỪ 28/12 · DV-T-20']

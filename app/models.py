@@ -2355,7 +2355,7 @@ class ZaloGroupFeed(Base):
     số thứ tự đơn/phiếu theo ngày (tin chào không có số)."""
     __tablename__ = 'zalo_group_feed'
     __table_args__ = (UniqueConstraint('key', name='uq_zalo_group_feed_key'), UniqueConstraint('day', 'seq', name='uq_zalo_group_feed_day_seq'),
-                      CheckConstraint("kind in ('CHAO','DON_BAN','DICH_VU','GIAO_THO','XONG','HUY')", name='ck_zalo_group_feed_kind'))
+                      CheckConstraint("kind in ('CHAO','DON_BAN','DICH_VU','GIAO_THO','XONG','HUY','SANG')", name='ck_zalo_group_feed_kind'))
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     key: Mapped[str] = mapped_column(String(60))
     kind: Mapped[str] = mapped_column(String(16))

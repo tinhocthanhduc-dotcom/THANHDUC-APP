@@ -31,7 +31,7 @@ def upgrade() -> None:
         sa.Column('message_id', sa.BigInteger(), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('sent_at', sa.DateTime(timezone=True), nullable=True),
-        sa.CheckConstraint("kind in ('CHAO','DON_BAN','DICH_VU','GIAO_THO','XONG','HUY')", name='ck_zalo_group_feed_kind'),
+        sa.CheckConstraint("kind in ('CHAO','DON_BAN','DICH_VU','GIAO_THO','XONG','HUY','SANG')", name='ck_zalo_group_feed_kind'),
         sa.ForeignKeyConstraint(['message_id'], ['zalo_messages.id']),
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('key', name='uq_zalo_group_feed_key'),

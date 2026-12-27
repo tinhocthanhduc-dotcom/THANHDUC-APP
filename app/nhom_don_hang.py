@@ -5,6 +5,8 @@ hoặc dịch vụ chốt nhắn lên + đánh số thứ tự ở đầu theo n
 giao" cho đơn thợ giao), hiện đầy đủ SĐT + địa chỉ, ngoài giờ gom lại gửi sau tin chào 07:30, nhóm chat giao việc, làm cả 5 loại
 tin (đơn bán chốt, phiếu dịch vụ mới, giao thợ/thợ nhận, xong, hủy).
 
+- TUẤN 28/12 00:38: chỉ đánh số đơn bán chốt + phiếu dịch vụ mới (tin giao thợ/xong/hủy không số). Sáng sau tin chào lên
+  danh sách đánh số trước: việc hẹn hôm nay, rồi việc chưa xong từ hôm trước. Việc hẹn ngày sau chưa lên, sáng ngày hẹn mới lên.
 - Giám đốc tích nhóm ở Trợ lý Zalo > Đã gắn (zalo_chats.order_feed). Chưa tích nhóm nào thì không ghi, không gửi gì.
 - Chạy trong vòng mỗi phút của dispatch_alerts (đã giữ khóa, một máy chạy). Mỗi việc một dòng zalo_group_feed (khóa duy nhất)
   nên không gửi trùng. Thấy việc trong WINDOW gần đây thì ghi dòng chờ; trong giờ làm việc thì gửi theo thứ tự, số thứ tự lấy
@@ -37,6 +39,10 @@ DAYS = ('Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ
 FULFILL = {'TAI_QUAY': 'Lấy tại quầy', 'KHACH_LAY_SAU': 'Khách lấy sau', 'THO_GIAO': 'Thợ giao', 'VAN_CHUYEN': 'Gửi vận chuyển'}
 KIND = {'SUA_TAI_CHO': 'Sửa tại chỗ', 'MANG_VE': 'Mang máy về xưởng', 'BAO_HANH': 'Bảo hành', 'MUC_DINH_KY': 'Mực định kỳ'}
 PRIORITY = {'KHAN': 'KHẨN', 'GAP': 'GẤP'}
+STATUS = {'MOI': 'Chưa giao thợ', 'DA_GIAO': 'Đã giao thợ', 'DA_NHAN': 'Thợ đã nhận', 'DA_HEN': 'Đã hẹn khách', 'DANG_LAM': 'Đang làm',
+          'CHO_LINH_KIEN': 'Chờ linh kiện', 'TAM_DUNG': 'Tạm dừng'}
+OPEN_TICKET = tuple(STATUS)
+OPEN_ORDER = ('DA_CHOT', 'GIAO_MOT_PHAN')
 SLOGANS = (
     'Khách hàng hài lòng là thước đo của mọi công việc.',
     'Làm đúng ngay từ đầu, khách yên tâm, mình nhẹ việc.',
@@ -164,10 +170,10 @@ def _cust_name(c, code) -> str:
     return f'{c.name} ({code})' if c else code
 
 
-def order_text(session, o: SalesOrder, seq: int) -> str:
+def order_text(session, o: SalesOrder, seq: int, label: str = '🛒 ĐƠN BÁN CHỐT') -> str:
     from .dispatch_alerts import base_url
     c = _customer(session, o.customer_code)
-    lines = [f'#{seq} · 🛒 ĐƠN BÁN CHỐT · {o.number}', f'Khách: {_cust_name(c, o.customer_code)}']
+    lines = [f'#{seq} · {label} · {o.number}', f'Khách: {_cust_name(c, o.customer_code)}']
     items = list(session.scalars(select(SalesOrderLine).where(SalesOrderLine.order_id == o.id).order_by(SalesOrderLine.line_no)))
     for i, line in enumerate(items[:3]):
         lines.append(f"{'Hàng: ' if i == 0 else '      '}{_qty(line.qty)} × {line.description[:60]}")
@@ -202,13 +208,15 @@ def _ticket_contact(session, t: ServiceTicket, c) -> list[str]:
                           (site.address if site else '') or (c.address if c else ''))
 
 
-def ticket_text(session, t: ServiceTicket, seq: int) -> str:
+def ticket_text(session, t: ServiceTicket, seq: int, label: str = '🛠 PHIẾU DỊCH VỤ MỚI') -> str:
     from .dispatch_alerts import base_url
     c = _customer(session, t.customer_code)
     head = KIND.get(t.kind, 'Dịch vụ')
     if t.priority in PRIORITY:
         head += f' · Ưu tiên {PRIORITY[t.priority]}'
-    lines = [f'#{seq} · 🛠 PHIẾU DỊCH VỤ MỚI · {t.number}', head, f'Khách: {_cust_name(c, t.customer_code)}']
+    if label != '🛠 PHIẾU DỊCH VỤ MỚI' and t.status in STATUS:
+        head += f' · {STATUS[t.status]}'
+    lines = [f'#{seq} · {label} · {t.number}', head, f'Khách: {_cust_name(c, t.customer_code)}']
     lines += _ticket_contact(session, t, c)
     symptom = ' '.join((t.symptom or '').split())
     if symptom:
@@ -230,16 +238,17 @@ def _link(typ: str, ident: int) -> str:
     return f"{base_url()}/{'don-ban' if typ == 'don' else 'dich-vu'}/{ident}"
 
 
-def follow_text(session, kind: str, typ: str, obj, seq: int, who_id: int | None) -> str:
+def follow_text(session, kind: str, typ: str, obj, who_id: int | None) -> str:
+    """Tin theo dõi (giao thợ, xong, hủy): TUẤN 28/12 chỉ đánh số đơn bán chốt + phiếu mới, tin này không đánh số."""
     c = _customer(session, obj.customer_code)
     name = 'Đơn bán' if typ == 'don' else KIND.get(obj.kind, 'Phiếu dịch vụ')
     who = _short_name(session, who_id)
     if kind == 'GIAO_THO':
-        head = f'#{seq} · 👷 GIAO THỢ · {obj.number} → {who or "?"}'
+        head = f'👷 GIAO THỢ · {obj.number} → {who or "?"}'
     elif kind == 'XONG':
-        head = f"#{seq} · ✅ {'ĐÃ GIAO XONG' if typ == 'don' else 'HOÀN THÀNH'} · {obj.number}"
+        head = f"✅ {'ĐÃ GIAO XONG' if typ == 'don' else 'HOÀN THÀNH'} · {obj.number}"
     else:
-        head = f'#{seq} · ❌ ĐÃ HỦY · {obj.number}'
+        head = f'❌ ĐÃ HỦY · {obj.number}'
     lines = [head, f'{name} · Khách: {_cust_name(c, obj.customer_code)}']
     if kind == 'GIAO_THO' and typ == 'dv':
         lines += _ticket_contact(session, obj, c)
@@ -306,12 +315,63 @@ def _claim(session, key: str, kind: str, day: date, ref_id: int | None) -> ZaloG
     return row
 
 
+def _when(obj) -> date | None:
+    """Ngày hẹn: đơn bán = ngày hẹn giao, phiếu dịch vụ = ngày hẹn khách."""
+    if isinstance(obj, SalesOrder):
+        return obj.promised_date
+    return _local(obj.appointment_at).date() if obj.appointment_at else None
+
+
+def morning_list(session, today: date) -> list[tuple[str, object, str]]:
+    """Đầu ngày (TUẤN 28/12): ưu tiên việc hẹn hôm nay, rồi việc chưa xong từ hôm trước. Việc hẹn ngày sau chưa lên.
+    Trả (typ, đối tượng, nhãn) theo thứ tự đánh số."""
+    start = datetime.combine(today, time(0, 0), TZ)
+    orders = list(session.scalars(_not_test(SalesOrder).where(SalesOrder.status.in_(OPEN_ORDER)).order_by(SalesOrder.confirmed_at, SalesOrder.id)))
+    tickets = list(session.scalars(_not_test(ServiceTicket).where(ServiceTicket.status.in_(OPEN_TICKET))
+                                   .order_by(ServiceTicket.created_at, ServiceTicket.id)))
+    hen, cu = [], []
+    for o in orders:
+        when = o.promised_date
+        if when == today:
+            hen.append((datetime.combine(today, time(0, 0), TZ), 'don', o))
+        elif (when is None or when < today) and o.confirmed_at is not None and o.confirmed_at < start:
+            cu.append((o.confirmed_at, 'don', o))
+    for t in tickets:
+        when = _when(t)
+        if when == today:
+            hen.append((t.appointment_at, 'dv', t))
+        elif (when is None or when < today) and t.created_at < start:
+            cu.append((t.created_at, 'dv', t))
+    out = [(typ, obj, '📅 HẸN HÔM NAY') for _, typ, obj in sorted(hen, key=lambda e: (e[0], e[1], e[2].id))]
+    for at, typ, obj in sorted(cu, key=lambda e: (e[0], e[1], e[2].id)):
+        out.append((typ, obj, f'⏳ CHƯA XONG TỪ {_ddmm(_local(at))}'))
+    return out
+
+
+def _morning(session, today: date, now: datetime, chats, send) -> int:
+    count = 0
+    for typ, obj, label in morning_list(session, today):
+        row = _claim(session, f'sang:{today.isoformat()}:{typ}:{obj.id}', 'SANG', today, obj.id)
+        if row is None:
+            continue
+        seq = (session.scalar(select(func.max(ZaloGroupFeed.seq)).where(ZaloGroupFeed.day == today)) or 0) + 1
+        row.seq = seq
+        body = order_text(session, obj, seq, label) if typ == 'don' else ticket_text(session, obj, seq, label)
+        _send(session, row, body, chats, send, now)
+        count += 1
+        first = session.scalar(select(ZaloGroupFeed).where(ZaloGroupFeed.key == f'{typ}:{obj.id}', ZaloGroupFeed.sent_at.is_(None)))
+        if first is not None:  # tin "mới" gom từ tối qua đã nằm trong danh sách sáng: bỏ, không lên 2 lần
+            first.sent_at = now
+            session.commit()
+    return count
+
+
 def _announced(session, typ: str, ident: int) -> ZaloGroupFeed | None:
     """Dòng tin đầu (đơn chốt / phiếu mới) đã gửi có số thứ tự."""
     return session.scalar(select(ZaloGroupFeed).where(ZaloGroupFeed.key == f'{typ}:{ident}', ZaloGroupFeed.seq.is_not(None)))
 
 
-def _body(session, row: ZaloGroupFeed, seq: int) -> str | None:
+def _body(session, row: ZaloGroupFeed, seq: int, today: date) -> str | None:
     """Soạn tin lúc gửi theo tình trạng mới nhất; None = bỏ (đã hủy trước khi báo, tin hủy của việc chưa từng báo...)."""
     parts = row.key.split(':')
     if row.kind in ('DON_BAN', 'DICH_VU'):
@@ -319,6 +379,9 @@ def _body(session, row: ZaloGroupFeed, seq: int) -> str | None:
         obj = _ref(session, typ, ident)
         if obj is None or obj.status == 'DA_HUY':
             return None
+        when = _when(obj)
+        if when is not None and when > today:
+            return None  # hẹn ngày sau: sáng ngày hẹn mới lên, trong danh sách Hẹn hôm nay
         return order_text(session, obj, seq) if typ == 'don' else ticket_text(session, obj, seq)
     typ, ident = parts[1], int(parts[2])
     obj = _ref(session, typ, ident)
@@ -326,7 +389,7 @@ def _body(session, row: ZaloGroupFeed, seq: int) -> str | None:
         return None
     first = session.scalar(select(ZaloGroupFeed).where(ZaloGroupFeed.key == f'{typ}:{ident}'))
     if row.kind == 'HUY':
-        return follow_text(session, 'HUY', typ, obj, seq, None) if _announced(session, typ, ident) else None
+        return follow_text(session, 'HUY', typ, obj, None) if _announced(session, typ, ident) else None
     if obj.status == 'DA_HUY':
         return None
     if row.kind == 'GIAO_THO':
@@ -340,9 +403,9 @@ def _body(session, row: ZaloGroupFeed, seq: int) -> str | None:
             return None
         if first is not None and (first.sent_at is None or (at is not None and first.sent_at >= at)):
             return None  # tin đơn/phiếu mới đã (hoặc sẽ) ghi tên thợ này
-        return follow_text(session, 'GIAO_THO', typ, obj, seq, who)
+        return follow_text(session, 'GIAO_THO', typ, obj, who)
     who = obj.delivered_by if typ == 'don' else (obj.repaired_by or obj.assignee_id)
-    return follow_text(session, 'XONG', typ, obj, seq, who)
+    return follow_text(session, 'XONG', typ, obj, who)
 
 
 def _send(session, row: ZaloGroupFeed, body: str, chats, send, now) -> None:
@@ -371,6 +434,7 @@ def run_once(session, now=None, sender=None) -> int:
         if row is not None:
             _send(session, row, greeting(today), chats, send, now)
             count += 1
+            count += _morning(session, today, now, chats, send)
     for at, key, kind, ref_id in _events(session, now):
         _claim(session, key, kind, _local(at).date(), ref_id)
     if not working(session, now):
@@ -378,13 +442,14 @@ def run_once(session, now=None, sender=None) -> int:
     pending = list(session.scalars(select(ZaloGroupFeed).where(ZaloGroupFeed.sent_at.is_(None), ZaloGroupFeed.kind != 'CHAO')
                                    .order_by(ZaloGroupFeed.id).limit(BATCH)))
     for row in pending:
+        numbered = row.kind in ('DON_BAN', 'DICH_VU')  # TUẤN 28/12: chỉ đánh số đơn bán chốt + phiếu dịch vụ mới
         seq = (session.scalar(select(func.max(ZaloGroupFeed.seq)).where(ZaloGroupFeed.day == today)) or 0) + 1
-        body = _body(session, row, seq)
+        body = _body(session, row, seq, today)
         if body is None:
             row.sent_at = now  # bỏ, không đánh số
             session.commit()
             continue
-        row.day, row.seq = today, seq
+        row.day, row.seq = today, (seq if numbered else None)
         _send(session, row, body, chats, send, now)
         count += 1
     return count
