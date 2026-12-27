@@ -926,6 +926,12 @@ def _staff(session, chat, staff, msg, log, group=False):
             if not group:  # nhóm: số của ONE gửi riêng sau khi xong (zalo_nhom)
                 zalo_bot.send_text(session, chat, text, None, one_hoi.KIND)
         handlers['hoi_one'] = one_hoi.handler(send_one, one_errors)
+    from . import zalo_sql  # Phân tích sâu (TUẤN duyệt 27/12/2026, Q1): giám đốc, máy Z2, SQL chỉ đọc
+    deep = zalo_sql.enabled(staff, engine)
+    if deep:
+        sql_tools, sql_handlers = zalo_sql.build(session)
+        tools += sql_tools
+        handlers.update(sql_handlers)
     roles = ', '.join(staff.roles)
     abilities = ((['tồn kho' + (', giá bán' if rights['price'] else '')] if rights['lookup'] else ['tìm mã khách'])
                  + (['giá gói sửa theo model'] if repair_ok else [])
@@ -933,7 +939,7 @@ def _staff(session, chat, staff, msg, log, group=False):
                  + (['lên phiếu dịch vụ nháp'] if ticket_ok else []) + (['soạn tin gửi khách'] if message_ok else [])
                  + zalo_tra_cuu.labels(zalo_tra_cuu.rights(staff, q)) + ([zalo_phan_tich.ABILITY] if analysis_tools else [])
                  + (tnc.ABILITIES if team else [])
-                 + ([one_hoi.ABILITY] if ask_one else []))
+                 + ([one_hoi.ABILITY] if ask_one else []) + ([zalo_sql.ABILITY] if deep else []))
     system = STAFF_PROMPT.format(
         today=_now().strftime('%d/%m/%Y'), name=staff.full_name, roles=roles, abilities=', '.join(abilities),
         secret_rule=('Không bao giờ nói lương, hoa hồng. Giá vốn, lãi chỉ nói số tổng do phan_tich_doanh_thu trả về.'
@@ -945,7 +951,7 @@ def _staff(session, chat, staff, msg, log, group=False):
         ticket_rule=TICKET_RULE if ticket_ok else '- Không lên phiếu dịch vụ. Nhờ lên phiếu thì bảo nhắn điều phối.\n',
         message_rule=(MESSAGE_RULE if message_ok else '- Không soạn tin gửi khách.\n') + (zalo_phan_tich.RULE if analysis_tools else '')
         + (tnc.rule(staff, _now().strftime('%d/%m/%Y')) if team else '') + (one_hoi.RULE if ask_one else '')
-        + (zalo_nhom.RULE if group else ''))
+        + (zalo_sql.RULE if deep else '') + (zalo_nhom.RULE if group else ''))
     if engine != 'api' and not group:  # Codex/Claude trên Z2 chậm hơn API (20–60 giây): báo trước để người hỏi khỏi tưởng bot treo
         from . import zalo_bot
         zalo_bot.send_text(session, chat, Z2_WAIT_TEXT, None, 'tro_ly')

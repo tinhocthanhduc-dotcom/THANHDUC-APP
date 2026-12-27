@@ -35,6 +35,7 @@ GROUPS = {
     'ra_lenh': dict(name='Ra lệnh đội AI', hint='Giao, đổi thợ phiếu dịch vụ, nhắc người, dời hạn; có Hoàn tác',
                     cells=dict(dispatcher=True)),
     'hoi_one': dict(name='Hỏi ONE', hint='Câu tổng hợp theo danh mục ONE, chỉ giám đốc', cells={}),
+    'phan_tich_sau': dict(name='Phân tích sâu', hint='Bot tự viết truy vấn chỉ đọc trên máy Z2, chỉ giám đốc', cells={}),
 }
 GRANTS = {('cong_no', 'sales'), ('doanh_thu', 'dispatcher'), ('doanh_thu', 'warehouse'), ('ra_lenh', 'dispatcher')}
 
