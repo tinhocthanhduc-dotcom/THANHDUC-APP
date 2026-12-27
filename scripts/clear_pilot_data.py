@@ -43,7 +43,7 @@ WIPE = {
     "awai_requests",  # 0119: lịch sử yêu cầu AWAI
     "invoice_requests",  # 0132: nhắc xuất hóa đơn
     "zns_messages", "zns_batches",  # 0125: đợt tin ZNS
-    "pl_adjustments", "virtual_agent_log", "team_tasks", "zalo_reply_drafts", "zalo_triage", "customer_messages", "quick_quotes", "contract_quotes", "repair_quote_versions", "repair_quote_groups", "repair_inspection_items", "repair_inspections", "zalo_ticket_drafts", "customer_ink_calls", "dispatch_zalo_sent", "zalo_ai_jobs", "zalo_agent_logs", "zalo_auto_actions", "ai_actions", "dot_requests", "production_orders", "production_order_lines", "production_outputs", "equipment_reports",
+    "pl_adjustments", "virtual_agent_log", "team_tasks", "zalo_reply_drafts", "zalo_triage", "customer_messages", "quick_quotes", "contract_quotes", "repair_quote_versions", "repair_quote_groups", "repair_inspection_items", "repair_inspections", "zalo_ticket_drafts", "customer_ink_calls", "dispatch_zalo_sent", "zalo_group_feed", "zalo_ai_jobs", "zalo_agent_logs", "zalo_auto_actions", "ai_actions", "dot_requests", "production_orders", "production_order_lines", "production_outputs", "equipment_reports",
     "notification_reads", "salary_advances", "payroll_lines", "payroll_months", "payroll_inputs",
     "commission_lines", "commission_months", "attendance_punches", "attendance_requests",
     "attendance_month_locks", "pending_item_moves", "pending_dispositions", "pending_items",
