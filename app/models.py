@@ -2430,6 +2430,7 @@ class ZaloTroLy(Base):
     auto_on: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     # 0120 (TUẤN 05/12/2026): mọi việc mặc định TẮT cho cài đặt mới; dòng cấu hình đang có giữ nguyên lựa chọn cũ.
     auto_ngoai_gio: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
+    role_rights: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))  # 0140: bảng Quyền theo vai trò
     auto_tinh_trang: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
     auto_hoi_gia: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')  # tin có giá không bao giờ tự gửi
     auto_bao_hong: Mapped[str] = mapped_column(String(9), default='TAT', server_default='TAT')
@@ -2757,6 +2758,7 @@ class VirtualAgentLog(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     undone_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey('users.id', name='fk_virtual_agent_log_actor'))  # 0140: ai ra lệnh qua Zalo
 
 
 class TeamTask(Base):

@@ -3984,6 +3984,23 @@ body.site-zalo .zht-page > .page-head, body.site-zalo .zht-page > .hub-tabs { di
 .zalo-found form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
 @media (max-width: 640px) { .zalo-link-row { grid-template-columns: 1fr; } }
 .zl-page { display: grid; gap: 12px; }
+/* Trợ lý Zalo › Quyền theo vai trò (27/12/2026) */
+.zq-wrap { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.zq-card { flex: 999 1 640px; min-width: 0; padding: 12px; display: grid; gap: 10px; }
+.zq-side { flex: 1 1 280px; min-width: 0; display: grid; gap: 12px; }
+.zq-head { display: grid; gap: 2px; }
+.zq-table { min-width: 720px; }
+.zq-table td { vertical-align: middle; }
+.zq-table td small { display: block; }
+@media (max-width: 700px) { .zq-table { min-width: 560px; } .zq-table th:first-child { background: #f8fafc; } .zq-table th:first-child, .zq-table td:first-child { position: sticky; left: 0; z-index: 1; background: #fff; min-width: 150px; max-width: 170px; box-shadow: 1px 0 0 #e2e8f0; } .zq-table td:first-child small { display: none; } }
+.zq-c { text-align: center; }
+.zq-box { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; cursor: pointer; }
+.zq-box input { width: 20px; height: 20px; }
+.zq-lock { display: inline-block; white-space: nowrap; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 600; background: #e2e8f0; color: #334155; }
+.zq-acts { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.zq-note, .zq-never { padding: 12px; display: grid; gap: 6px; }
+.zq-never { background: #fff7ed; border-color: #fdba74; color: #431407; }
+.zq-never ul { margin: 0; padding-left: 18px; }
 .zl-config { padding: 12px; display: grid; gap: 10px; }
 .zl-config .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .zl-config .row > label { display: grid; gap: 4px; min-width: 0; flex: 1 1 220px; }

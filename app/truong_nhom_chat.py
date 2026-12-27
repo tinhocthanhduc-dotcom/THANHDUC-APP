@@ -35,34 +35,52 @@ def _fn(name, desc, props, required):
 _S = dict(type='string')
 T_STATUS = _fn('tinh_hinh_doi', 'Tình hình cả đội lúc này: mỗi người bao nhiêu việc, bao nhiêu việc trễ, từng việc trễ kèm link, tin khách Zalo chưa trả lời. '
                'Có tên người thì chỉ trả việc của người đó.', dict(nguoi=dict(type='string', description='Tên nhân viên, để trống là cả đội')), ['nguoi'])
-T_ASSIGN = _fn('giao_phieu', 'Giao hoặc chuyển một PHIẾU DỊCH VỤ cho thợ khác theo lệnh giám đốc. Làm ngay. Chỉ phiếu dịch vụ, không phải đơn bán.',
+T_ASSIGN = _fn('giao_phieu', 'Giao hoặc chuyển một PHIẾU DỊCH VỤ cho thợ khác theo lệnh người nhắn (giám đốc hoặc điều phối). Làm ngay. Chỉ phiếu dịch vụ, không phải đơn bán.',
                dict(so_phieu=dict(type='string', description='Số phiếu, viết tắt như 0408 cũng được'), nguoi=dict(type='string', description='Tên thợ nhận')),
                ['so_phieu', 'nguoi'])
 T_REMIND = _fn('nhac_nhan_vien', 'Nhắn Zalo nhắc một nhân viên làm một việc, đặt hạn; tới hạn chưa xong thì báo giám đốc.',
-               dict(nguoi=dict(type='string'), noi_dung=dict(type='string', description='Việc cần làm, ngắn gọn, viết như lời giám đốc dặn'),
-                    han=dict(type='string', description='YYYY-MM-DD HH:MM, chuỗi rỗng nếu giám đốc không nói hạn')), ['nguoi', 'noi_dung', 'han'])
+               dict(nguoi=dict(type='string'), noi_dung=dict(type='string', description='Việc cần làm, ngắn gọn, viết như lời người nhắn dặn'),
+                    han=dict(type='string', description='YYYY-MM-DD HH:MM, chuỗi rỗng nếu người nhắn không nói hạn')), ['nguoi', 'noi_dung', 'han'])
 T_DUE = _fn('doi_han', 'Dời hạn một việc đang theo dõi (số chứng từ hoặc vài chữ trong tên việc).',
             dict(viec=dict(type='string'), han=dict(type='string', description='YYYY-MM-DD HH:MM'), ly_do=dict(type='string')), ['viec', 'han', 'ly_do'])
-T_UNDO = _fn('hoan_tac', 'Hoàn tác lần giao/đổi thợ gần nhất giám đốc vừa nhắn (trả phiếu về thợ cũ).', {}, [])
+T_UNDO = _fn('hoan_tac', 'Hoàn tác lần giao/đổi thợ gần nhất người nhắn vừa ra lệnh (trả phiếu về thợ cũ).', {}, [])
 
-RULE = """- Bạn cũng là Trưởng nhóm AI, theo dõi việc cả đội cho giám đốc. Hỏi ai trễ, ai bao nhiêu việc, tin khách nào chờ thì dùng tinh_hinh_doi.
-  Giám đốc ra lệnh giao/chuyển phiếu dịch vụ thì giao_phieu; nhắc nhân viên làm việc gì thì nhac_nhan_vien; dời hạn thì doi_han; "hoàn tác" thì hoan_tac.
+RULE = """- Bạn cũng là Trưởng nhóm AI, theo dõi việc cả đội cho {boss}. Hỏi ai trễ, ai bao nhiêu việc, tin khách nào chờ thì dùng tinh_hinh_doi.
+  {Boss} ra lệnh giao/chuyển phiếu dịch vụ thì giao_phieu; nhắc nhân viên làm việc gì thì nhac_nhan_vien; dời hạn thì doi_han; "hoàn tác" thì hoan_tac.
   Lệnh rõ thì làm ngay rồi báo lại đúng kết quả công cụ. Không chắc phiếu nào, người nào thì hỏi lại, không đoán. Số phiếu viết tắt (0408) đưa nguyên cho công cụ.
   Đọc đoạn chat trước để hiểu "nó", "phiếu đó", "ừ làm đi". Giờ "3h chiều" là 15:00 hôm nay ({today}).
-- Không bao giờ tự đổi tiền, giá, giảm giá, kho, công nợ, lương; không chốt, hủy, đóng phiếu; không nhắn khách. Giám đốc nhờ những việc đó thì nói
+- Không bao giờ tự đổi tiền, giá, giảm giá, kho, công nợ, lương; không chốt, hủy, đóng phiếu; không nhắn khách. {Boss} nhờ những việc đó thì nói
   em không tự làm được và gửi link chứng từ để anh mở app bấm; nhắn khách thì soạn tin nháp bằng soan_tin_khach nếu có.
 """
+def who(user) -> str:
+    """Người ra lệnh, viết trong tin và nhật ký: Giám đốc hoặc Điều phối."""
+    return 'Giám đốc' if tn._is_director(user) else 'Điều phối'
+
+
+def label(user) -> str:
+    """'Giám đốc', hoặc 'Điều phối <tên>' khi điều phối ra lệnh."""
+    return 'Giám đốc' if tn._is_director(user) else f'Điều phối {user.full_name}'
+
+
+def rule(user, today: str) -> str:
+    boss = who(user)
+    return RULE.format(today=today, boss=boss.lower(), Boss=boss)
+
+
 ABILITIES = ['tình hình cả đội', 'giao hoặc đổi thợ phiếu dịch vụ', 'nhắc nhân viên', 'dời hạn việc']
 
 
-def enabled(session, user, engine: str) -> bool:
-    if user is None or not tn._is_director(user) or engine == 'api':
+def enabled(session, user, engine: str, q=None) -> bool:
+    """Giám đốc; hoặc điều phối khi ô "Ra lệnh đội AI" của điều phối đang bật (bảng Quyền theo vai trò, 27/12/2026)."""
+    if user is None or engine == 'api':
+        return False
+    if not tn._is_director(user) and not (q is not None and 'dispatcher' in (user.roles or []) and q.on('ra_lenh', 'dispatcher')):
         return False
     row = tn.active(session)
     return row is not None and bool(nva.cfg(row).get('chat', True))
 
 
-def history(session, chat_pk: int, before_id: int) -> str:
+def history(session, chat_pk: int, before_id: int, asker: str = 'Giám đốc') -> str:
     """Đoạn chat gần nhất (cũ → mới) để AI hiểu "phiếu đó", "ừ làm đi"."""
     from . import one_hoi
     from .zalo_agent import Z2_WAIT_TEXT
@@ -73,7 +91,7 @@ def history(session, chat_pk: int, before_id: int) -> str:
     for m in rows:
         if m.text.strip() == Z2_WAIT_TEXT:
             continue
-        line = ('Giám đốc: ' if m.direction == 'IN' else 'Em: ') + (one_hoi.SEEN if m.kind == one_hoi.KIND else ' '.join(m.text.split())[:300])  # số của ONE không đi tới AI
+        line = (f'{asker}: ' if m.direction == 'IN' else 'Em: ') + (one_hoi.SEEN if m.kind == one_hoi.KIND else ' '.join(m.text.split())[:300])  # số của ONE không đi tới AI
         if size + len(line) > HISTORY_CHARS:
             break
         lines.append(line)
@@ -81,9 +99,10 @@ def history(session, chat_pk: int, before_id: int) -> str:
     return '\n'.join(reversed(lines))
 
 
-def question(session, chat, msg) -> str:
-    past = history(session, chat.id, msg.id)
-    return f'Đoạn chat trước (cũ → mới):\n{past}\n\nTin mới của giám đốc: {msg.text}' if past else msg.text
+def question(session, chat, msg, user=None) -> str:
+    asker = who(user) if user is not None else 'Giám đốc'
+    past = history(session, chat.id, msg.id, asker)
+    return f'Đoạn chat trước (cũ → mới):\n{past}\n\nTin mới của {asker.lower()}: {msg.text}' if past else msg.text
 
 
 # ---------- tìm người, phiếu, giờ ----------
@@ -106,7 +125,7 @@ def find_user(session, name: str, roles=None):
         if len(hits) == 1:
             return hits[0], ''
         if len(hits) > 1:
-            return None, 'Có nhiều người khớp: ' + ', '.join(u.full_name for u in hits) + '. Hỏi lại giám đốc là ai.'
+            return None, 'Có nhiều người khớp: ' + ', '.join(u.full_name for u in hits) + '. Hỏi lại là ai.'
     return None, f'Không thấy nhân viên "{name}"' + (' là thợ' if roles else '') + '.'
 
 
@@ -125,7 +144,7 @@ def find_ticket(session, number: str):
     if len(hits) == 1:
         return hits[0], ''
     if hits:
-        return None, 'Có nhiều phiếu khớp: ' + ', '.join(h.number for h in hits) + '. Hỏi lại giám đốc.'
+        return None, 'Có nhiều phiếu khớp: ' + ', '.join(h.number for h in hits) + '. Hỏi lại người nhắn.'
     return None, f'Không thấy phiếu dịch vụ đang mở số {number}.'
 
 
@@ -204,22 +223,23 @@ def tool_assign(session, boss: User, number: str, name: str, quote: str, sender=
         return dict(loi=f'Phiếu {ticket.number} đang cầm hàng của thợ cũ, em không tự đổi để không đụng kho. Anh mở phiếu bấm Giao thợ khác.',
                     link=nva._base() + f'/dich-vu/{ticket.id}')
     names = dict(session.execute(select(User.id, User.full_name)).all())
-    why = f'Giám đốc nhắn Zalo: "{quote[:200]}"'
+    why = f'{label(boss)} nhắn Zalo: "{quote[:200]}"'
     session.commit()
     try:
         with service_tickets._transaction(session):
-            service_tickets.assign_in_tx(session, boss, ticket.id, tech.id, ticket.version, 'Giám đốc nhắn Zalo · Trưởng nhóm AI')
+            service_tickets.assign_in_tx(session, boss, ticket.id, tech.id, ticket.version, f'{who(boss)} nhắn Zalo · Trưởng nhóm AI')
             if old_id is None:
-                entry = _log(session, action='LENH', ticket_id=ticket.id, target_id=tech.id, text=f'Giao {ticket.number} cho {tech.full_name}', reason=why)
+                entry = _log(session, action='LENH', ticket_id=ticket.id, target_id=tech.id, text=f'Giao {ticket.number} cho {tech.full_name}', reason=why,
+                             actor_id=boss.id)
             else:
                 entry = _log(session, action='DOI_NGUOI', ticket_id=ticket.id, target_id=tech.id,
-                             text=f'Chuyển {ticket.number} từ {names.get(old_id, "")} sang {tech.full_name}', reason=why)
+                             text=f'Chuyển {ticket.number} từ {names.get(old_id, "")} sang {tech.full_name}', reason=why, actor_id=boss.id)
     except BusinessError as exc:
         session.rollback()
         return dict(loi=exc.message)
     undo = int(tn.cfg(session)['undo_minutes'])
     if old_id is not None:
-        tn._tell(session, entry, ticket, old_id, dict(id=tech.id, name=tech.full_name), 'giám đốc nhắn', undo, sender)
+        tn._tell(session, entry, ticket, old_id, dict(id=tech.id, name=tech.full_name), f'{who(boss).lower()} nhắn', undo, sender)
     return dict(da_giao=ticket.number, cho=tech.full_name, tho_cu=names.get(old_id, '') if old_id else '',
                 hoan_tac=f'nhắn "hoàn tác" trong {undo} phút' if old_id is not None and undo else '', link=nva._base() + f'/dich-vu/{ticket.id}')
 
@@ -237,18 +257,18 @@ def tool_remind(session, boss: User, name: str, what: str, due_raw: str, sender=
     except BusinessError as exc:
         return dict(loi=exc.message)
     if due <= now:
-        return dict(loi='Hạn đã qua, hỏi lại giám đốc hạn mới.')
+        return dict(loi='Hạn đã qua, hỏi lại hạn mới.')
     t = TeamTask(item_key=tn.GD_NHAC, ref=f'{now.strftime("%Y%m%d%H%M%S")}-{user.id}', number='Việc GĐ', title=what, link='/viec-cua-toi',
-                 owner_id=user.id, urgent=True, due_at=due, due_override=due, first_seen_at=now, last_seen_at=now, note=f'Giám đốc {boss.full_name} nhắn Zalo')
+                 owner_id=user.id, urgent=True, due_at=due, due_override=due, first_seen_at=now, last_seen_at=now, note=f'{label(boss)} nhắn Zalo')
     session.add(t)
     session.flush()
     t.link = f'/viec-cua-toi#tn-{t.id}'
-    _log(session, action='LENH', target_id=user.id, text=f'Nhắc {user.full_name}: {what}'[:400], reason=f'Hạn {_when_text(due, now)}')
+    _log(session, action='LENH', target_id=user.id, text=f'Nhắc {user.full_name}: {what}'[:400], reason=f'Hạn {_when_text(due, now)}', actor_id=boss.id)
     session.commit()
     sent = False
     chat = nva.chats(session).get(user.id)
     if chat is not None and nva._zalo_ready():
-        body = (f'Giám đốc nhờ bạn: {what}\nHạn: {_when_text(due, now)}.\n'
+        body = (f'{label(boss)} nhờ bạn: {what}\nHạn: {_when_text(due, now)}.\n'
                 f'Làm xong bấm Xong ở Việc của tôi: {nva._base()}/viec-cua-toi#tn-{t.id}')
         sent = nva._send(session, chat, user.id, f'tn-lenh:{t.id}', body, nva._sender(sender))
     return dict(da_nhac=user.full_name, viec=what, han=_when_text(due, now),
@@ -277,14 +297,15 @@ def tool_due(session, boss: User, what: str, due_raw: str, why: str, now=None) -
     if not hits:
         return dict(loi=f'Không thấy việc "{what}" đang theo dõi.')
     if len({t.number or t.id for t in hits}) > 1:
-        return dict(loi='Có nhiều việc khớp: ' + '; '.join(f'{t.number} {t.title}' for t in hits[:5]) + '. Hỏi lại giám đốc.')
+        return dict(loi='Có nhiều việc khớp: ' + '; '.join(f'{t.number} {t.title}' for t in hits[:5]) + '. Hỏi lại người nhắn.')
     note = ' '.join(str(why or '').split())[:200]
     for t in hits:
         t.due_override = t.due_at = due
         t.reminded_at = t.dispatch_at = t.director_at = None
-        t.note = (f'Giám đốc dời hạn: {note}' if note else 'Giám đốc dời hạn')[:400]
+        t.note = (f'{who(boss)} dời hạn: {note}' if note else f'{who(boss)} dời hạn')[:400]
     t = hits[0]
-    _log(session, action='LENH', target_id=t.owner_id, text=f'Dời hạn {t.number} {t.title}'[:400] + f' sang {_when_text(due, now)}', reason=note)
+    _log(session, action='LENH', target_id=t.owner_id, text=f'Dời hạn {t.number} {t.title}'[:400] + f' sang {_when_text(due, now)}', reason=note,
+         actor_id=boss.id)
     session.commit()
     owner = session.get(User, t.owner_id)
     return dict(da_doi=t.number, viec=t.title, han_moi=_when_text(due, now), nguoi=owner.full_name if owner else '', ly_do=note)
@@ -293,9 +314,12 @@ def tool_due(session, boss: User, what: str, due_raw: str, why: str, now=None) -
 def tool_undo(session, boss: User, now=None) -> dict:
     now = now or tn._now()
     undo = int(tn.cfg(session)['undo_minutes'])
-    entry = session.scalar(select(VirtualAgentLog).where(
+    stmt = select(VirtualAgentLog).where(
         VirtualAgentLog.agent == tn.CODE, VirtualAgentLog.action == 'DOI_NGUOI', VirtualAgentLog.undone_at.is_(None),
-        VirtualAgentLog.at >= now - timedelta(minutes=undo)).order_by(VirtualAgentLog.id.desc()).limit(1))
+        VirtualAgentLog.at >= now - timedelta(minutes=undo))
+    if not tn._is_director(boss):  # điều phối chỉ hoàn tác lệnh của chính mình
+        stmt = stmt.where(VirtualAgentLog.actor_id == boss.id)
+    entry = session.scalar(stmt.order_by(VirtualAgentLog.id.desc()).limit(1))
     if entry is None:
         return dict(loi=f'Không có lần đổi thợ nào trong {undo} phút qua để hoàn tác.')
     try:

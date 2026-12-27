@@ -40,9 +40,25 @@
   dict(label='Phiếu nháp chờ duyệt', n=ticket_waiting, href='/phieu-nhap-zalo'),
   dict(label='Chi phí AI', n=stats.cost|money ~ ' đ'),
 ]) }}
-{{ ui.list_tabs([dict(label='Đã gắn', n=chats|length, href='/zalo/tro-ly?tab=gan', on=tab=='gan'), dict(label='Nhật ký', n=total, href='/zalo/tro-ly?tab=nhat-ky' ~ ('&ngay=' ~ ngay if ngay else ''), on=tab=='nhat-ky')]) }}
+{{ ui.list_tabs([dict(label='Đã gắn', n=chats|length, href='/zalo/tro-ly?tab=gan', on=tab=='gan'), dict(label='Quyền theo vai trò', href='/zalo/tro-ly?tab=quyen', on=tab=='quyen'), dict(label='Nhật ký', n=total, href='/zalo/tro-ly?tab=nhat-ky' ~ ('&ngay=' ~ ngay if ngay else ''), on=tab=='nhat-ky')]) }}
 
-{% if tab == 'gan' %}
+{% if tab == 'quyen' %}
+{# Bảng Quyền theo vai trò (TUẤN duyệt mẫu HNi6fdoz1Z7jiwZH7efLva 27/12/2026). Ô khóa chỉ để hiện. #}
+<div class="zq-wrap">
+<form class="card zq-card" method="post" action="/zalo/tro-ly/quyen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
+<div class="zq-head"><b>Bot được trả lời gì, cho ai</b><small class="mu">Theo vai trò tài khoản app của người hỏi. Người nhiều vai trò được cộng quyền. Giám đốc luôn đủ quyền. Ô xám là cố định.</small></div>
+<div class="table-scroll"><table class="list-table zq-table"><thead><tr><th>Nhóm quyền</th>{% for code, name in roles.items() %}<th class="zq-c">{{ name }}</th>{% endfor %}</tr></thead><tbody>
+{% for g in matrix %}<tr><td><b>{{ g.name }}</b><small class="mu">{{ g.hint }}</small></td>
+{% for c in g.cells %}<td class="zq-c" data-label="{{ c.role }}">{% if c.kind == 'box' %}<label class="zq-box"><input type="checkbox" name="o" value="{{ c.key }}"{% if c.on %} checked{% endif %} aria-label="{{ g.name }} · {{ c.role }}">{% if c.grant %}<small class="mu">cấp thêm</small>{% endif %}</label>{% elif c.kind == 'co' %}<span class="zq-lock">Luôn có</span>{% else %}<span class="zq-lock">Không</span>{% endif %}</td>{% endfor %}</tr>
+{% endfor %}</tbody></table></div>
+<div class="zq-acts"><button class="btn btn-ghost" name="mac_dinh" value="1">Về mặc định</button><button class="btn btn-ok">Lưu quyền</button></div>
+</form>
+<aside class="zq-side">
+<section class="card zq-note"><b>Ô "cấp thêm"</b><p>Mặc định tắt (trừ điều phối ra lệnh đội AI). Kinh doanh xem nợ chỉ của khách mình từng bán. Điều phối, kho xem doanh thu cả công ty. Điều phối ra lệnh đội AI cần máy trả lời là Codex/Claude trên Z2.</p></section>
+<section class="card zq-never"><b>Không bao giờ làm (khóa cứng)</b><ul><li>Ghi tiền: báo thu, phiếu thu chi, xác nhận tiền</li><li>Sửa tồn kho, lập hay ghi sổ phiếu kho</li><li>Sửa công nợ, hạn mức, giá bán mã hàng</li><li>Chốt đơn, hủy chứng từ, xóa dữ liệu</li><li>Lương, hoa hồng của người khác</li><li>Tự nhắn cho khách</li></ul><small>Bot chỉ lập nháp (đơn, phiếu, tin khách) và làm việc điều phối có Hoàn tác.</small></section>
+</aside>
+</div>
+{% elif tab == 'gan' %}
 {% if chats %}<div class="table-scroll"><table class="list-table lt-cards"><thead><tr><th>Tên trên Zalo</th><th>Gắn với</th><th>Được làm</th><th class="num">Câu hôm nay</th><th></th></tr></thead><tbody>
 {% for c in chats %}{% set u = staff.get(c.user_id) %}{% set k = custs.get(c.customer_code) %}<tr>
 <td data-label="Tên trên Zalo"><a href="/zalo/tin-nhan?chat={{ c.id }}">{{ c.display_name or 'Chưa rõ tên' }}</a></td>

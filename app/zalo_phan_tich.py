@@ -44,12 +44,14 @@ def _now():
 
 # ---------- Quyền ----------
 
-def rights(user: User) -> dict:
-    office = has_role(user, 'dispatcher', 'reception', 'finance', 'warehouse')
-    money_all = has_role(user, 'finance')
-    return dict(money_all=money_all, money_own=has_role(user, 'sales') and not money_all, profit=can_see_cost(user),
-                tickets_all=office, tickets_own=not office and 'technician' in (user.roles or []),
-                goods=has_role(user, 'warehouse', 'sales', 'finance'))
+def rights(user: User, q=None) -> dict:
+    """q: zalo_quyen.Rights. Tiền theo đúng quyền doanh thu của Trợ lý Zalo; hàng ô Phân tích tắt thì không có công cụ nào."""
+    from . import zalo_tra_cuu
+    t = zalo_tra_cuu.rights(user, q)
+    use = q is None or q.ok('phan_tich')
+    return dict(money_all=use and t['revenue_all'], money_own=use and t['revenue_own'], profit=use and can_see_cost(user),
+                tickets_all=use and t['tickets_all'], tickets_own=use and t['tickets_own'],
+                goods=use and t['lookup'] and has_role(user, 'warehouse', 'sales', 'finance'))
 
 
 # ---------- Kỳ ----------
@@ -392,9 +394,9 @@ RULE = """- Câu hỏi phân tích (so với kỳ trước, tăng giảm vì sao
 """
 
 
-def build(session: Session, user: User) -> tuple[list, dict]:
+def build(session: Session, user: User, q=None) -> tuple[list, dict]:
     """Công cụ phân tích theo quyền người hỏi; không có quyền thì AI không thấy công cụ."""
-    r = rights(user)
+    r = rights(user, q)
     tools, handlers = [], {}
     if r['money_all'] or r['money_own']:
         tools.append(T_MONEY)

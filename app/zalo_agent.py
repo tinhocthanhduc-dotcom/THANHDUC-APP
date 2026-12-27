@@ -164,9 +164,16 @@ def linked_chats(session: Session) -> list[ZaloChat]:
                                 .order_by(ZaloChat.display_name, ZaloChat.id)))
 
 
-def can_do(user: User) -> dict:
-    """Quyền của nhân viên trên Zalo, theo đúng vai trò tài khoản app."""
-    return dict(price=has_role(user, 'sales', 'finance'), draft=has_role(user, 'sales'))
+def can_do(user: User, q=None) -> dict:
+    """Quyền của nhân viên trên Zalo, theo đúng vai trò tài khoản app; q (zalo_quyen.Rights) thu hẹp theo bảng giám đốc tick."""
+    from . import price_book
+    out = dict(lookup=True, price=has_role(user, 'sales', 'finance'), draft=has_role(user, 'sales'), repair=price_book.can_view(user), drafts=True)
+    if q is not None:
+        out.update(lookup=q.ok('tra_cuu'), drafts=q.ok('lap_nhap'))
+        if not q.ok('gia'):
+            out.update(price=False, repair=False)
+        out['draft'] = out['draft'] and out['drafts']
+    return out
 
 
 def can_do_label(chat: ZaloChat, staff: User | None) -> str:
@@ -174,10 +181,13 @@ def can_do_label(chat: ZaloChat, staff: User | None) -> str:
         return 'Gửi yêu cầu đặt hàng'
     if staff is None or not staff.active:
         return 'Không (tài khoản đã khóa)'
-    c = can_do(staff)
-    extra = ', '.join(zalo_tra_cuu.labels(zalo_tra_cuu.rights(staff)))
-    from . import price_book
-    return ('Hỏi tồn' + (', giá bán' if c['price'] else '') + (', giá sửa theo model' if price_book.can_view(staff) else '')
+    from sqlalchemy.orm import object_session
+    from . import zalo_quyen
+    owner = object_session(staff)
+    q = zalo_quyen.for_user(owner, staff) if owner is not None else None
+    c = can_do(staff, q)
+    extra = ', '.join(zalo_tra_cuu.labels(zalo_tra_cuu.rights(staff, q)))
+    return (('Hỏi tồn' if c['lookup'] else 'Không tra cứu') + (', giá bán' if c['price'] else '') + (', giá sửa theo model' if c['repair'] else '')
             + (', lên đơn nháp' if c['draft'] else '') + ', ' + extra)
 
 
@@ -836,7 +846,9 @@ def _message_handler(session, state, staff):
 
 
 def _staff(session, chat, staff, msg, log):
-    rights = can_do(staff)
+    from . import zalo_quyen
+    q = zalo_quyen.for_user(session, staff)  # bảng Quyền theo vai trò (TUẤN duyệt 27/12/2026)
+    rights = can_do(staff, q)
     state = {}
 
     def draft(args):
@@ -848,12 +860,13 @@ def _staff(session, chat, staff, msg, log):
             state['order'], state['picks'] = result['_order'], result['_picks']
         return result
 
-    handlers = dict(tra_ton=lambda a: tool_stock(session, a.get('tu_khoa'), rights['price']),
-                    tim_khach=lambda a: tool_customers(session, a.get('tu_khoa')),
-                    lich_su_mua=lambda a: tool_history(session, a.get('ma_khach'), a.get('tu_khoa')))
-    tools = [T_STOCK, T_CUSTOMER, T_HISTORY]
-    from . import price_book
-    repair_ok = price_book.can_view(staff)  # TUẤN 14/11/2026: thợ (và ai xem được Bảng giá) tra giá gói sửa theo model
+    handlers = dict(tim_khach=lambda a: tool_customers(session, a.get('tu_khoa')))
+    tools = [T_CUSTOMER]
+    if rights['lookup']:
+        handlers.update(tra_ton=lambda a: tool_stock(session, a.get('tu_khoa'), rights['price']),
+                        lich_su_mua=lambda a: tool_history(session, a.get('ma_khach'), a.get('tu_khoa')))
+        tools = [T_STOCK, T_CUSTOMER, T_HISTORY]
+    repair_ok = rights['repair']  # TUẤN 14/11/2026: thợ (và ai xem được Bảng giá) tra giá gói sửa theo model
     if repair_ok:
         handlers['tra_gia_sua'] = lambda a: tool_repair_prices(session, a.get('model'), a.get('tu_khoa'), a.get('ma_khach'))
         tools.append(T_REPAIR)
@@ -861,25 +874,25 @@ def _staff(session, chat, staff, msg, log):
         handlers['tao_don_nhap'] = draft
         tools.append(T_DRAFT)
     from . import zalo_phieu_nhap
-    ticket_ok = config(session).ticket_drafts and zalo_phieu_nhap.can_draft(staff)
+    ticket_ok = config(session).ticket_drafts and zalo_phieu_nhap.can_draft(staff) and rights['drafts']
     if ticket_ok:
         handlers['tao_phieu_nhap'] = _ticket_handler(session, state, msg, log, 'NHAN_VIEN', staff)
         tools.append(T_TICKET)
     from . import tin_gui_khach
-    message_ok = bool(tin_gui_khach.kinds_for(staff))
+    message_ok = bool(tin_gui_khach.kinds_for(staff)) and rights['drafts']
     if message_ok:  # đợt 4 (TUẤN duyệt 06/11/2026): soạn tin gửi khách, người hỏi tự gửi trên app
         handlers['soan_tin_khach'] = _message_handler(session, state, staff)
         tools.append(T_MESSAGE)
-    more_tools, more = zalo_tra_cuu.build(session, staff)  # đợt 1 (TUẤN duyệt 06/11/2026): tra cứu, báo cáo theo quyền
+    more_tools, more = zalo_tra_cuu.build(session, staff, q)  # đợt 1 (TUẤN duyệt 06/11/2026): tra cứu, báo cáo theo quyền
     tools += more_tools
     handlers.update(more)
     from . import zalo_phan_tich  # phân tích tự do (TUẤN duyệt 27/12/2026): so kỳ, xếp hạng, nguyên nhân, chỉ đọc theo quyền
-    analysis_tools, analysis = zalo_phan_tich.build(session, staff)
+    analysis_tools, analysis = zalo_phan_tich.build(session, staff, q)
     tools += analysis_tools
     handlers.update(analysis)
     engine = _staff_engine(session)
     from . import truong_nhom_chat as tnc
-    team = tnc.enabled(session, staff, engine)  # Đội AI đợt 3 (TUẤN duyệt 15/11/2026): giám đốc chat với Trưởng nhóm AI, chỉ Z2
+    team = tnc.enabled(session, staff, engine, q)  # Đội AI đợt 3 (TUẤN duyệt 15/11/2026): giám đốc chat với Trưởng nhóm AI, chỉ Z2
     if team:
         team_tools, team_handlers = tnc.build(session, staff, msg.text)
         tools += team_tools
@@ -897,27 +910,28 @@ def _staff(session, chat, staff, msg, log):
             zalo_bot.send_text(session, chat, text, None, one_hoi.KIND)
         handlers['hoi_one'] = one_hoi.handler(send_one, one_errors)
     roles = ', '.join(staff.roles)
-    abilities = (['tồn kho' + (', giá bán' if rights['price'] else '')] + (['giá gói sửa theo model'] if repair_ok else [])
+    abilities = ((['tồn kho' + (', giá bán' if rights['price'] else '')] if rights['lookup'] else ['tìm mã khách'])
+                 + (['giá gói sửa theo model'] if repair_ok else [])
                  + (['lên đơn nháp'] if rights['draft'] else [])
                  + (['lên phiếu dịch vụ nháp'] if ticket_ok else []) + (['soạn tin gửi khách'] if message_ok else [])
-                 + zalo_tra_cuu.labels(zalo_tra_cuu.rights(staff)) + ([zalo_phan_tich.ABILITY] if analysis_tools else [])
+                 + zalo_tra_cuu.labels(zalo_tra_cuu.rights(staff, q)) + ([zalo_phan_tich.ABILITY] if analysis_tools else [])
                  + (tnc.ABILITIES if team else [])
                  + ([one_hoi.ABILITY] if ask_one else []))
     system = STAFF_PROMPT.format(
         today=_now().strftime('%d/%m/%Y'), name=staff.full_name, roles=roles, abilities=', '.join(abilities),
         secret_rule=('Không bao giờ nói lương, hoa hồng. Giá vốn, lãi chỉ nói số tổng do phan_tich_doanh_thu trả về.'
-                     if 'phan_tich_doanh_thu' in analysis and zalo_phan_tich.rights(staff)['profit']
+                     if 'phan_tich_doanh_thu' in analysis and zalo_phan_tich.rights(staff, q)['profit']
                      else 'Không bao giờ nói giá vốn, lãi, lương, hoa hồng.'),
         price_rule=('Được nói giá bán danh mục (chưa VAT).' if rights['price'] else 'Không nói giá bán hàng hóa.')
         + (' Hỏi giá sửa máy theo model thì dùng tra_gia_sua và đọc đúng giá gồm VAT công cụ trả về.' if repair_ok else ''),
         draft_rule=DRAFT_RULE if rights['draft'] else '- Không lên đơn. Nhờ lên đơn thì bảo nhắn kinh doanh.\n',
         ticket_rule=TICKET_RULE if ticket_ok else '- Không lên phiếu dịch vụ. Nhờ lên phiếu thì bảo nhắn điều phối.\n',
         message_rule=(MESSAGE_RULE if message_ok else '- Không soạn tin gửi khách.\n') + (zalo_phan_tich.RULE if analysis_tools else '')
-        + (tnc.RULE.format(today=_now().strftime('%d/%m/%Y')) if team else '') + (one_hoi.RULE if ask_one else ''))
+        + (tnc.rule(staff, _now().strftime('%d/%m/%Y')) if team else '') + (one_hoi.RULE if ask_one else ''))
     if engine != 'api':  # Codex/Claude trên Z2 chậm hơn API (20–60 giây): báo trước để người hỏi khỏi tưởng bot treo
         from . import zalo_bot
         zalo_bot.send_text(session, chat, Z2_WAIT_TEXT, None, 'tro_ly')
-    answer = _run(session, system, tnc.question(session, chat, msg) if team else msg.text, tools, handlers, log, engine)
+    answer = _run(session, system, tnc.question(session, chat, msg, staff) if team else msg.text, tools, handlers, log, engine)
     if ask_one:
         answer = one_hoi.rest(from_one, one_errors, answer)
     if not answer and not from_one:
