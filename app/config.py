@@ -122,6 +122,8 @@ class Settings(BaseSettings):
     dispatch_zalo: bool = True
     # Báo cáo sáng qua Zalo cho giám đốc (TUẤN duyệt 05/11/2026). TD_MORNING_REPORT=false để tắt; giờ gửi TD_MORNING_REPORT_TIME.
     morning_report: bool = True
+    # Nhóm Zalo chung (TUẤN 28/12/2026): chào 07:30 + đơn chốt/phiếu DV mới có số thứ tự. TD_GROUP_FEED=false để tắt.
+    group_feed: bool = True
     morning_report_time: time = time(7, 30)
     # Nhắc nợ quá hạn qua Zalo cho kế toán, sáng thứ Hai (TUẤN duyệt 06/11/2026). TD_DEBT_REMINDER=false để tắt.
     debt_reminder: bool = True
