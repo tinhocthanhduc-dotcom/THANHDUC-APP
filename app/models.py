@@ -2346,6 +2346,25 @@ class ZaloChat(Base):
     invoice_notice: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     # 0141 Trợ lý Zalo đợt 3 (TUẤN duyệt 27/12/2026): nhóm nội bộ, bot trả lời khi được @. Chỉ giám đốc bật.
     bot_answer: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    # 0142 Nhóm Zalo chung (TUẤN 28/12/2026): nhận tin chào 07:30 + đơn bán chốt / phiếu DV mới có số thứ tự. Chỉ giám đốc bật.
+    order_feed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+
+
+class ZaloGroupFeed(Base):
+    """0142 Nhật ký tin nhóm Zalo chung (app/nhom_don_hang.py): mỗi tin một dòng, khóa duy nhất chống gửi trùng,
+    số thứ tự đơn/phiếu theo ngày (tin chào không có số)."""
+    __tablename__ = 'zalo_group_feed'
+    __table_args__ = (UniqueConstraint('key', name='uq_zalo_group_feed_key'), UniqueConstraint('day', 'seq', name='uq_zalo_group_feed_day_seq'),
+                      CheckConstraint("kind in ('CHAO','DON_BAN','DICH_VU','GIAO_THO','XONG','HUY')", name='ck_zalo_group_feed_kind'))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(60))
+    kind: Mapped[str] = mapped_column(String(16))
+    day: Mapped[date] = mapped_column(Date)
+    seq: Mapped[int | None] = mapped_column(Integer)
+    ref_id: Mapped[int | None] = mapped_column(BigInteger)
+    message_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey('zalo_messages.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ZaloAutoAction(Base):

@@ -74,6 +74,13 @@
 <div class="chips">{% for g in groups %}<label class="chip"><input type="checkbox" name="chat_ids" value="{{ g.id }}" {% if g.bot_answer %}checked{% endif %}><span>{{ g.display_name or ('Nhóm ' ~ g.id) }}</span></label>{% endfor %}</div>
 <button class="btn-ok">Lưu nhóm</button></form>
 {% else %}<p>Chưa thấy nhóm Zalo nào. Thêm bot vào nhóm công việc, nhắn @Trợ lý một tin trong nhóm rồi tải lại trang này.</p>{% endif %}</section>
+<section class="card zq-groups"><h2>Nhóm Zalo chung nhận tin đơn hàng</h2>
+<p class="hint">Nhóm đã tích (nên chọn nhóm chat giao việc) nhận: tin chào ngày mới 07:30 (ngày làm việc), và mỗi việc một tin đánh số #1, #2… theo ngày: đơn bán chốt, phiếu dịch vụ mới, giao thợ, hoàn thành / giao xong, hủy. Tin có khách, SĐT, địa chỉ và link mở đúng đơn; không có tổng tiền, chỉ đơn thợ giao ghi "Thu khi giao". Việc phát sinh sau 18:00 hoặc ngày nghỉ được gom lại, gửi ngay sau tin chào sáng hôm sau.{% if not feed_on %} <b>Đang tắt trên máy chủ (TD_GROUP_FEED=false).</b>{% endif %}</p>
+{% if groups %}<form method="post" action="/zalo/tro-ly/nhom-don" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
+<div class="chips">{% for g in groups %}<label class="chip"><input type="checkbox" name="chat_ids" value="{{ g.id }}" {% if g.order_feed %}checked{% endif %}><span>{{ g.display_name or ('Nhóm ' ~ g.id) }}</span></label>{% endfor %}</div>
+<p class="hint"><b>Tin chào hôm nay:</b></p><pre class="zl-quote" style="white-space:pre-wrap">{{ greeting }}</pre>
+<button class="btn-ok">Lưu nhóm</button> <button class="btn btn-ghost" name="gui_thu" value="1">Gửi thử tin chào vào nhóm đã lưu</button></form>
+{% else %}<p>Chưa thấy nhóm Zalo nào. Thêm bot vào nhóm chung, nhắn @Trợ lý một tin trong nhóm rồi tải lại trang này.</p>{% endif %}</section>
 {% else %}
 <form class="filter-bar" method="get" action="/zalo/tro-ly" data-autofilter><input type="hidden" name="tab" value="nhat-ky"><label for="zl-ngay"><b>Ngày</b></label><input id="zl-ngay" type="date" name="ngay" value="{{ day.isoformat() }}"><noscript><button class="btn btn-ghost">Xem</button></noscript></form>
 {% if rows %}<div class="table-scroll"><table class="list-table lt-cards"><thead><tr><th>Giờ</th><th>Người</th><th>Tin nhắn</th><th>AI đã tra</th><th>Kết quả</th><th class="num">Chi phí</th></tr></thead><tbody>

@@ -1,0 +1,185 @@
+"""Nhóm Zalo chung (TUẤN 28/12/2026): chào ngày mới 07:30 + đơn bán chốt / phiếu dịch vụ mới có số thứ tự theo ngày."""
+from datetime import datetime
+
+import pytest
+from sqlalchemy import select
+
+from app import nhom_don_hang as nd
+from app.errors import BusinessError
+from app.models import (AuditLog, Customer, CustomerPhone, SalesOrder, SalesOrderLine, ServiceStep, ServiceTicket, ZaloChat,
+                        ZaloGroupFeed)
+
+
+def at(s):
+    return datetime.fromisoformat(s + '+07:00')
+
+
+@pytest.fixture
+def ppl(db, make_user, monkeypatch):
+    monkeypatch.setattr(nd, 'get_settings', lambda: type('S', (), dict(group_feed=True, zalo_bot_token='x', work_days=(0, 1, 2, 3, 4, 5)))())
+    p = {r: make_user('nd.' + r, r) for r in ('sales', 'director', 'dispatcher', 'technician')}
+    p['sales'].full_name = 'Nguyễn Thị Thanh'
+    p['technician'].full_name = 'Đoàn Cảnh Phong'
+    db.add_all([Customer(code='KTD-000001', name='Công ty An Phú', address='12 Đường Số 1, Quận 10'),
+                Customer(code='KTD-000009', name='Khách thử', is_test=True)])
+    db.flush()
+    db.add(CustomerPhone(customer_code='KTD-000001', phone='0900000001'))
+    g = ZaloChat(chat_id='g-chung', chat_type='GROUP', display_name='Thành Đức', order_feed=True)
+    db.add_all([g, ZaloChat(chat_id='g-khac', chat_type='GROUP', display_name='Nhóm khác')])
+    db.commit()
+    p['group'] = g
+    return p
+
+
+class Sent(list):
+    def __call__(self, session, chat, text, user=None, kind='text', hold=True):
+        self.append((chat.chat_id, text, kind, hold))
+
+
+def order(db, p, n, when, status='DA_CHOT', customer='KTD-000001', lines=1, fulfillment='THO_GIAO', **kw):
+    o = SalesOrder(number=f'DB-T-{n}', customer_code=customer, created_by=p['sales'].id, status=status, created_at=at(when),
+                   confirmed_at=at(when) if status != 'NHAP' else None, confirmed_by=p['sales'].id, fulfillment=fulfillment,
+                   subtotal=1000000, vat_total=0, total=1000000, receivable=1000000, **kw)
+    o.lines = [SalesOrderLine(line_no=i + 1, kind='KHAC', description=f'Hộp mực {i + 1}', qty=2, unit='hộp', unit_price=500000,
+                              vat_rate=0, amount=1000000, vat_amount=0) for i in range(lines)]
+    db.add(o)
+    db.commit()
+    return o
+
+
+def ticket(db, p, number, when, **kw):
+    t = ServiceTicket(number=number, customer_code=kw.pop('customer', 'KTD-000001'), kind='SUA_TAI_CHO', symptom='Kẹt giấy, in mờ',
+                      status=kw.pop('status', 'MOI'), created_by=p['dispatcher'].id, created_at=at(when), **kw)
+    db.add(t)
+    db.flush()
+    step(db, p, t, when, t.status, None)
+    return t
+
+
+def step(db, p, t, when, to, frm):
+    t.status = to
+    db.add(ServiceStep(ticket_id=t.id, action='x', from_status=frm, to_status=to, actor_id=p['dispatcher'].id,
+                       assignee_id=t.assignee_id, at=at(when)))
+    db.commit()
+
+
+def test_chao_sang_mot_lan_ngay_lam_viec(db, ppl):
+    sent = Sent()
+    assert nd.run_once(db, at('2026-12-28T07:29'), sent) == 0
+    assert nd.run_once(db, at('2026-12-28T07:30'), sent) == 1
+    assert nd.run_once(db, at('2026-12-28T07:31'), sent) == 0
+    assert [s[0] for s in sent] == ['g-chung']  # chỉ nhóm đã tích
+    text = sent[0][1]
+    assert 'CHÀO NGÀY MỚI · Thứ Hai 28/12/2026' in text and nd.slogan(at('2026-12-28T07:30').date()) in text
+    assert sent[0][3] is False  # không vào tin gộp
+    assert nd.run_once(db, at('2027-01-03T07:30'), sent) == 0  # Chủ nhật nghỉ
+    assert nd.run_once(db, at('2026-12-29T10:05'), sent) == 0  # quá 10:00 thì bỏ
+
+
+def greeted(db, *days):
+    for d in days:
+        nd.run_once(db, at(d + 'T07:30'), Sent())
+
+
+def test_don_chot_va_phieu_moi_danh_so_theo_ngay(db, ppl):
+    greeted(db, '2026-12-28', '2026-12-29')
+    sent = Sent()
+    order(db, ppl, 1, '2026-12-28T08:00', lines=5, promised_date=at('2026-12-29T00:00').date())
+    ticket(db, ppl, 'DV-T-1', '2026-12-28T08:05', priority='GAP', assignee_id=ppl['technician'].id)
+    order(db, ppl, 2, '2026-12-28T08:06', status='NHAP')  # nháp không gửi
+    order(db, ppl, 3, '2026-12-28T08:07', customer='KTD-000009')  # khách thử không gửi
+    ticket(db, ppl, 'DV-T-2', '2026-12-28T08:08', status='DA_HUY')  # đã hủy không gửi
+    assert nd.run_once(db, at('2026-12-28T08:10'), sent) == 2
+    a, b = sent[0][1], sent[1][1]
+    assert a.startswith('#1 · 🛒 ĐƠN BÁN CHỐT · DB-T-1') and 'Công ty An Phú' in a and '2 × Hộp mực 1' in a
+    assert 'và 2 dòng khác' in a and 'Thợ giao · hẹn 29/12' in a and 'Người chốt: Thanh' in a and '/don-ban/' in a
+    assert 'Liên hệ: 0900000001' in a and 'Địa chỉ: 12 Đường Số 1, Quận 10' in a
+    assert 'Thu khi giao: 1.000.000 đ' in a  # đơn thợ giao trả ngay: thợ cần biết thu bao nhiêu
+    assert b.startswith('#2 · 🛠 PHIẾU DỊCH VỤ MỚI · DV-T-1') and 'Ưu tiên GẤP' in b and 'Thợ: Phong' in b and 'Kẹt giấy' in b
+    assert 'Địa chỉ: 12 Đường Số 1' in b and '0900000001' in b
+    assert len(sent) == 2  # phiếu tạo sẵn thợ: không gửi thêm tin Giao thợ
+    assert nd.run_once(db, at('2026-12-28T08:11'), sent) == 0  # không gửi lại
+    ticket(db, ppl, 'DV-T-3', '2026-12-28T09:00')
+    nd.run_once(db, at('2026-12-28T09:01'), sent)
+    assert sent[-1][1].startswith('#3 ') and 'Chưa giao thợ' in sent[-1][1]
+    ticket(db, ppl, 'DV-T-4', '2026-12-29T08:00')  # ngày mới đếm lại từ 1
+    nd.run_once(db, at('2026-12-29T08:01'), sent)
+    assert sent[-1][1].startswith('#1 · 🛠')
+    seqs = [r.seq for r in db.scalars(select(ZaloGroupFeed).where(ZaloGroupFeed.kind != 'CHAO', ZaloGroupFeed.seq.is_not(None)).order_by(ZaloGroupFeed.id))]
+    assert seqs == [1, 2, 3, 1]
+
+
+def test_viec_cu_va_chua_tich_nhom_khong_gui(db, ppl):
+    greeted(db, '2026-12-28')
+    sent = Sent()
+    order(db, ppl, 5, '2026-12-28T06:00')  # quá 60 phút lúc bật: không dội tin cũ
+    ppl['group'].order_feed = False
+    db.commit()
+    order(db, ppl, 6, '2026-12-28T08:00')
+    assert nd.run_once(db, at('2026-12-28T08:01'), sent) == 0
+    assert db.scalar(select(ZaloGroupFeed.id).where(ZaloGroupFeed.kind != 'CHAO')) is None
+    ppl['group'].order_feed = True
+    db.commit()
+    assert nd.run_once(db, at('2026-12-28T08:02'), sent) == 1 and 'DB-T-6' in sent[0][1]
+
+
+def test_chi_giam_doc_chon_nhom(db, ppl):
+    other = db.scalar(select(ZaloChat).where(ZaloChat.chat_id == 'g-khac'))
+    with pytest.raises(BusinessError):
+        nd.set_groups(db, ppl['sales'], [str(other.id)])
+    nd.set_groups(db, ppl['director'], [str(other.id)])
+    assert [c.chat_id for c in nd.targets(db)] == ['g-khac']
+    assert db.scalar(select(AuditLog).where(AuditLog.action == 'nhom_don_hang.group')) is not None
+
+
+def test_trang_tro_ly_co_khung_nhom_chung(client, db, ppl):
+    from test_web import service_login
+    service_login(client, ppl['director'])
+    html = client.get('/zalo/tro-ly?tab=gan').text
+    assert 'Nhóm Zalo chung nhận tin đơn hàng' in html and 'CHÀO NGÀY MỚI' in html and 'action="/zalo/tro-ly/nhom-don"' in html
+
+
+def test_ngoai_gio_gom_lai_gui_sau_tin_chao(db, ppl):
+    sent = Sent()
+    order(db, ppl, 7, '2026-12-28T20:00')
+    assert nd.run_once(db, at('2026-12-28T20:01'), sent) == 0  # đã ghi chờ, chưa gửi
+    assert db.scalar(select(ZaloGroupFeed).where(ZaloGroupFeed.key.like('don:%'))).sent_at is None
+    assert nd.run_once(db, at('2026-12-29T07:30'), sent) == 2
+    assert 'CHÀO NGÀY MỚI' in sent[0][1] and sent[1][1].startswith('#1 · 🛒 ĐƠN BÁN CHỐT · DB-T-7')
+
+
+def test_giao_tho_xong_huy(db, ppl):
+    greeted(db, '2026-12-28')
+    sent = Sent()
+    t = ticket(db, ppl, 'DV-T-9', '2026-12-28T08:00')
+    nd.run_once(db, at('2026-12-28T08:01'), sent)
+    t.assignee_id = ppl['technician'].id
+    step(db, ppl, t, '2026-12-28T08:10', 'DA_GIAO', 'MOI')
+    nd.run_once(db, at('2026-12-28T08:11'), sent)
+    assert sent[-1][1].startswith('#2 · 👷 GIAO THỢ · DV-T-9 → Phong') and '0900000001' in sent[-1][1]
+    step(db, ppl, t, '2026-12-28T09:00', 'DANG_LAM', 'DA_GIAO')  # cùng thợ: không báo lại
+    step(db, ppl, t, '2026-12-28T10:00', 'HOAN_THANH', 'DANG_LAM')
+    nd.run_once(db, at('2026-12-28T10:01'), sent)
+    assert len(sent) == 3 and sent[-1][1].startswith('#3 · ✅ HOÀN THÀNH · DV-T-9') and 'Thợ: Phong' in sent[-1][1]
+    t2 = ticket(db, ppl, 'DV-T-10', '2026-12-28T11:00')
+    nd.run_once(db, at('2026-12-28T11:01'), sent)
+    t2.status_reason = 'Khách đổi ý'
+    step(db, ppl, t2, '2026-12-28T11:05', 'DA_HUY', 'MOI')
+    nd.run_once(db, at('2026-12-28T11:06'), sent)
+    assert sent[-1][1].startswith('#5 · ❌ ĐÃ HỦY · DV-T-10') and 'Lý do: Khách đổi ý' in sent[-1][1]
+    t3 = ticket(db, ppl, 'DV-T-11', '2026-12-28T20:00')  # tạo ngoài giờ rồi hủy luôn: sáng mai không báo gì
+    step(db, ppl, t3, '2026-12-28T20:05', 'DA_HUY', 'MOI')
+    nd.run_once(db, at('2026-12-28T20:06'), sent)
+    n = len(sent)
+    nd.run_once(db, at('2026-12-29T07:30'), sent)
+    assert len(sent) == n + 1 and 'CHÀO NGÀY MỚI' in sent[-1][1]
+
+
+def test_don_tai_quay_khong_bao_giao_xong(db, ppl):
+    greeted(db, '2026-12-28')
+    sent = Sent()
+    o = order(db, ppl, 12, '2026-12-28T08:00', fulfillment='TAI_QUAY')
+    o.status, o.delivered_at, o.delivered_by = 'DA_GIAO', at('2026-12-28T08:00'), ppl['sales'].id
+    db.commit()
+    nd.run_once(db, at('2026-12-28T08:01'), sent)
+    assert len(sent) == 1 and 'Thu khi giao' not in sent[0][1] and 'Địa chỉ' not in sent[0][1]
