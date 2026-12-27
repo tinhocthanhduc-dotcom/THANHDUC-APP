@@ -10,7 +10,7 @@ from .. import zalo_agent as agent
 from .. import zalo_bot
 from .. import zalo_doc_anh as doc_anh
 from .. import zalo_phieu_nhap as pn
-from .. import zalo_quyen
+from .. import zalo_nhom, zalo_quyen
 from . import hubs
 from ..db import get_session
 from ..errors import BusinessError
@@ -52,7 +52,8 @@ def page(request: Request, tab: str = 'gan', ngay: str = '', trang: str = '', so
                   per_day=agent.get_settings().zalo_ai_per_day, engines=agent.ENGINES, engine_short=agent.ENGINE_SHORT,
                   z2=agent.z2_status(session), ticket_waiting=pn.waiting(session),
                   image_kinds=doc_anh.KINDS, read_brief=lambda read: doc_anh.brief(read) if read else '',
-                  matrix=zalo_quyen.matrix(session) if tab == 'quyen' else [], roles=zalo_quyen.ROLES)
+                  matrix=zalo_quyen.matrix(session) if tab == 'quyen' else [], roles=zalo_quyen.ROLES,
+                  groups=zalo_nhom.groups(session) if tab == 'gan' else [])
 
 
 @router.get('/zalo/tro-ly/anh/{log_id}')
@@ -82,6 +83,13 @@ def save_rights(form=Depends(checked_form), user: User = Depends(web_user), sess
     """Bảng Quyền theo vai trò (TUẤN duyệt 27/12/2026): chỉ giám đốc; nút Về mặc định xóa hết ô đã lưu."""
     zalo_quyen.save(session, user, {str(x) for x in form.getlist('o')}, reset=str(form.get('mac_dinh') or '') == '1')
     return RedirectResponse('/zalo/tro-ly?tab=quyen&luu=1', status_code=303)
+
+
+@router.post('/zalo/tro-ly/nhom')
+def save_groups(form=Depends(checked_form), user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Đợt 3 (TUẤN duyệt 27/12/2026): nhóm nội bộ cho bot trả lời khi được @Trợ lý."""
+    zalo_nhom.set_groups(session, user, form.getlist('chat_ids'))
+    return RedirectResponse('/zalo/tro-ly?tab=gan&luu=1', status_code=303)
 
 
 @router.post('/zalo/tin-nhan/{chat_pk}/gan')

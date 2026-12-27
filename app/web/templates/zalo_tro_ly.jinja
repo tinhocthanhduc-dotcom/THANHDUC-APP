@@ -68,6 +68,12 @@
 <td><form method="post" action="/zalo/tin-nhan/{{ c.id }}/gan"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="loai" value="CHUA_GAN"><input type="hidden" name="ve" value="tro-ly"><button class="btn btn-ghost">Bỏ gắn</button></form></td>
 </tr>{% endfor %}</tbody></table></div>
 {% else %}{{ ui.empty('Chưa gắn Zalo nào. Mở Tin nhắn Zalo, chọn hội thoại, chọn "Người này là" nhân viên hoặc khách.', '/zalo/tin-nhan', 'Mở Tin nhắn Zalo') }}{% endif %}
+<section class="card zq-groups"><h2>Nhóm Zalo bot trả lời khi @Trợ lý</h2>
+<p class="hint">Chỉ tích nhóm nội bộ (không có khách). Trong nhóm đã tích, nhân viên đã gắn Zalo riêng gõ @Trợ lý hoặc trả lời vào tin của bot thì bot trả lời theo đúng quyền của người đó. Câu có số tiền (công nợ, doanh thu, lãi) bot gửi riêng cho người hỏi, nhóm chỉ thấy một dòng báo.</p>
+{% if groups %}<form method="post" action="/zalo/tro-ly/nhom" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
+<div class="chips">{% for g in groups %}<label class="chip"><input type="checkbox" name="chat_ids" value="{{ g.id }}" {% if g.bot_answer %}checked{% endif %}><span>{{ g.display_name or ('Nhóm ' ~ g.id) }}</span></label>{% endfor %}</div>
+<button class="btn-ok">Lưu nhóm</button></form>
+{% else %}<p>Chưa thấy nhóm Zalo nào. Thêm bot vào nhóm công việc, nhắn @Trợ lý một tin trong nhóm rồi tải lại trang này.</p>{% endif %}</section>
 {% else %}
 <form class="filter-bar" method="get" action="/zalo/tro-ly" data-autofilter><input type="hidden" name="tab" value="nhat-ky"><label for="zl-ngay"><b>Ngày</b></label><input id="zl-ngay" type="date" name="ngay" value="{{ day.isoformat() }}"><noscript><button class="btn btn-ghost">Xem</button></noscript></form>
 {% if rows %}<div class="table-scroll"><table class="list-table lt-cards"><thead><tr><th>Giờ</th><th>Người</th><th>Tin nhắn</th><th>AI đã tra</th><th>Kết quả</th><th class="num">Chi phí</th></tr></thead><tbody>
