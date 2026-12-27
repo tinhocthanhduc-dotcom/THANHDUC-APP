@@ -2,7 +2,7 @@
 # Sao lưu database và tệp đính kèm trên máy Linux (VPS hoặc máy chủ Ubuntu ở văn phòng).
 # Đặt lịch mỗi đêm bằng cron (crontab -e), ví dụ 23:00:
 #   0 23 * * * /home/tuan/THANHDUC-APP/scripts/backup.sh >> /var/backups/thanhduc/backup.log 2>&1
-# Giữ 30 bản hằng ngày và 12 bản đầu tháng; đẩy ra ngoài máy bằng rclone nếu có RCLONE_REMOTE.
+# Giữ 30 bản hằng ngày và 12 bản đầu tháng; đẩy ra ngoài máy bằng rclone nếu có RCLONE_REMOTE (ở đó giữ 60 ngày, bản tháng 400 ngày).
 # BACKUP_DIR, RCLONE_REMOTE lấy từ biến môi trường hoặc deploy/.env.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -47,7 +47,15 @@ for kind in 'thanhduc-2*.dump' 'thanhduc-files-*.tar.gz' 'n8n-*.tar.gz'; do
 done
 # rclone-ok: dấu "đẩy Google Drive thành công" cho scripts/canh_may.py.
 if [ -n "$REMOTE" ]; then
-  rclone sync "$DIR" "$REMOTE" --exclude backup.log --exclude canh-may.log --exclude tu-cap-nhat.log --exclude rclone-ok --exclude '*.tmp'
+  # KHÔNG dùng "rclone sync": sync làm Drive giống hệt máy, nên file bị xóa hay bị mã độc sửa trên máy thì đêm sau
+  # bản trên Drive cũng mất theo. Bản đã có trên Drive không bao giờ bị ghi đè, trừ bản của chính hôm nay (chạy lại trong ngày).
+  rclone copy "$DIR" "$REMOTE" --ignore-existing --exclude '*.log' --exclude rclone-ok --exclude '*.tmp'
+  for f in "$FILE" "$FILES" $N8NFILE; do rclone copy "$f" "$REMOTE/daily"; done
   touch "$DIR/rclone-ok"
+  # Dọn bản cũ trên Drive theo tuổi (file xóa còn trong thùng rác Drive 30 ngày). Chỉ tới được đây khi bản hôm nay đã lên Drive.
+  # Dọn lỗi thì chỉ ghi log, đêm sau dọn tiếp.
+  for cu in daily:60d truoc-cap-nhat:60d monthly:400d; do
+    rclone delete "$REMOTE/${cu%:*}" --min-age "${cu#*:}" || echo "$(date -Is) Chưa dọn được bản cũ trên Drive: ${cu%:*}"
+  done
 fi
 echo "$(date -Is) OK $FILE $(du -h "$FILE" | cut -f1) $FILES $(du -h "$FILES" | cut -f1)"

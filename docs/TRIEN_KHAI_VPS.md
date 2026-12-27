@@ -83,6 +83,8 @@ crontab -e
 
 Đẩy bản sao lưu ra ngoài VPS (Google Drive công ty): `sudo apt install rclone`, chạy `rclone config`
 tạo remote tên `gdrive`, rồi điền `RCLONE_REMOTE=gdrive:thanhduc-backup` trong `deploy/.env`.
+Script chỉ chép thêm lên Drive, không xóa theo máy: xóa nhầm file sao lưu trên máy thì bản trên Drive vẫn còn.
+Trên Drive giữ 60 ngày (bản đầu tháng 400 ngày).
 
 Chạy thử ngay một lần: `scripts/backup.sh`, rồi `scripts/restore_check.sh`.
 Chỉ coi là đạt nếu lệnh thoát với mã 0 và hiện “Khôi phục thử OK”. Lệnh thử cần image `postgres:16` có sẵn và cả hai tệp sao lưu cùng ngày. Nó kiểm tra gói tệp đính kèm, khôi phục database vào container PostgreSQL riêng không mở cổng mạng, đọc bốn bảng kiểm tra và dọn container. Nếu thiếu tệp hoặc có lỗi, không dùng bản sao lưu đó làm căn cứ để khởi động lại hay chuyển máy. Lặp lại `restore_check.sh` mỗi tháng.
