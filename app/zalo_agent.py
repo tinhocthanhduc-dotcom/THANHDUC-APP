@@ -40,7 +40,7 @@ from .security import has_role
 
 TZ = ZoneInfo('Asia/Ho_Chi_Minh')
 OPENAI_URL = 'https://api.openai.com/v1/chat/completions'
-MAX_ROUNDS = 5
+MAX_ROUNDS = 8  # phân tích tự do (27/12/2026) cần gọi vài công cụ liên tiếp
 MAX_LINES = 20
 MAX_QTY = 1000
 RATE_VND = 26_000
@@ -407,7 +407,7 @@ Quy tắc:
 - Luôn tra bằng công cụ, không đoán số, không tự cộng trừ: đọc lại đúng số công cụ trả về. Từ khóa khớp nhiều mã thì liệt kê từng mã.
 - Khách nói bằng tên thì tìm mã bằng tim_khach trước; nhiều khách giống nhau thì hỏi lại. "Hay đặt mực gì" thì dùng lich_su_mua.
 - "Phiếu tiếp theo của tôi" là phiếu đầu tiên trong viec_tho. Kết quả có link thì gửi kèm link để mở trên app.
-- Không bao giờ nói giá vốn, lãi, lương, hoa hồng. Không có công cụ thì không nói công nợ, doanh thu. {price_rule}
+- {secret_rule} Không có công cụ thì không nói công nợ, doanh thu. {price_rule}
 {draft_rule}{ticket_rule}{message_rule}- Trả lời tiếng Việt, ngắn, văn bản thường (không markdown, không bảng), dưới 1500 ký tự. Tiền viết dạng 1.250.000đ. Xưng "em", gọi "anh/chị"."""
 DRAFT_RULE = """- Khi được nhờ lên đơn: tìm khách bằng tim_khach. Có hơn một khách giống nhau thì hỏi lại, không tạo đơn.
   Ưu tiên mã khách đã mua (lich_su_mua), rồi tra_ton. Mã không chắc thì vẫn tạo nhưng ghi can_chon_ma.
@@ -873,6 +873,10 @@ def _staff(session, chat, staff, msg, log):
     more_tools, more = zalo_tra_cuu.build(session, staff)  # đợt 1 (TUẤN duyệt 06/11/2026): tra cứu, báo cáo theo quyền
     tools += more_tools
     handlers.update(more)
+    from . import zalo_phan_tich  # phân tích tự do (TUẤN duyệt 27/12/2026): so kỳ, xếp hạng, nguyên nhân, chỉ đọc theo quyền
+    analysis_tools, analysis = zalo_phan_tich.build(session, staff)
+    tools += analysis_tools
+    handlers.update(analysis)
     engine = _staff_engine(session)
     from . import truong_nhom_chat as tnc
     team = tnc.enabled(session, staff, engine)  # Đội AI đợt 3 (TUẤN duyệt 15/11/2026): giám đốc chat với Trưởng nhóm AI, chỉ Z2
@@ -896,15 +900,19 @@ def _staff(session, chat, staff, msg, log):
     abilities = (['tồn kho' + (', giá bán' if rights['price'] else '')] + (['giá gói sửa theo model'] if repair_ok else [])
                  + (['lên đơn nháp'] if rights['draft'] else [])
                  + (['lên phiếu dịch vụ nháp'] if ticket_ok else []) + (['soạn tin gửi khách'] if message_ok else [])
-                 + zalo_tra_cuu.labels(zalo_tra_cuu.rights(staff)) + (tnc.ABILITIES if team else [])
+                 + zalo_tra_cuu.labels(zalo_tra_cuu.rights(staff)) + ([zalo_phan_tich.ABILITY] if analysis_tools else [])
+                 + (tnc.ABILITIES if team else [])
                  + ([one_hoi.ABILITY] if ask_one else []))
     system = STAFF_PROMPT.format(
         today=_now().strftime('%d/%m/%Y'), name=staff.full_name, roles=roles, abilities=', '.join(abilities),
+        secret_rule=('Không bao giờ nói lương, hoa hồng. Giá vốn, lãi chỉ nói số tổng do phan_tich_doanh_thu trả về.'
+                     if 'phan_tich_doanh_thu' in analysis and zalo_phan_tich.rights(staff)['profit']
+                     else 'Không bao giờ nói giá vốn, lãi, lương, hoa hồng.'),
         price_rule=('Được nói giá bán danh mục (chưa VAT).' if rights['price'] else 'Không nói giá bán hàng hóa.')
         + (' Hỏi giá sửa máy theo model thì dùng tra_gia_sua và đọc đúng giá gồm VAT công cụ trả về.' if repair_ok else ''),
         draft_rule=DRAFT_RULE if rights['draft'] else '- Không lên đơn. Nhờ lên đơn thì bảo nhắn kinh doanh.\n',
         ticket_rule=TICKET_RULE if ticket_ok else '- Không lên phiếu dịch vụ. Nhờ lên phiếu thì bảo nhắn điều phối.\n',
-        message_rule=(MESSAGE_RULE if message_ok else '- Không soạn tin gửi khách.\n')
+        message_rule=(MESSAGE_RULE if message_ok else '- Không soạn tin gửi khách.\n') + (zalo_phan_tich.RULE if analysis_tools else '')
         + (tnc.RULE.format(today=_now().strftime('%d/%m/%Y')) if team else '') + (one_hoi.RULE if ask_one else ''))
     if engine != 'api':  # Codex/Claude trên Z2 chậm hơn API (20–60 giây): báo trước để người hỏi khỏi tưởng bot treo
         from . import zalo_bot
