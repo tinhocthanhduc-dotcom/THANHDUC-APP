@@ -4001,6 +4001,7 @@ body.site-zalo .zht-page > .page-head, body.site-zalo .zht-page > .hub-tabs { di
 .zq-note, .zq-never { padding: 12px; display: grid; gap: 6px; }
 .zq-never { background: #fff7ed; border-color: #fdba74; color: #431407; }
 .zq-never ul { margin: 0; padding-left: 18px; }
+.zq-groups { padding: 12px; display: grid; gap: 8px; margin-top: 12px; }
 .zl-config { padding: 12px; display: grid; gap: 10px; }
 .zl-config .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .zl-config .row > label { display: grid; gap: 4px; min-width: 0; flex: 1 1 220px; }

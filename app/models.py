@@ -2344,6 +2344,8 @@ class ZaloChat(Base):
     one_replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # 0132 Nhắc xuất hóa đơn (TUẤN duyệt 17/12/2026): nhóm Zalo công việc nhận tin "Cần xuất hóa đơn". Chỉ giám đốc bật.
     invoice_notice: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    # 0141 Trợ lý Zalo đợt 3 (TUẤN duyệt 27/12/2026): nhóm nội bộ, bot trả lời khi được @. Chỉ giám đốc bật.
+    bot_answer: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
 
 
 class ZaloAutoAction(Base):

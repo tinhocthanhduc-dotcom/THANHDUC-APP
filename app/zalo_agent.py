@@ -50,6 +50,7 @@ RECEIVED_TEXT = 'Thành Đức đã nhận tin, nhân viên sẽ trả lời anh
 FAIL_TEXT = 'Trợ lý chưa trả lời được câu này, anh/chị xem trên app hoặc hỏi lại sau nhé.'
 RESULTS = {'DANG_LAM': ('Đang xử lý', 'cho'), 'TRA_LOI': ('Đã trả lời', 'xong'), 'DON_NHAP': ('Đơn nháp', 'xong'), 'PHIEU_NHAP': ('Phiếu nháp', 'xong'),
            'DON_MUA': ('Đơn mua nháp', 'xong'), 'CHUP_LAI': ('Cần chụp lại', 'cho'), 'TIN_KHACH': ('Tin gửi khách', 'xong'),
+           'TRA_RIENG': ('Gửi riêng (có số tiền)', 'xong'),
            'KHONG_TRA_LOI': ('Không trả lời số liệu', 'huy'), 'BO_QUA': ('Không phải đặt hàng', 'nhap'),
            'HET_LUOT': ('Hết lượt hôm nay', 'cho'), 'LOI': ('Không chạy được', 'huy')}
 CUSTOMER_TICKET_TEXT = ('Thành Đức đã nhận yêu cầu {what} của anh/chị. Điều phối sẽ gọi lại để hẹn giờ trong giờ làm việc '
@@ -675,11 +676,13 @@ def _start_log(session: Session, chat: ZaloChat, msg: ZaloMessage, asker: str) -
     return session.get(ZaloAgentLog, pk) if pk else None
 
 
-def _used_today(session: Session, chat_pk: int | None = None) -> int:
+def _used_today(session: Session, chat_pk: int | None = None, user_id: int | None = None) -> int:
     stmt = select(func.count()).select_from(ZaloAgentLog).where(
         ZaloAgentLog.created_at >= _day_start(), ZaloAgentLog.asker != 'CHUA_GAN', ZaloAgentLog.result != 'HET_LUOT')
     if chat_pk is not None:
         stmt = stmt.where(ZaloAgentLog.chat_pk == chat_pk)
+    if user_id is not None:
+        stmt = stmt.where(ZaloAgentLog.user_id == user_id)
     return session.scalar(stmt) or 0
 
 
@@ -716,10 +719,19 @@ def handle(session: Session, message_id: int) -> ZaloAgentLog | None:
     if isinstance(msg.raw, dict) and ((msg.raw.get('message') or {}).get('from') or {}).get('is_bot'):
         return None
     chat = session.get(ZaloChat, msg.chat_pk)
-    if chat is None or chat.chat_type != 'PRIVATE':
-        return None  # Nhóm: đợt này không trả lời số liệu trong nhóm.
-    staff = session.get(User, chat.user_id) if chat.user_id else None
-    customer = session.get(Customer, chat.customer_code) if chat.customer_code else None
+    if chat is None:
+        return None
+    group = chat.chat_type != 'PRIVATE'
+    if group:  # đợt 3 (TUẤN duyệt 27/12/2026): chỉ nhóm nội bộ giám đốc tích, chỉ nhân viên đã gắn Zalo riêng, chỉ tin chữ
+        from . import zalo_nhom
+        if image or not chat.bot_answer:
+            return None
+        staff, customer = zalo_nhom.sender(session, msg), None
+        if staff is None:
+            return None
+    else:
+        staff = session.get(User, chat.user_id) if chat.user_id else None
+        customer = session.get(Customer, chat.customer_code) if chat.customer_code else None
     asker = 'NHAN_VIEN' if staff is not None and staff.active else 'KHACH' if customer is not None and customer.status == 'DANG_DUNG' else 'CHUA_GAN'
     if image and asker != 'NHAN_VIEN':
         return None  # TUẤN 06/11: ảnh khách gửi không đưa cho AI, tin vẫn ở Tin nhắn Zalo.
@@ -731,6 +743,9 @@ def handle(session: Session, message_id: int) -> ZaloAgentLog | None:
     log = _start_log(session, chat, msg, asker)
     if log is None:
         return None  # Tin này đã được xử lý.
+    if group:
+        log.user_id = staff.id
+        session.commit()
     try:
         if asker == 'CHUA_GAN':
             log.result = 'KHONG_TRA_LOI'
@@ -742,7 +757,8 @@ def handle(session: Session, message_id: int) -> ZaloAgentLog | None:
             session.commit()
             return log
         cfg = get_settings()
-        if _used_today(session, chat.id) > cfg.zalo_ai_per_person or _used_today(session) > cfg.zalo_ai_per_day:
+        mine = _used_today(session, user_id=staff.id) if group else _used_today(session, chat.id)
+        if mine > cfg.zalo_ai_per_person or _used_today(session) > cfg.zalo_ai_per_day:
             log.result = 'HET_LUOT'
             if asker == 'NHAN_VIEN':
                 _reply(session, chat, log, 'Hôm nay trợ lý đã hết lượt trả lời, anh/chị xem trên app hoặc mai hỏi tiếp nhé.')
@@ -753,7 +769,7 @@ def handle(session: Session, message_id: int) -> ZaloAgentLog | None:
             zalo_doc_anh.cleanup(session)
             zalo_doc_anh.handle(session, chat, staff, msg, log, cfg_row)
         elif asker == 'NHAN_VIEN':
-            _staff(session, chat, staff, msg, log)
+            _staff(session, chat, staff, msg, log, group)
         else:
             _customer(session, chat, customer, msg, log, cfg_row)
     except AiError as exc:
@@ -845,8 +861,8 @@ def _message_handler(session, state, staff):
     return make
 
 
-def _staff(session, chat, staff, msg, log):
-    from . import zalo_quyen
+def _staff(session, chat, staff, msg, log, group=False):
+    from . import zalo_nhom, zalo_quyen
     q = zalo_quyen.for_user(session, staff)  # bảng Quyền theo vai trò (TUẤN duyệt 27/12/2026)
     rights = can_do(staff, q)
     state = {}
@@ -907,7 +923,8 @@ def _staff(session, chat, staff, msg, log):
             from . import zalo_bot
             from_one.append(text)
             log.answer, log.result = '\n\n'.join(from_one), 'TRA_LOI'  # ghi trước khi gửi: AI hỏng lượt sau thì không báo "chưa trả lời được"
-            zalo_bot.send_text(session, chat, text, None, one_hoi.KIND)
+            if not group:  # nhóm: số của ONE gửi riêng sau khi xong (zalo_nhom)
+                zalo_bot.send_text(session, chat, text, None, one_hoi.KIND)
         handlers['hoi_one'] = one_hoi.handler(send_one, one_errors)
     roles = ', '.join(staff.roles)
     abilities = ((['tồn kho' + (', giá bán' if rights['price'] else '')] if rights['lookup'] else ['tìm mã khách'])
@@ -927,11 +944,13 @@ def _staff(session, chat, staff, msg, log):
         draft_rule=DRAFT_RULE if rights['draft'] else '- Không lên đơn. Nhờ lên đơn thì bảo nhắn kinh doanh.\n',
         ticket_rule=TICKET_RULE if ticket_ok else '- Không lên phiếu dịch vụ. Nhờ lên phiếu thì bảo nhắn điều phối.\n',
         message_rule=(MESSAGE_RULE if message_ok else '- Không soạn tin gửi khách.\n') + (zalo_phan_tich.RULE if analysis_tools else '')
-        + (tnc.rule(staff, _now().strftime('%d/%m/%Y')) if team else '') + (one_hoi.RULE if ask_one else ''))
-    if engine != 'api':  # Codex/Claude trên Z2 chậm hơn API (20–60 giây): báo trước để người hỏi khỏi tưởng bot treo
+        + (tnc.rule(staff, _now().strftime('%d/%m/%Y')) if team else '') + (one_hoi.RULE if ask_one else '')
+        + (zalo_nhom.RULE if group else ''))
+    if engine != 'api' and not group:  # Codex/Claude trên Z2 chậm hơn API (20–60 giây): báo trước để người hỏi khỏi tưởng bot treo
         from . import zalo_bot
         zalo_bot.send_text(session, chat, Z2_WAIT_TEXT, None, 'tro_ly')
-    answer = _run(session, system, tnc.question(session, chat, msg, staff) if team else msg.text, tools, handlers, log, engine)
+    question = f'{staff.full_name} nhắn trong nhóm: {msg.text}' if group else tnc.question(session, chat, msg, staff) if team else msg.text
+    answer = _run(session, system, question, tools, handlers, log, engine)
     if ask_one:
         answer = one_hoi.rest(from_one, one_errors, answer)
     if not answer and not from_one:
@@ -951,11 +970,31 @@ def _staff(session, chat, staff, msg, log):
             answer += f"\nMở để xem lại và gửi: {link}"
     else:
         log.result = 'TRA_LOI'
-    if answer.strip():
+    if group and zalo_nhom.money_used(log):
+        _private(session, chat, staff, log, from_one, answer)
+    elif answer.strip():
         _reply(session, chat, log, answer)
         if from_one:
             log.answer = '\n\n'.join([*from_one, answer.strip()])
     session.commit()
+
+
+def _private(session, group_chat, staff, log, from_one, answer):
+    """Nhóm (đợt 3): câu có số tiền gửi riêng người hỏi, nhóm chỉ nhận một dòng báo."""
+    from . import one_hoi, zalo_bot, zalo_nhom
+    name = zalo_nhom.short_name(staff)
+    own = zalo_nhom.private_chat(session, staff)
+    if own is None:
+        _reply(session, group_chat, log, zalo_nhom.NO_PRIVATE.format(name=name))
+        return
+    for text in from_one:
+        zalo_bot.send_text(session, own, text, None, one_hoi.KIND)
+    if answer.strip():
+        zalo_bot.send_text(session, own, answer.strip()[:zalo_bot.MAX_TEXT], None, 'tro_ly')
+    log.answer = '\n\n'.join([*from_one, answer.strip()]).strip()
+    log.result = 'TRA_RIENG'
+    session.commit()
+    zalo_bot.send_text(session, group_chat, zalo_nhom.SENT_PRIVATE.format(name=name), None, 'tro_ly')
 
 
 def _customer(session, chat, customer, msg, log, cfg_row):
