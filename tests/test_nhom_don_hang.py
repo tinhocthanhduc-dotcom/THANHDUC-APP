@@ -184,9 +184,19 @@ def test_don_khong_can_tho_khong_len_nhom(db, ppl):
     o.status, o.delivered_at, o.delivered_by = 'DA_GIAO', at('2026-12-28T08:00'), ppl['sales'].id
     db.commit()
     order(db, ppl, 13, '2026-12-28T08:00', fulfillment='KHACH_LAY_SAU')
-    order(db, ppl, 14, '2026-12-28T08:00', fulfillment='VAN_CHUYEN')
     assert nd.run_once(db, at('2026-12-28T08:01'), sent) == 0
     assert nd.morning_list(db, at('2026-12-29T07:30').date()) == []
+
+
+def test_don_gui_nha_xe_len_nhom_ghi_ro(db, ppl):
+    """TUẤN 28/12: đơn gửi nhà xe vẫn cần thợ mang ra xe: lên nhóm, ghi Gửi vận chuyển + nhà xe, không Thu khi giao."""
+    greeted(db, '2026-12-28')
+    sent = Sent()
+    order(db, ppl, 14, '2026-12-28T08:00', fulfillment='VAN_CHUYEN', payment_term='TRA_NGAY', note='Gửi nhà xe Thịnh Phát, xe 14h')
+    assert nd.run_once(db, at('2026-12-28T08:01'), sent) == 1
+    a = sent[0][1]
+    assert a.startswith('#1 · 🛒 ĐƠN BÁN CHỐT') and 'Giao: Gửi vận chuyển' in a and 'Ghi chú: Gửi nhà xe Thịnh Phát, xe 14h' in a
+    assert 'Thu khi giao' not in a
 
 
 def test_sang_uu_tien_hen_hom_nay_roi_viec_cu_hen_sau_chua_len(db, ppl):
