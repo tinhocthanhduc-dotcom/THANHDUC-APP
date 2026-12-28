@@ -208,6 +208,26 @@ def _ticket_contact(session, t: ServiceTicket, c) -> list[str]:
                           (site.address if site else '') or (c.address if c else ''))
 
 
+def _machine_lines(session, t: ServiceTicket) -> list[str]:
+    """Máy (model + serial) và mực điều phối chọn sẵn cho phiếu Mực định kỳ (TUẤN 28/12 hỏi mẫu tin nạp mực)."""
+    from .models import Equipment, PartRequest, Product
+    from .part_requests import INK_REASON
+    out = []
+    eq = session.get(Equipment, t.serial) if t.serial else None
+    if eq is not None:
+        p = session.get(Product, eq.product_code) if eq.product_code else None
+        out.append(f"Máy: {(p.name if p else eq.model_name) or ''} · SN {t.serial}".replace(': ·', ':'))
+    if t.kind == 'MUC_DINH_KY':
+        reqs = list(session.scalars(select(PartRequest).where(PartRequest.ticket_id == t.id, PartRequest.reason == INK_REASON,
+                                                              PartRequest.status != 'DA_HUY').order_by(PartRequest.id)))
+        for i, r in enumerate(reqs[:4]):
+            p = session.get(Product, r.product_code)
+            out.append(f"{'Mực: ' if i == 0 else '     '}{_qty(r.qty)} × {(p.name if p else r.product_code)[:60]}")
+        if len(reqs) > 4:
+            out.append(f'     và {len(reqs) - 4} mã khác')
+    return out
+
+
 def ticket_text(session, t: ServiceTicket, seq: int, label: str = '🛠 PHIẾU DỊCH VỤ MỚI') -> str:
     from .dispatch_alerts import base_url
     c = _customer(session, t.customer_code)
@@ -218,9 +238,10 @@ def ticket_text(session, t: ServiceTicket, seq: int, label: str = '🛠 PHIẾU 
         head += f' · {STATUS[t.status]}'
     lines = [f'#{seq} · {label} · {t.number}', head, f'Khách: {_cust_name(c, t.customer_code)}']
     lines += _ticket_contact(session, t, c)
+    lines += _machine_lines(session, t)
     symptom = ' '.join((t.symptom or '').split())
     if symptom:
-        lines.append(f'Lỗi: {symptom[:120]}')
+        lines.append(f"{'Yêu cầu' if t.kind == 'MUC_DINH_KY' else 'Lỗi'}: {symptom[:120]}")
     if t.appointment_at:
         lines.append(f"Hẹn: {_local(t.appointment_at).strftime('%H:%M %d/%m')}")
     who = _short_name(session, t.assignee_id)
@@ -453,6 +474,36 @@ def run_once(session, now=None, sender=None) -> int:
         _send(session, row, body, chats, send, now)
         count += 1
     return count
+
+
+def sample_texts(session) -> list[str]:
+    """Mẫu tin lấy từ phiếu/đơn thật gần nhất: Mực định kỳ, sửa chữa, đơn bán chốt. Chỉ để xem thử."""
+    out = []
+    for kind in ('MUC_DINH_KY', 'SUA_TAI_CHO'):
+        t = session.scalar(_not_test(ServiceTicket).where(ServiceTicket.kind == kind, ServiceTicket.status != 'DA_HUY')
+                           .order_by(ServiceTicket.id.desc()).limit(1))
+        if t is not None:
+            out.append(ticket_text(session, t, len(out) + 1))
+    o = session.scalar(_not_test(SalesOrder).where(SalesOrder.status.in_(('DA_CHOT', 'GIAO_MOT_PHAN', 'DA_GIAO')))
+                       .order_by(SalesOrder.id.desc()).limit(1))
+    if o is not None:
+        out.append(order_text(session, o, len(out) + 1))
+    return out
+
+
+def send_sample_to_me(session, user: User) -> int:
+    """Nút Gửi mẫu vào Zalo của tôi: tin chào + mẫu tin đơn thật gần nhất vào Zalo riêng của giám đốc đang bấm.
+    Không ghi nhật ký nhóm, không đánh số thật."""
+    from . import zalo_bot, zalo_nhom
+    if not has_role(user, 'director'):
+        raise BusinessError('FORBIDDEN', 'Chỉ giám đốc gửi thử.', status=403)
+    chat = zalo_nhom.private_chat(session, user)
+    if chat is None:
+        raise BusinessError('NO_ZALO', 'Zalo của anh chưa gắn với tài khoản này. Mở Tin nhắn Zalo, chọn hội thoại của anh, gắn nhân viên.')
+    texts = [greeting(_local(_now()).date())] + sample_texts(session)
+    for body in texts:
+        zalo_bot.send_text(session, chat, '[MẪU THỬ]\n' + body, None, 'thong_bao', hold=False)
+    return len(texts)
 
 
 def send_test(session, user: User) -> int:

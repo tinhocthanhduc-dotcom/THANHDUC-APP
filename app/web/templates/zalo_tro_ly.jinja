@@ -79,7 +79,7 @@
 {% if groups %}<form method="post" action="/zalo/tro-ly/nhom-don" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
 <div class="chips">{% for g in groups %}<label class="chip"><input type="checkbox" name="chat_ids" value="{{ g.id }}" {% if g.order_feed %}checked{% endif %}><span>{{ g.display_name or ('Nhóm ' ~ g.id) }}</span></label>{% endfor %}</div>
 <p class="hint"><b>Tin chào hôm nay:</b></p><pre class="zl-quote" style="white-space:pre-wrap">{{ greeting }}</pre>
-<button class="btn-ok">Lưu nhóm</button> <button class="btn btn-ghost" name="gui_thu" value="1">Gửi thử tin chào vào nhóm đã lưu</button></form>
+<button class="btn-ok">Lưu nhóm</button> <button class="btn btn-ghost" name="gui_thu" value="1">Gửi thử tin chào vào nhóm đã lưu</button> <button class="btn btn-ghost" name="gui_toi" value="1">Gửi mẫu tin vào Zalo của tôi</button></form>
 {% else %}<p>Chưa thấy nhóm Zalo nào. Thêm bot vào nhóm chung, nhắn @Trợ lý một tin trong nhóm rồi tải lại trang này.</p>{% endif %}</section>
 {% else %}
 <form class="filter-bar" method="get" action="/zalo/tro-ly" data-autofilter><input type="hidden" name="tab" value="nhat-ky"><label for="zl-ngay"><b>Ngày</b></label><input id="zl-ngay" type="date" name="ngay" value="{{ day.isoformat() }}"><noscript><button class="btn btn-ghost">Xem</button></noscript></form>
