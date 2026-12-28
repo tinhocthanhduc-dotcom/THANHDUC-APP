@@ -48,7 +48,7 @@ def order(db, p, n, when, status='DA_CHOT', customer='KTD-000001', lines=1, fulf
 
 
 def ticket(db, p, number, when, **kw):
-    t = ServiceTicket(number=number, customer_code=kw.pop('customer', 'KTD-000001'), kind='SUA_TAI_CHO', symptom='Kẹt giấy, in mờ',
+    t = ServiceTicket(number=number, customer_code=kw.pop('customer', 'KTD-000001'), kind='SUA_TAI_CHO', symptom=kw.pop('symptom', 'Kẹt giấy, in mờ'),
                       status=kw.pop('status', 'MOI'), created_by=p['dispatcher'].id, created_at=at(when), **kw)
     db.add(t)
     db.flush()
@@ -205,3 +205,29 @@ def test_sang_uu_tien_hen_hom_nay_roi_viec_cu_hen_sau_chua_len(db, ppl):
     nd.run_once(db, at('2026-12-30T07:30'), sent)
     heads = [x[1].split('\n')[0] for x in sent]
     assert heads[1] == '#1 · 📅 HẸN HÔM NAY · DV-T-22' and heads[2:] == ['#2 · ⏳ CHƯA XONG TỪ 28/12 · DB-T-21', '#3 · ⏳ CHƯA XONG TỪ 28/12 · DV-T-20']
+
+
+def test_mau_muc_dinh_ky_va_gui_mau_vao_zalo_giam_doc(db, ppl, monkeypatch):
+    from app import zalo_bot
+    from app.models import PartRequest, Product
+    from app.part_requests import INK_REASON
+    db.add(Product(code='TD-0002', name='Hộp mực 12A', group_name='Mực', unit='hộp'))
+    t = ticket(db, ppl, 'DV-T-30', '2026-12-28T08:00', symptom='Nạp mực định kỳ 2 máy')
+    t.kind = 'MUC_DINH_KY'
+    db.add(PartRequest(number='YC-T-1', ticket_id=t.id, requester_id=ppl['dispatcher'].id, product_code='TD-0002', qty=2,
+                       reason=INK_REASON, status='CHO_CAP'))
+    db.commit()
+    text = nd.ticket_text(db, t, 4)
+    assert text.startswith('#4 · 🛠 PHIẾU DỊCH VỤ MỚI · DV-T-30') and '\nMực định kỳ\n' in text
+    assert 'Mực: 2 × Hộp mực 12A' in text and 'Yêu cầu: Nạp mực định kỳ 2 máy' in text and 'Lỗi:' not in text
+    me = ZaloChat(chat_id='u-gd', chat_type='PRIVATE', display_name='GĐ', user_id=ppl['director'].id)
+    db.add(me)
+    db.commit()
+    sent = Sent()
+    monkeypatch.setattr(zalo_bot, 'send_text', sent)
+    with pytest.raises(BusinessError):
+        nd.send_sample_to_me(db, ppl['sales'])
+    assert nd.send_sample_to_me(db, ppl['director']) == 2
+    assert all(c == 'u-gd' and b.startswith('[MẪU THỬ]') for c, b, *_ in sent)
+    assert 'DV-T-30' in sent[1][1]
+    assert db.scalar(select(ZaloGroupFeed.id).where(ZaloGroupFeed.key.like('dv:%'))) is None  # không ghi nhật ký nhóm

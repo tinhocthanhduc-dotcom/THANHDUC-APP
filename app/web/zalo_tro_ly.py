@@ -100,6 +100,9 @@ def save_feed_groups(form=Depends(checked_form), user: User = Depends(web_user),
     if str(form.get('gui_thu') or '') == '1':
         nhom_don_hang.send_test(session, user)
         return RedirectResponse('/zalo/tro-ly?tab=gan&luu=1', status_code=303)
+    if str(form.get('gui_toi') or '') == '1':
+        nhom_don_hang.send_sample_to_me(session, user)
+        return RedirectResponse('/zalo/tro-ly?tab=gan&luu=1', status_code=303)
     nhom_don_hang.set_groups(session, user, form.getlist('chat_ids'))
     return RedirectResponse('/zalo/tro-ly?tab=gan&luu=1', status_code=303)
 
