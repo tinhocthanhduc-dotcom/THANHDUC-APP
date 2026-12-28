@@ -239,3 +239,17 @@ def test_tin_sang_hang_mot_dong(db, ppl):
     assert 'Hàng: 2 × Hộp mực 1 + 11 mã khác (tổng 24)' in text and 'Hộp mực 2' not in text and 'dòng khác' not in text
     one = order(db, ppl, 41, '2026-12-27T08:00', lines=1)
     assert 'Hàng: 2 × Hộp mực 1\n' in nd.order_text(db, one, 2, '📅 HẸN HÔM NAY')
+
+
+def test_khach_mang_toi_va_tho_tu_len_phieu(db, ppl):
+    greeted(db, '2026-12-28')
+    sent = Sent()
+    a = ticket(db, ppl, 'DV-T-50', '2026-12-28T09:00', counter_intake=True)
+    a.kind = 'MANG_VE'
+    b = ticket(db, ppl, 'DV-T-51', '2026-12-28T09:01', tech_created=True, assignee_id=ppl['technician'].id, status='DA_NHAN')
+    b.created_by = ppl['technician'].id
+    db.commit()
+    nd.run_once(db, at('2026-12-28T09:02'), sent)
+    assert sent[0][1].startswith('#1 · 🛠 PHIẾU DỊCH VỤ MỚI · DV-T-50') and '\nKhách mang máy tới\n' in sent[0][1]
+    assert sent[1][1].startswith('#2 · 🛠 PHIẾU DỊCH VỤ MỚI · DV-T-51') and 'Phong tự lên phiếu' in sent[1][1]
+    assert len(sent) == 2
