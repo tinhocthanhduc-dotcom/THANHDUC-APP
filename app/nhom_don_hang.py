@@ -12,6 +12,9 @@ tin (đơn bán chốt, phiếu dịch vụ mới, giao thợ/thợ nhận, xong
   nên không gửi trùng. Thấy việc trong WINDOW gần đây thì ghi dòng chờ; trong giờ làm việc thì gửi theo thứ tự, số thứ tự lấy
   theo ngày GỬI (tin gom ngoài giờ đánh số tiếp sau tin chào). Nội dung soạn lúc gửi theo tình trạng mới nhất; việc đã hủy trước
   khi kịp báo thì bỏ, tin hủy chỉ gửi khi trước đó nhóm đã được báo việc đó.
+- TUẤN 28/12 (hỏi "đơn sản xuất có chưa?"): thêm phiếu sản xuất: lập phiếu mới báo 1 tin, hoàn thành báo 1 tin (số tốt/hỏng).
+  Không đánh số, không lên danh sách sáng (việc nội bộ kho, không có khách/hẹn).
+- TUẤN 28/12 08:51: đơn bán chỉ lên nhóm khi cần thợ (Thợ giao); tại quầy, khách lấy sau, gửi vận chuyển không lên.
 - Zalo lỗi thì lỗi hiện ở Tin nhắn Zalo, đơn/phiếu không bị ảnh hưởng. Bỏ khách dữ liệu thử (is_test). Không bao giờ ghi tiền/kho.
 """
 import logging
@@ -23,8 +26,8 @@ from sqlalchemy.exc import IntegrityError
 from . import audit
 from .config import get_settings
 from .errors import BusinessError
-from .models import (AttendanceHoliday, Customer, CustomerPhone, CustomerSite, SalesOrder, SalesOrderLine, ServiceStep,
-                     ServiceTicket, User, ZaloChat, ZaloGroupFeed)
+from .models import (AttendanceHoliday, Customer, CustomerPhone, CustomerSite, ProductionOrder, SalesOrder, SalesOrderLine,
+                     ServiceStep, ServiceTicket, User, ZaloChat, ZaloGroupFeed)
 from .security import has_role
 from .service_sla import TZ
 
@@ -43,6 +46,7 @@ STATUS = {'MOI': 'Chưa giao thợ', 'DA_GIAO': 'Đã giao thợ', 'DA_NHAN': 'T
           'CHO_LINH_KIEN': 'Chờ linh kiện', 'TAM_DUNG': 'Tạm dừng'}
 OPEN_TICKET = tuple(STATUS)
 OPEN_ORDER = ('DA_CHOT', 'GIAO_MOT_PHAN')
+TECH_ORDER = ('THO_GIAO',)  # TUẤN 28/12 08:51: đơn bán tại quầy / khách tới lấy không lên nhóm, chỉ việc cần thợ
 SLOGANS = (
     'Khách hàng hài lòng là thước đo của mọi công việc.',
     'Làm đúng ngay từ đầu, khách yên tâm, mình nhẹ việc.',
@@ -277,12 +281,33 @@ def ticket_text(session, t: ServiceTicket, seq: int, label: str = '🛠 PHIẾU 
 
 
 def _ref(session, typ: str, ident: int):
-    return session.get(SalesOrder if typ == 'don' else ServiceTicket, ident)
+    return session.get({'don': SalesOrder, 'sx': ProductionOrder}.get(typ, ServiceTicket), ident)
 
 
-def _link(typ: str, ident: int) -> str:
+def _link(typ: str, ident) -> str:
     from .dispatch_alerts import base_url
-    return f"{base_url()}/{'don-ban' if typ == 'don' else 'dich-vu'}/{ident}"
+    return f"{base_url()}/{dict(don='don-ban', sx='san-xuat').get(typ, 'dich-vu')}/{ident}"
+
+
+def production_text(session, p: ProductionOrder, done: bool = False) -> str:
+    """Phiếu sản xuất (không số): lập mới / hoàn thành. Không ghi giá vốn."""
+    from .models import Product
+    from .production import KINDS
+    rows = [(o.qty_plan, o.product_code) for o in p.outputs] or [(p.qty_plan, p.product_code)]
+    rows = [(q, getattr(session.get(Product, code), 'name', code)) for q, code in rows]
+    head = f'✅ SẢN XUẤT XONG · {p.number}' if done else f'🏭 PHIẾU SẢN XUẤT MỚI · {p.number}'
+    lines = [head, f'Loại: {KINDS.get(p.kind, p.kind)}', _one_line('Hàng', rows)]
+    who = _short_name(session, p.technician_id)
+    if done:
+        lines.append(f'Kết quả: {p.qty_good} tốt' + (f' · {p.qty_scrap} hỏng' if p.qty_scrap else ''))
+        lines.append(f'Thợ: {who or "?"}')
+    else:
+        lines.append(f'Thợ: {who}' if who else 'Thợ: Chưa giao thợ')
+        note = ' '.join((p.note or '').split())
+        if note:
+            lines.append(f'Ghi chú: {note[:120]}')
+    lines.append(f'Xem: {_link("sx", p.number)}')
+    return '\n'.join(lines)
 
 
 def follow_text(session, kind: str, typ: str, obj, who_id: int | None) -> str:
@@ -314,7 +339,8 @@ def follow_text(session, kind: str, typ: str, obj, who_id: int | None) -> str:
 # ---------- tìm việc mới ----------
 
 def _not_test(model):
-    return select(model).join(Customer, Customer.code == model.customer_code).where(Customer.is_test.is_not(True))
+    q = select(model).join(Customer, Customer.code == model.customer_code).where(Customer.is_test.is_not(True))
+    return q.where(SalesOrder.fulfillment.in_(TECH_ORDER)) if model is SalesOrder else q
 
 
 def _events(session, now: datetime) -> list[tuple[datetime, str, str, int | None]]:
@@ -346,6 +372,11 @@ def _events(session, now: datetime) -> list[tuple[datetime, str, str, int | None
         if st.to_status in ('HOAN_THANH', 'DA_HUY') and st.from_status != st.to_status:
             kind = 'XONG' if st.to_status == 'HOAN_THANH' else 'HUY'
             out.append((st.at, f"{'xong' if kind == 'XONG' else 'huy'}:dv:{st.ticket_id}", kind, st.id))
+    for p in session.scalars(select(ProductionOrder).where(ProductionOrder.created_at >= since)):
+        out.append((p.created_at, f'sx:{p.id}', 'SAN_XUAT', p.id))
+    for p in session.scalars(select(ProductionOrder).where(ProductionOrder.finished_at >= since,
+                                                           ProductionOrder.status.in_(('HOAN_THANH', 'DA_NHAP')))):
+        out.append((p.finished_at, f'xong:sx:{p.id}', 'XONG', p.id))
     return sorted(out, key=lambda e: e[0])
 
 
@@ -421,6 +452,11 @@ def _announced(session, typ: str, ident: int) -> ZaloGroupFeed | None:
 def _body(session, row: ZaloGroupFeed, seq: int, today: date) -> str | None:
     """Soạn tin lúc gửi theo tình trạng mới nhất; None = bỏ (đã hủy trước khi báo, tin hủy của việc chưa từng báo...)."""
     parts = row.key.split(':')
+    if row.kind == 'SAN_XUAT' or (row.kind == 'XONG' and parts[1] == 'sx'):
+        p = session.get(ProductionOrder, int(parts[-1]))
+        if p is None or p.status == 'DA_HUY':
+            return None
+        return production_text(session, p, done=row.kind == 'XONG')
     if row.kind in ('DON_BAN', 'DICH_VU'):
         typ, ident = parts[0], int(parts[1])
         obj = _ref(session, typ, ident)

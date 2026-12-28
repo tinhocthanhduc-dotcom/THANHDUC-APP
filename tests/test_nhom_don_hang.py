@@ -176,14 +176,17 @@ def test_giao_tho_xong_huy(db, ppl):
     assert len(sent) == n + 1 and 'CHÀO NGÀY MỚI' in sent[-1][1]
 
 
-def test_don_tai_quay_khong_bao_giao_xong(db, ppl):
-    greeted(db, '2026-12-28')
+def test_don_khong_can_tho_khong_len_nhom(db, ppl):
+    """TUẤN 28/12 08:51: đơn bán tại quầy / khách tới lấy không lên nhóm, chỉ việc cần thợ."""
+    greeted(db, '2026-12-28', '2026-12-29')
     sent = Sent()
     o = order(db, ppl, 12, '2026-12-28T08:00', fulfillment='TAI_QUAY')
     o.status, o.delivered_at, o.delivered_by = 'DA_GIAO', at('2026-12-28T08:00'), ppl['sales'].id
     db.commit()
-    nd.run_once(db, at('2026-12-28T08:01'), sent)
-    assert len(sent) == 1 and 'Thu khi giao' not in sent[0][1] and 'Địa chỉ' not in sent[0][1]
+    order(db, ppl, 13, '2026-12-28T08:00', fulfillment='KHACH_LAY_SAU')
+    order(db, ppl, 14, '2026-12-28T08:00', fulfillment='VAN_CHUYEN')
+    assert nd.run_once(db, at('2026-12-28T08:01'), sent) == 0
+    assert nd.morning_list(db, at('2026-12-29T07:30').date()) == []
 
 
 def test_sang_uu_tien_hen_hom_nay_roi_viec_cu_hen_sau_chua_len(db, ppl):
@@ -253,3 +256,27 @@ def test_khach_mang_toi_va_tho_tu_len_phieu(db, ppl):
     assert sent[0][1].startswith('#1 · 🛠 PHIẾU DỊCH VỤ MỚI · DV-T-50') and '\nKhách mang máy tới\n' in sent[0][1]
     assert sent[1][1].startswith('#2 · 🛠 PHIẾU DỊCH VỤ MỚI · DV-T-51') and 'Phong tự lên phiếu' in sent[1][1]
     assert len(sent) == 2
+
+
+def test_phieu_san_xuat_moi_va_xong_khong_danh_so(db, ppl):
+    """TUẤN 28/12: "đơn sản xuất có chưa?" → báo phiếu SX mới + hoàn thành, không số, không lên tin sáng."""
+    from app.models import Product, ProductionOrder, Warehouse
+    greeted(db, '2026-12-28', '2026-12-29')
+    db.add_all([Product(code='TD-0100', name='Hộp mực 85A đổ lại'), Warehouse(code='K58', name='Kho 58')])
+    db.commit()
+    sx = ProductionOrder(number='SX-T-1', kind='DO_MUC', product_code='TD-0100', qty_plan=10, to_warehouse_code='K58',
+                         technician_id=ppl['technician'].id, created_by=ppl['dispatcher'].id, created_at=at('2026-12-28T08:00'),
+                         note='Đổ gấp cho khách An Phú')
+    db.add(sx)
+    db.commit()
+    sent = Sent()
+    assert nd.run_once(db, at('2026-12-28T08:05'), sent) == 1
+    a = sent[0][1]
+    assert a.startswith('🏭 PHIẾU SẢN XUẤT MỚI · SX-T-1') and 'Loại: Đổ mực' in a and 'Hàng: 10 × Hộp mực 85A đổ lại' in a
+    assert 'Thợ: Phong' in a and 'Ghi chú: Đổ gấp' in a and '/san-xuat/SX-T-1' in a and not a.startswith('#')
+    sx.status, sx.qty_good, sx.qty_scrap, sx.finished_at, sx.no_material_reason = 'HOAN_THANH', 9, 1, at('2026-12-28T10:00'), 'thử'
+    db.commit()
+    nd.run_once(db, at('2026-12-28T10:01'), sent)
+    assert sent[-1][1].startswith('✅ SẢN XUẤT XONG · SX-T-1') and 'Kết quả: 9 tốt · 1 hỏng' in sent[-1][1]
+    assert db.scalar(select(ZaloGroupFeed.seq).where(ZaloGroupFeed.key == f'sx:{sx.id}')) is None
+    assert all(o[0] != 'sx' for o in nd.morning_list(db, at('2026-12-29T07:30').date()))
