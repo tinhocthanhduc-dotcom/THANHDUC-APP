@@ -176,14 +176,17 @@ def test_giao_tho_xong_huy(db, ppl):
     assert len(sent) == n + 1 and 'CHÀO NGÀY MỚI' in sent[-1][1]
 
 
-def test_don_tai_quay_khong_bao_giao_xong(db, ppl):
-    greeted(db, '2026-12-28')
+def test_don_khong_can_tho_khong_len_nhom(db, ppl):
+    """TUẤN 28/12 08:51: đơn bán tại quầy / khách tới lấy không lên nhóm, chỉ việc cần thợ."""
+    greeted(db, '2026-12-28', '2026-12-29')
     sent = Sent()
     o = order(db, ppl, 12, '2026-12-28T08:00', fulfillment='TAI_QUAY')
     o.status, o.delivered_at, o.delivered_by = 'DA_GIAO', at('2026-12-28T08:00'), ppl['sales'].id
     db.commit()
-    nd.run_once(db, at('2026-12-28T08:01'), sent)
-    assert len(sent) == 1 and 'Thu khi giao' not in sent[0][1] and 'Địa chỉ' not in sent[0][1]
+    order(db, ppl, 13, '2026-12-28T08:00', fulfillment='KHACH_LAY_SAU')
+    order(db, ppl, 14, '2026-12-28T08:00', fulfillment='VAN_CHUYEN')
+    assert nd.run_once(db, at('2026-12-28T08:01'), sent) == 0
+    assert nd.morning_list(db, at('2026-12-29T07:30').date()) == []
 
 
 def test_sang_uu_tien_hen_hom_nay_roi_viec_cu_hen_sau_chua_len(db, ppl):

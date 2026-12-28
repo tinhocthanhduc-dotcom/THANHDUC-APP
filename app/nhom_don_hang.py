@@ -14,6 +14,7 @@ tin (đơn bán chốt, phiếu dịch vụ mới, giao thợ/thợ nhận, xong
   khi kịp báo thì bỏ, tin hủy chỉ gửi khi trước đó nhóm đã được báo việc đó.
 - TUẤN 28/12 (hỏi "đơn sản xuất có chưa?"): thêm phiếu sản xuất: lập phiếu mới báo 1 tin, hoàn thành báo 1 tin (số tốt/hỏng).
   Không đánh số, không lên danh sách sáng (việc nội bộ kho, không có khách/hẹn).
+- TUẤN 28/12 08:51: đơn bán chỉ lên nhóm khi cần thợ (Thợ giao); tại quầy, khách lấy sau, gửi vận chuyển không lên.
 - Zalo lỗi thì lỗi hiện ở Tin nhắn Zalo, đơn/phiếu không bị ảnh hưởng. Bỏ khách dữ liệu thử (is_test). Không bao giờ ghi tiền/kho.
 """
 import logging
@@ -45,6 +46,7 @@ STATUS = {'MOI': 'Chưa giao thợ', 'DA_GIAO': 'Đã giao thợ', 'DA_NHAN': 'T
           'CHO_LINH_KIEN': 'Chờ linh kiện', 'TAM_DUNG': 'Tạm dừng'}
 OPEN_TICKET = tuple(STATUS)
 OPEN_ORDER = ('DA_CHOT', 'GIAO_MOT_PHAN')
+TECH_ORDER = ('THO_GIAO',)  # TUẤN 28/12 08:51: đơn bán tại quầy / khách tới lấy không lên nhóm, chỉ việc cần thợ
 SLOGANS = (
     'Khách hàng hài lòng là thước đo của mọi công việc.',
     'Làm đúng ngay từ đầu, khách yên tâm, mình nhẹ việc.',
@@ -337,7 +339,8 @@ def follow_text(session, kind: str, typ: str, obj, who_id: int | None) -> str:
 # ---------- tìm việc mới ----------
 
 def _not_test(model):
-    return select(model).join(Customer, Customer.code == model.customer_code).where(Customer.is_test.is_not(True))
+    q = select(model).join(Customer, Customer.code == model.customer_code).where(Customer.is_test.is_not(True))
+    return q.where(SalesOrder.fulfillment.in_(TECH_ORDER)) if model is SalesOrder else q
 
 
 def _events(session, now: datetime) -> list[tuple[datetime, str, str, int | None]]:
