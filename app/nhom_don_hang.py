@@ -175,10 +175,14 @@ def order_text(session, o: SalesOrder, seq: int, label: str = '🛒 ĐƠN BÁN C
     c = _customer(session, o.customer_code)
     lines = [f'#{seq} · {label} · {o.number}', f'Khách: {_cust_name(c, o.customer_code)}']
     items = list(session.scalars(select(SalesOrderLine).where(SalesOrderLine.order_id == o.id).order_by(SalesOrderLine.line_no)))
-    for i, line in enumerate(items[:3]):
-        lines.append(f"{'Hàng: ' if i == 0 else '      '}{_qty(line.qty)} × {line.description[:60]}")
-    if len(items) > 3:
-        lines.append(f'      và {len(items) - 3} dòng khác')
+    if label != '🛒 ĐƠN BÁN CHỐT':  # tin sáng (TUẤN 28/12: gọn hơn): một dòng
+        if items:
+            lines.append(_one_line('Hàng', [(line.qty, line.description) for line in items]))
+    else:
+        for i, line in enumerate(items[:3]):
+            lines.append(f"{'Hàng: ' if i == 0 else '      '}{_qty(line.qty)} × {line.description[:60]}")
+        if len(items) > 3:
+            lines.append(f'      và {len(items) - 3} dòng khác')
     giao = FULFILL.get(o.fulfillment, o.fulfillment)
     if o.promised_date:
         giao += f' · hẹn {_ddmm(o.promised_date)}'
@@ -208,7 +212,18 @@ def _ticket_contact(session, t: ServiceTicket, c) -> list[str]:
                           (site.address if site else '') or (c.address if c else ''))
 
 
-def _machine_lines(session, t: ServiceTicket) -> list[str]:
+def _one_line(head: str, rows) -> str:
+    """'Hàng: 1 × Mực in Epson 057 BK… + 11 mã khác (tổng 12)'."""
+    qty, name = rows[0]
+    name = ' '.join(str(name).split())
+    text = f'{head}: {_qty(qty)} × {name[:40]}' + ('…' if len(name) > 40 else '')
+    if len(rows) > 1:
+        total = sum(q for q, _ in rows)
+        text += f' + {len(rows) - 1} mã khác (tổng {_qty(total)})'
+    return text
+
+
+def _machine_lines(session, t: ServiceTicket, compact: bool = False) -> list[str]:
     """Máy (model + serial) và mực điều phối chọn sẵn cho phiếu Mực định kỳ (TUẤN 28/12 hỏi mẫu tin nạp mực)."""
     from .models import Equipment, PartRequest, Product
     from .part_requests import INK_REASON
@@ -220,6 +235,10 @@ def _machine_lines(session, t: ServiceTicket) -> list[str]:
     if t.kind == 'MUC_DINH_KY':
         reqs = list(session.scalars(select(PartRequest).where(PartRequest.ticket_id == t.id, PartRequest.reason == INK_REASON,
                                                               PartRequest.status != 'DA_HUY').order_by(PartRequest.id)))
+        if compact and reqs:
+            names = {r.product_code: getattr(session.get(Product, r.product_code), 'name', r.product_code) for r in reqs}
+            out.append(_one_line('Mực', [(r.qty, names[r.product_code]) for r in reqs]))
+            return out
         for i, r in enumerate(reqs[:4]):
             p = session.get(Product, r.product_code)
             out.append(f"{'Mực: ' if i == 0 else '     '}{_qty(r.qty)} × {(p.name if p else r.product_code)[:60]}")
@@ -238,7 +257,7 @@ def ticket_text(session, t: ServiceTicket, seq: int, label: str = '🛠 PHIẾU 
         head += f' · {STATUS[t.status]}'
     lines = [f'#{seq} · {label} · {t.number}', head, f'Khách: {_cust_name(c, t.customer_code)}']
     lines += _ticket_contact(session, t, c)
-    lines += _machine_lines(session, t)
+    lines += _machine_lines(session, t, compact=label != '🛠 PHIẾU DỊCH VỤ MỚI')
     symptom = ' '.join((t.symptom or '').split())
     if symptom:
         lines.append(f"{'Yêu cầu' if t.kind == 'MUC_DINH_KY' else 'Lỗi'}: {symptom[:120]}")

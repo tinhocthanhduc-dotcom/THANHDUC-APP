@@ -231,3 +231,11 @@ def test_mau_muc_dinh_ky_va_gui_mau_vao_zalo_giam_doc(db, ppl, monkeypatch):
     assert all(c == 'u-gd' and b.startswith('[MẪU THỬ]') for c, b, *_ in sent)
     assert 'DV-T-30' in sent[1][1]
     assert db.scalar(select(ZaloGroupFeed.id).where(ZaloGroupFeed.key.like('dv:%'))) is None  # không ghi nhật ký nhóm
+
+
+def test_tin_sang_hang_mot_dong(db, ppl):
+    o = order(db, ppl, 40, '2026-12-27T08:00', lines=12)
+    text = nd.order_text(db, o, 1, '📅 HẸN HÔM NAY')
+    assert 'Hàng: 2 × Hộp mực 1 + 11 mã khác (tổng 24)' in text and 'Hộp mực 2' not in text and 'dòng khác' not in text
+    one = order(db, ppl, 41, '2026-12-27T08:00', lines=1)
+    assert 'Hàng: 2 × Hộp mực 1\n' in nd.order_text(db, one, 2, '📅 HẸN HÔM NAY')
