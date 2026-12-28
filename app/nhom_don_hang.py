@@ -206,6 +206,11 @@ def order_text(session, o: SalesOrder, seq: int, label: str = '🛒 ĐƠN BÁN C
     return '\n'.join(lines)
 
 
+def kind_label(t: ServiceTicket) -> str:
+    """Khách mang máy tới quầy (counter_intake) lưu kind MANG_VE nhưng ghi đúng là khách mang tới (TUẤN 28/12)."""
+    return 'Khách mang máy tới' if t.counter_intake else KIND.get(t.kind, 'Dịch vụ')
+
+
 def _ticket_contact(session, t: ServiceTicket, c) -> list[str]:
     site = session.get(CustomerSite, t.site_id) if t.site_id else None
     return _contact_lines(site.contact_name if site else '', (site.contact_phone if site else '') or _main_phone(session, t.customer_code),
@@ -250,7 +255,9 @@ def _machine_lines(session, t: ServiceTicket, compact: bool = False) -> list[str
 def ticket_text(session, t: ServiceTicket, seq: int, label: str = '🛠 PHIẾU DỊCH VỤ MỚI') -> str:
     from .dispatch_alerts import base_url
     c = _customer(session, t.customer_code)
-    head = KIND.get(t.kind, 'Dịch vụ')
+    head = kind_label(t)
+    if t.tech_created:
+        head += f' · {_short_name(session, t.created_by) or "Thợ"} tự lên phiếu'
     if t.priority in PRIORITY:
         head += f' · Ưu tiên {PRIORITY[t.priority]}'
     if label != '🛠 PHIẾU DỊCH VỤ MỚI' and t.status in STATUS:
@@ -281,7 +288,7 @@ def _link(typ: str, ident: int) -> str:
 def follow_text(session, kind: str, typ: str, obj, who_id: int | None) -> str:
     """Tin theo dõi (giao thợ, xong, hủy): TUẤN 28/12 chỉ đánh số đơn bán chốt + phiếu mới, tin này không đánh số."""
     c = _customer(session, obj.customer_code)
-    name = 'Đơn bán' if typ == 'don' else KIND.get(obj.kind, 'Phiếu dịch vụ')
+    name = 'Đơn bán' if typ == 'don' else kind_label(obj)
     who = _short_name(session, who_id)
     if kind == 'GIAO_THO':
         head = f'👷 GIAO THỢ · {obj.number} → {who or "?"}'
