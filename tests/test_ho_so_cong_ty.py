@@ -411,3 +411,31 @@ def test_app_css_dong_du_ngoac():
 def test_menu_quantri_tu_ho_so_co_icon():
     from app.web import nav
     assert nav.NAV_ICONS.get('/ho-so-cong-ty') and nav.NAV_ICONS.get('Hồ sơ')
+
+
+SIGNED_PDF = PDF + b'\n5 0 obj<</Type /Sig /Filter /Adobe.PPKLite /ByteRange [0 10 20 30] /Contents <00>>>endobj\n%%EOF\n'
+
+
+def test_keo_tha_ban_da_ky_va_nhan_ky_so(client, db, people):
+    """29/12/2026: ký PDF bằng Foxit rồi kéo thả (hoặc bấm chọn) bản đã ký vào hồ sơ; app nhận biết PDF có chữ ký số."""
+    gd = people['gd']
+    doc = svc.create(db, gd, '09', {'title': 'Thông báo HĐĐT 2027'})
+    first = svc.add_file(db, gd, doc.id, 'preview_pdf', 'tb.pdf', PDF)
+    assert not svc.is_signed(first)
+    _web_login(client, 'kt')
+    view = f'/ho-so-cong-ty/ho-so/{doc.id}'
+    page = client.get(view, headers=QT).text
+    assert 'Kéo thả hoặc bấm để tải bản đã ký' in page and 'Chưa ký số' in page
+    r = client.post(view + '/tep', headers=QT, follow_redirects=False,
+                    data={'csrf': _csrf(client, view), 'form_key': _form_key(client, view + '/tep'), 'ky': '1'},
+                    files=[('preview_pdf', ('tb-da-ky.pdf', SIGNED_PDF, 'application/pdf'))])
+    assert r.status_code == 303 and r.headers['location'].endswith('?da=ky')
+    page = client.get(view, headers=QT).text
+    assert 'data-signed' in page and 'tb-da-ky.pdf' in page and 'Bản cũ · 1' in page
+    db.expire_all()
+    cur = db.scalar(select(CompanyDocumentFile).where(CompanyDocumentFile.document_id == doc.id, CompanyDocumentFile.is_current.is_(True)))
+    assert cur.file_version == 2 and svc.is_signed(cur)
+    # Người chỉ xem không thấy ô kéo thả.
+    client.cookies.clear()
+    _web_login(client, 'nv')
+    assert 'Kéo thả hoặc bấm' not in client.get(view, headers=QT).text

@@ -6431,6 +6431,11 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .hs-fname { display: grid; min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .hs-facts { display: flex; gap: 6px; flex: none; }
 .hs-facts .btn { min-height: 36px; padding: 0 10px; }
+.hs-drop { margin-top: 12px; }
+.hs-drop-box { position: relative; display: grid; gap: 4px; justify-items: center; text-align: center; padding: 16px 12px; border: 2px dashed var(--line); border-radius: 12px; cursor: pointer; color: var(--muted); }
+.hs-drop-box b { color: var(--text); }
+.hs-drop-box:hover, .hs-drop-box.on, .hs-drop-box:focus-within { border-color: var(--accent); background: var(--info-bg, #eaf1fc); }
+.hs-drop-box.on b, .hs-drop-box.busy b { color: var(--accent); }
 .hs-old summary { cursor: pointer; color: var(--muted); margin-top: 8px; }
 .hs-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: .9rem; }
 .hs-preview { display: grid; gap: 10px; min-width: 0; }

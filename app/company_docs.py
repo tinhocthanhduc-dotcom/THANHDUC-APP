@@ -527,3 +527,28 @@ def view_log(session: Session, user: User, doc: CompanyDocument, limit: int = 20
 
 def can_set_wide(user: User) -> bool:
     return _is_director(user)
+
+
+# ---------- Chữ ký số trong PDF (29/12/2026: ký bằng Foxit rồi kéo thả bản đã ký) ----------
+_SIGNED: dict[str, bool] = {}
+_SCAN = 2 * 1024 * 1024
+
+
+def is_signed(f: CompanyDocumentFile) -> bool:
+    """PDF có trường chữ ký số (/ByteRange + /Sig) không. Chỉ nhận biết có chữ ký, KHÔNG kiểm chứng thư còn hạn.
+    Đọc 2 MB đầu và cuối tệp (Foxit/Adobe ký bằng cách ghi nối thêm vào cuối); tệp không đổi nên nhớ theo tên lưu (UUID)."""
+    if f.mime_type != 'application/pdf':
+        return False
+    if f.storage_rel_path not in _SIGNED:
+        path = _root() / f.storage_rel_path
+        try:
+            with open(path, 'rb') as fh:
+                head = fh.read(_SCAN)
+                size = fh.seek(0, os.SEEK_END)
+                fh.seek(max(len(head), size - _SCAN))
+                tail = fh.read()
+        except OSError:
+            return False
+        _SIGNED[f.storage_rel_path] = any(b'/ByteRange' in part and re.search(rb'/Type\s*/Sig\b|/FT\s*/Sig\b', part) is not None
+                            for part in (head, tail))
+    return _SIGNED[f.storage_rel_path]
