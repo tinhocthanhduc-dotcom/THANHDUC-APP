@@ -395,3 +395,19 @@ def test_loi_tat_thong_bao_bieu_mau_trang_chinh(client, db, people):
     _web_login(client, 'kd')
     assert client.get('/ho-so-cong-ty/09').status_code == 200  # trang chính mở được, chỉ xem
     assert '+ Thêm hồ sơ' not in client.get('/ho-so-cong-ty/09').text
+
+
+def test_app_css_dong_du_ngoac():
+    """29/12/2026: một khối @media chưa đóng làm mọi CSS phía sau (Tủ hồ sơ) chỉ chạy trên điện thoại."""
+    import re
+    css = re.sub(r'/\*.*?\*/', '', (Path(__file__).parents[1] / 'app/web/static/app.css').read_text(), flags=re.S)
+    depth = 0
+    for ch in css:
+        depth += {'{': 1, '}': -1}.get(ch, 0)
+        assert depth >= 0
+    assert depth == 0, 'app.css còn khối { chưa đóng'
+
+
+def test_menu_quantri_tu_ho_so_co_icon():
+    from app.web import nav
+    assert nav.NAV_ICONS.get('/ho-so-cong-ty') and nav.NAV_ICONS.get('Hồ sơ')

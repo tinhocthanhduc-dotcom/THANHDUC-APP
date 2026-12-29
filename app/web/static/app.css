@@ -6400,6 +6400,8 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
   .bch-segs .btn { white-space: nowrap; }
   .bch-tile { padding: 10px 12px; }
   .bch-search input { min-width: 0; width: 100%; }
+}
+
 /* Tủ hồ sơ công ty (TUẤN duyệt mẫu 29/12/2026). */
 .hs-page { display: grid; gap: 14px; }
 .hs-crumb { font-size: .85rem; color: var(--muted); }
