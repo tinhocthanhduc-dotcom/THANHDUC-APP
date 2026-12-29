@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
+from .. import one_outbox
 from .. import zalo_bot as svc
 from ..config import get_settings
 from . import hubs
@@ -56,6 +57,7 @@ def page(request: Request, q: str = '', chat: str = '', trang: str = '', so: str
             found = [c for c in customers.search(session, kq, include_test=False) if c.status == 'DANG_DUNG'][:8]
     note = unquote(request.cookies.get(NOTE_COOKIE, '')) if webhook else ''
     resp = render(request, 'zalo_tin_nhan.jinja', hub=hubs.ai(session, user, '/zalo/tin-nhan'), q=q, chats=chats, p=p, current=current, messages=messages, pm=pm, when=_when,
+                  one_ids=one_outbox.given_ids(session, [m.id for m in messages]),
                   send_states=STATUS, kind_labels=svc.KIND_LABELS, max_text=svc.MAX_TEXT, gui=gui, webhook=webhook, note=note,
                   staff_list=staff_list, found=found, kq=kq, gan=gan, linked_user=linked_user, linked_customer=linked_customer,
                   has_token=bool(cfg.zalo_bot_token.strip()), has_secret=bool(cfg.zalo_webhook_secret), webhook_url=cfg.zalo_webhook_url)

@@ -230,41 +230,30 @@ def test_send_one_keeps_number_params(monkeypatch):
     assert seen['phone'] == '84912345678' and seen['template_id'] == '684279'
 
 
-# ---------- 0130: nối Office AI ONE (TUẤN 16/12/2026: giữ tự gửi, ONE chọn khách hỏi thăm + công tắc từng loại) ----------
+# ---------- 29/12/2026: app tự đủ, không cần Office AI ONE ----------
 
 REF1 = '0b8f2a8e-1111-4c5d-9e0f-123456789ab1'
-REF2 = '0b8f2a8e-1111-4c5d-9e0f-123456789ab2'
-REF3 = '0b8f2a8e-1111-4c5d-9e0f-123456789ab3'
 
 
 @pytest.fixture
 def one(monkeypatch):
-    """ONE giả: công tắc, danh sách hỏi thăm giao app, ghi lại kết quả và nhật ký đã gửi."""
-    from app import one_outbox, one_switches
-    one_switches._cache.update(at=None, value=None)
-    state = dict(switches={'zns_followup': True, 'zns_order_confirm': True, 'zns_repair_done': True},
-                 take=dict(paused=False, items=[]), takes=0, results=[], logs=[], down=False)
+    """ONE giả đã nối: chỉ nhận nhật ký đã gửi và kết quả lượt cũ; app hỏi đường khác là sai. state['down'] = ONE tắt."""
+    from app import one_outbox
+    state = dict(results=[], logs=[], down=False)
 
     def fake(method, path, body=None, timeout=15):
-        if path == '/ext/v1/send-switches':
-            return {'switches': state['switches']}
+        if state['down']:
+            raise one_outbox.OneError('Không gọi được ONE: URLError')
         if path == '/ext/v1/sent-log':
             state['logs'].extend(body['items'])
             return {'stored': len(body['items'])}
-        if path == '/ext/v1/followups/take':
-            state['takes'] += 1
-            return state['take']
-        if path.endswith('/result'):
-            if state['down']:
-                raise one_outbox.OneError('Không gọi được ONE: URLError')
+        if path.startswith('/ext/v1/followups/') and path.endswith('/result'):
             state['results'].append((path.split('/')[4], body['result']))
             return {'ok': True}
         raise AssertionError(path)
     monkeypatch.setattr(one_outbox, '_request', fake)
-    monkeypatch.setattr(one_outbox, 'one_decides', lambda: True)
     monkeypatch.setattr(one_outbox, 'configured', lambda: True)
-    yield state
-    one_switches._cache.update(at=None, value=None)
+    return state
 
 
 def _done_ticket(db, p, code, number, days_ago=3):
@@ -272,105 +261,6 @@ def _done_ticket(db, p, code, number, days_ago=3):
     t.priced_at, t.total = NOW - timedelta(days=days_ago), 0
     db.commit()
     return t
-
-
-def test_one_picks_followups_and_gets_results(db, zp, one):
-    p = zp
-    auto.set_switch(db, p['director'], 'HOI_THAM', True)
-    t1 = _done_ticket(db, p, 'KTD-000001', 'DV-26-00011')
-    t2 = _done_ticket(db, p, 'KTD-000002', 'DV-26-00012')              # chỉ có số bàn
-    one['take'] = dict(paused=False, items=[
-        dict(id=REF1, ticket_external_id=str(t1.id), customer_code='KTD-000001'),
-        dict(id=REF2, ticket_external_id=str(t2.id), customer_code='KTD-000002'),
-        dict(id=REF3, ticket_external_id='999999', customer_code='KTD-000001'),   # phiếu app không có
-        dict(id='khong-phai-uuid', ticket_external_id=str(t1.id), customer_code='KTD-000001')])
-    sender = Sender()
-    out = _run(db, p, sender)
-    assert out['queued'] == 1 and out['sent'] == 1 and out['reported'] == 1
-    msg = db.query(ZnsMessage).filter_by(kind='HOI_THAM').one()
-    assert msg.one_ref == REF1 and msg.ticket_id == t1.id and msg.one_reported_at is not None and sender.calls[0][0] == '684281'
-    assert sorted(one['results']) == sorted([(REF2, 'no_phone'), (REF3, 'dropped'), (REF1, 'sent')])
-    assert [(i['kind'], i['status']) for i in one['logs']] == [('zns_followup', 'sent')]
-    # ONE giao lại đúng lượt đã xếp: không gửi lần hai, không báo lại.
-    one['take'] = dict(paused=False, items=[dict(id=REF1, ticket_external_id=str(t1.id), customer_code='KTD-000001')])
-    assert _run(db, p, sender) == dict(queued=0, sent=0)
-    assert len(sender.calls) == 1 and len(one['results']) == 3
-    # Ngoài giờ gửi không lấy khách từ ONE.
-    takes = one['takes']
-    p['clock']['now'] = NOW.replace(hour=21)
-    _run(db, p, sender)
-    assert one['takes'] == takes
-
-
-def test_one_paused_or_tick_skipped_followup_reported(db, zp, one):
-    p = zp
-    auto.set_switch(db, p['director'], 'HOI_THAM', True)
-    t1 = _done_ticket(db, p, 'KTD-000001', 'DV-26-00021')
-    one['take'] = dict(paused=True, items=[])
-    assert _run(db, p)['queued'] == 0
-    # Khách đã nhận tin chăm sóc trong 7 ngày → app bỏ, báo ONE "blocked"; ONE lỗi mạng thì lượt sau báo lại.
-    db.add(ZnsMessage(kind='HOI_THAM', customer_code='KTD-000001', phone='0912345678', status='DA_GUI', tracking_id='td-cu-1',
-                      sent_at=NOW - timedelta(days=1)))
-    db.commit()
-    one['take'] = dict(paused=False, items=[dict(id=REF1, ticket_external_id=str(t1.id), customer_code='KTD-000001')])
-    _run(db, p)
-    assert one['results'] == [(REF1, 'blocked')] and not db.query(ZnsMessage).filter_by(one_ref=REF1).count()
-
-
-def test_one_followup_dropped_when_queue_expires_reports_after_outage(db, zp, one):
-    p = zp
-    auto.set_switch(db, p['director'], 'HOI_THAM', True)
-    t1 = _done_ticket(db, p, 'KTD-000001', 'DV-26-00031')
-    one['take'] = dict(paused=False, items=[dict(id=REF1, ticket_external_id=str(t1.id), customer_code='KTD-000001')])
-    one['switches'] = {'zns_followup': False, 'zns_order_confirm': True, 'zns_repair_done': True}
-    assert _run(db, p)['sent'] == 0
-    msg = db.query(ZnsMessage).filter_by(one_ref=REF1).one()
-    assert msg.status == 'CHO' and one['results'] == []                # đang tạm dừng ở ONE: giữ chờ, chưa báo
-    msg.created_at = NOW                                                # created_at mặc định là giờ thật của máy chạy test
-    db.commit()
-    one['take'] = dict(paused=False, items=[])
-    one['down'] = True
-    p['clock']['now'] = NOW + timedelta(days=4)
-    _run(db, p)
-    db.refresh(msg)
-    assert msg.status == 'BO' and msg.one_reported_at is None          # quá 3 ngày bỏ; ONE lỗi → chưa đánh dấu
-    one['down'] = False
-    _run(db, p)
-    db.refresh(msg)
-    assert one['results'] == [(REF1, 'dropped')] and msg.one_reported_at is not None
-
-
-def test_order_confirm_obeys_one_switch_and_logs(db, zp, one):
-    p = zp
-    auto.set_switch(db, p['director'], 'DON_HANG', True)
-    _order(db, p, 'KTD-000001', NOW + timedelta(minutes=1), 'DB-26-00401')
-    one['switches'] = {'zns_followup': True, 'zns_order_confirm': False, 'zns_repair_done': True}
-    p['clock']['now'] = NOW + timedelta(minutes=2)
-    sender = Sender()
-    assert _run(db, p, sender) == dict(queued=1, sent=0)
-    assert db.query(ZnsMessage).filter_by(kind='DON_HANG').one().status == 'CHO' and sender.calls == []
-    from app import one_switches
-    one_switches._cache.update(at=None, value=None)
-    one['switches']['zns_order_confirm'] = True
-    assert _run(db, p, sender) == dict(queued=0, sent=1)
-    assert [(i['kind'], i['status'], i['customer_code']) for i in one['logs']] == [('zns_order_confirm', 'sent', 'KTD-000001')]
-
-
-def test_one_followup_in_manual_batch_reported_when_dropped(db, zp, one):
-    p = zp
-    t1 = _done_ticket(db, p, 'KTD-000001', 'DV-26-00041')
-    one['take'] = dict(paused=False, items=[dict(id=REF1, ticket_external_id=str(t1.id), customer_code='KTD-000001')])
-    batch = oa.create_batch(db, p['sales'], 'HOI_THAM')
-    assert [m.one_ref for m in batch.messages] == [REF1]
-    assert oa.report_one(db) == 0                                       # đợt chờ duyệt: chưa báo
-    oa.drop_batch(db, p['director'], batch.id)
-    assert _run(db, p).get('reported') == 1 and one['results'] == [(REF1, 'dropped')]
-
-
-def test_page_says_one_picks_followups(client, db, zp, one):
-    service_login(client, zp['director'])
-    html = client.get('/zalo-oa/tu-gui').text
-    assert 'Office AI ONE chọn khách' in html and '9:00, 2 ngày sau' not in html and 'Tin gửi đi' in html
 
 
 def test_order_confirm_dropped_when_order_cancelled_while_waiting(db, zp):
@@ -386,27 +276,6 @@ def test_order_confirm_dropped_when_order_cancelled_while_waiting(db, zp):
     assert _run(db, p, sender)['sent'] == 0 and sender.calls == []
     msg = db.query(ZnsMessage).filter_by(order_id=o.id).one()
     assert msg.status == 'BO' and 'đã chốt' in msg.error
-
-
-def test_one_switch_off_keeps_waiting_with_reason(client, db, zp, monkeypatch):
-    """23/12: ONE tắt loại tin → tin vẫn "Sẽ gửi" nhưng nhật ký ghi rõ lý do; ONE bật lại thì gửi và xóa lý do."""
-    from app import one_switches
-    p = zp
-    auto.set_switch(db, p['director'], 'DON_HANG', True)
-    _order(db, p, 'KTD-000001', NOW + timedelta(minutes=5), 'DB-26-00002')
-    p['clock']['now'] = NOW + timedelta(minutes=10)
-    monkeypatch.setattr(one_switches, 'allowed', lambda kind, now=None: False)
-    monkeypatch.setattr(one_switches, 'reason_off', lambda kind: 'Anh đang tạm dừng loại tin này ở Office AI ONE.')
-    sender = Sender()
-    assert _run(db, p, sender) == dict(queued=1, sent=0) and sender.calls == []
-    (msg,) = db.query(ZnsMessage).filter(ZnsMessage.kind == 'DON_HANG').all()
-    assert msg.status == 'CHO' and 'Office AI ONE' in msg.error
-    service_login(client, p['director'])
-    assert 'Office AI ONE' in client.get('/zalo-oa/nhat-ky').text
-    monkeypatch.setattr(one_switches, 'allowed', lambda kind, now=None: True)
-    assert _run(db, p, sender) == dict(queued=0, sent=1)
-    db.refresh(msg)
-    assert msg.status == 'DA_GUI' and msg.error == ''
 
 
 def test_log_page_shows_paused(client, db, zp):
@@ -440,51 +309,74 @@ def test_zalo_site_menu_has_oa_pages(client, db, zp):
     assert oa == ['/zalo-oa/dot']
 
 
-# ---------- 24/12/2026: tin kẹt khi không hỏi được ONE ----------
-
-def test_order_confirm_sends_when_one_unreachable_but_followup_held_and_warned(db, zp, one):
-    from app import one_outbox, one_switches
+@pytest.mark.parametrize('down', [False, True])
+def test_ba_loai_tin_tu_gui_khong_can_one(db, zp, one, down):
+    """ONE chạy hay tắt, cả ba loại tin đều gửi ngay; ONE chạy thì được báo số, app không hỏi công tắc hay danh sách của ONE."""
     p = zp
-    auto.set_switch(db, p['director'], 'DON_HANG', True)
-    auto.set_switch(db, p['director'], 'SUA_XONG', True)
+    one['down'] = down
+    for kind in ('DON_HANG', 'SUA_XONG', 'HOI_THAM'):
+        auto.set_switch(db, p['director'], kind, True)
     _order(db, p, 'KTD-000001', NOW + timedelta(minutes=1), 'DB-26-00601')
     t = _ticket(db, p, 'KTD-000001', 'DV-26-00601')
     db.add(ServiceStep(ticket_id=t.id, action='repair_done', from_status='DANG_LAM', to_status='TAM_DUNG', actor_id=p['technician'].id,
                        at=NOW + timedelta(minutes=1)))
     db.commit()
+    _done_ticket(db, p, 'KTD-000001', 'DV-26-00602', days_ago=0)
+    p['clock']['now'] = NOW + timedelta(days=0, minutes=2)
+    sender = Sender()
+    assert _run(db, p, sender)['sent'] == 2
+    p['clock']['now'] = NOW + timedelta(days=2)
+    assert _run(db, p, sender)['sent'] == 1
+    assert sorted(c[0] for c in sender.calls) == ['684279', '684280', '684281']
+    assert sorted(i['kind'] for i in one['logs']) == ([] if down else ['zns_followup', 'zns_order_confirm', 'zns_repair_done'])
 
-    def down(method, path, body=None, timeout=15):
-        raise one_outbox.OneError('ONE trả 401', 401)
-    mp = pytest.MonkeyPatch()
-    mp.setattr(one_outbox, '_request', down)
-    try:
-        one_switches._cache.update(at=None, value=None)
-        p['clock']['now'] = NOW + timedelta(minutes=2)
-        sender, notes = Sender(), Notes()
-        out = _run(db, p, sender, notes)
-        assert out['sent'] == 1 and sender.calls[0][0] == '684279'          # xác nhận đơn vẫn đi
-        ready = db.query(ZnsMessage).filter_by(kind='SUA_XONG').one()
-        assert ready.status == 'CHO' and 'Không hỏi được' in ready.error and 'ONE trả 401' in ready.error and notes == []
-        ready.created_at = NOW + timedelta(minutes=2)
-        db.commit()
-        # 31 phút sau vẫn kẹt: báo giám đốc một lần, kèm lý do; lượt sau không nhắn lại.
-        one_switches._cache.update(at=None, value=None)
-        p['clock']['now'] = NOW + timedelta(minutes=33)
-        _run(db, p, sender, notes)
-        assert len(notes) == 1 and 'quá 30 phút' in notes[0][0] and 'Không hỏi được' in notes[0][0]
-        assert notes[0][1].startswith('zns:ket:2026-12-16:')
-        one_switches._cache.update(at=None, value=None)
-        p['clock']['now'] = NOW + timedelta(minutes=50)
-        _run(db, p, sender, notes)
-        assert {m for _, m in notes} == {notes[0][1]}
-    finally:
-        mp.undo()
-    # ONE trả lời và anh chủ động tắt Xác nhận đơn: lúc đó mới giữ.
-    one_switches._cache.update(at=None, value=None)
-    one['switches'] = {'zns_followup': True, 'zns_order_confirm': False, 'zns_repair_done': True}
-    _order(db, p, 'KTD-000001', NOW + timedelta(minutes=51), 'DB-26-00602')
-    p['clock']['now'] = NOW + timedelta(minutes=52)
-    sender2 = Sender()
-    _run(db, p, sender2, Notes())
-    held = db.query(ZnsMessage).filter(ZnsMessage.params['ma_don'].astext == 'DB-26-00602').one()
-    assert held.status == 'CHO' and 'tạm dừng' in held.error and all(c[0] != '684279' for c in sender2.calls)
+
+def test_hoi_tham_cho_gui_bo_khi_khach_vua_nhan_tin_one(db, zp, one):
+    from app.models import OneOutbox
+    p = zp
+    auto.set_switch(db, p['director'], 'HOI_THAM', True)
+    db.add_all([ZnsMessage(kind='HOI_THAM', customer_code='KTD-000001', phone='0912345678', status='CHO', tracking_id='td-cho-1', created_at=NOW),
+                OneOutbox(one_id=REF1, customer_code='KTD-000001', kind='collect', result='sent', created_at=NOW)])
+    db.commit()
+    sender = Sender()
+    assert _run(db, p, sender)['sent'] == 0 and sender.calls == []
+    msg = db.query(ZnsMessage).filter_by(tracking_id='td-cho-1').one()
+    assert msg.status == 'BO' and 'Office AI ONE' in msg.error
+
+
+def test_luot_one_giao_truoc_day_van_bao_ket_qua(db, zp, one):
+    """Tin còn mang one_ref từ trước khi tách: ONE tắt thì chưa đánh dấu, ONE chạy lại thì báo một lần."""
+    p = zp
+    db.add(ZnsMessage(kind='HOI_THAM', customer_code='KTD-000001', phone='0912345678', status='DA_GUI', tracking_id='td-cu-2',
+                      one_ref=REF1, sent_at=NOW))
+    db.commit()
+    one['down'] = True
+    assert 'reported' not in _run(db, p)
+    one['down'] = False
+    assert _run(db, p).get('reported') == 1 and one['results'] == [(REF1, 'sent')]
+    assert 'reported' not in _run(db, p)
+
+
+def test_tin_ket_qua_30_phut_bao_giam_doc_mot_lan(db, zp):
+    p = zp
+    auto.set_switch(db, p['director'], 'DON_HANG', True)
+    db.add(ZnsMessage(kind='DON_HANG', customer_code='KTD-000001', phone='0912345678', status='CHO', tracking_id='td-ket', created_at=NOW,
+                      error='-1: Zalo bận'))
+    db.commit()
+    notes = Notes()
+    for minutes in (10, 31, 50):
+        auto._warn_stuck(db, NOW + timedelta(minutes=minutes), notes)
+    assert len(notes) == 2 and 'quá 30 phút' in notes[0][0] and 'Zalo bận' in notes[0][0] and notes[0][1] == notes[1][1]  # cùng mốc: gửi một lần
+
+
+def test_tin_cho_cua_loai_dang_tat_thi_bo_khong_gui(db, zp):
+    """Tin lọt vào hàng chờ sau khi tắt loại đó: vòng gửi kiểm lại từng tin."""
+    p = zp
+    auto.set_switch(db, p['director'], 'DON_HANG', True)
+    db.add(ZnsMessage(kind='SUA_XONG', customer_code='KTD-000001', phone='0912345678', status='CHO', tracking_id='td-tat', created_at=NOW))
+    db.commit()
+    sender = Sender()
+    _run(db, p, sender)
+    assert sender.calls == []
+    m = db.query(ZnsMessage).filter_by(tracking_id='td-tat').one()
+    assert (m.status, m.error) == ('BO', 'Đã tắt tự gửi mẫu này.')

@@ -22,9 +22,9 @@ KEY = re.compile(r'^[a-z][a-z_]{0,39}$')
 MAX_PROBLEMS, MAX_LINE = 10, 300
 DOWN, REFUSED = 'one_khong_tra_loi', 'one_tu_choi_khoa'
 NEED = {DOWN: 3}  # số lần thấy liền nhau trước khi nhắn; loại khác là 2
-TEXTS = {DOWN: 'ONE không trả lời app khoảng 20 phút nay: bản tin, nhắc nợ và Việc có thể đang đứng. '
+TEXTS = {DOWN: 'ONE không trả lời app khoảng 20 phút nay: tin và Việc ONE giao đang đứng, app vẫn chạy bình thường. '
                'Kiểm tra máy chạy ONE',
-         REFUSED: 'ONE từ chối khóa của app: app không lấy được tin và bản tin sáng. '
+         REFUSED: 'ONE từ chối khóa của app: app không lấy được tin ONE giao. '
                   'Xem lại khóa và quyền ở ONE › App kết nối'}
 _state = dict(next_at=None, seen={})
 

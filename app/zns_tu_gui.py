@@ -35,13 +35,7 @@ PARAMS = {'DON_HANG': ('customer_name', 'ma_don', 'san_pham', 'tong_tien'),
           'SUA_XONG': ('customer_name', 'ma_phieu', 'ten_may', 'ngay_xong'),
           'HOI_THAM': oa.PARAMS['HOI_THAM']}
 PRICE = {'DON_HANG': 300, 'SUA_XONG': 300, 'HOI_THAM': 800}  # đơn giá Zalo ghi ở danh sách mẫu 16/12/2026
-WHEN = {'DON_HANG': 'Chốt đơn bán', 'SUA_XONG': 'Sửa xong, chờ trả máy', 'HOI_THAM': '9:00, 2 ngày sau khi hoàn thành'}
-# 0130: app đã nối Office AI ONE thì ONE chọn khách hỏi thăm (luật xin đánh giá Google ở ONE).
-WHEN_ONE = 'Office AI ONE chọn khách: phiếu xong 2–7 ngày, mỗi khách 1 lần/90 ngày, không trùng khách nhân viên vừa xin đánh giá'
-
-
-def when_labels() -> dict:
-    return {**WHEN, 'HOI_THAM': WHEN_ONE} if oa.one_picks_followups() else WHEN
+WHEN = {'DON_HANG': 'Chốt đơn bán', 'SUA_XONG': 'Sửa xong, chờ trả máy', 'HOI_THAM': '9:00, 2 ngày sau khi hoàn thành, mỗi khách tối đa 1 lần/90 ngày'}
 
 
 SAMPLE = {'DON_HANG': dict(customer_name='Anh Tuấn', ma_don='DB-26-00001', san_pham='Mực in thử và 1 mặt hàng khác', tong_tien=100000),
@@ -189,19 +183,17 @@ def _skip_reason(session: Session, customer: Customer | None, phone: str | None,
 
 
 def _add(session: Session, kind: str, customer_code: str, phone: str | None, params: dict, now: datetime, *, order_id=None,
-         ticket_id=None, one_ref=None) -> ZnsMessage | None:
+         ticket_id=None) -> ZnsMessage | None:
     customer = session.get(Customer, customer_code)
     reason = _skip_reason(session, customer, phone, kind, now)
     msg = ZnsMessage(kind=kind, customer_code=customer_code, order_id=order_id, ticket_id=ticket_id,
                      phone=(phone or '')[:11], params=params, status='BO' if reason else 'CHO', error=reason,
-                     tracking_id=f'td-{kind.lower()}-{secrets.token_hex(8)}', one_ref=one_ref)
+                     tracking_id=f'td-{kind.lower()}-{secrets.token_hex(8)}')
     try:
         with session.begin_nested():
             session.add(msg)
             session.flush()
     except IntegrityError:  # luồng khác vừa xếp đúng việc này (hoặc phiếu đã có tin hỏi thăm)
-        if one_ref:
-            oa._one_report(one_ref, 'dropped')  # ONE khỏi chờ lượt này
         return None
     return msg
 
@@ -258,15 +250,6 @@ def queue_followups(session: Session, cfg: ZaloOaConfig, now: datetime) -> int:
     local = now.astimezone(TZ)
     if local.hour < HOI_THAM_HOUR:
         return 0
-    if oa.one_picks_followups():
-        if not oa.in_hours(now):
-            return 0  # chỉ nhận khách từ ONE khi gửi được ngay, khỏi giữ lượt của ONE qua đêm
-        # 0130: Office AI ONE chọn khách (đã tính ngày hoàn thành, 90 ngày/khách, không trùng nhân viên xin đánh giá).
-        n = 0
-        for r in oa.candidates_hoi_tham_one(session, local.date(), now, raise_paused=False):
-            n += _add(session, 'HOI_THAM', r['customer_code'], r['phone'], r['params'], now, ticket_id=r['ticket_id'],
-                      one_ref=r['one_ref']) is not None
-        return n
     since_day = cfg.auto_hoi_tham_since.astimezone(TZ).date()
     n = 0
     for r in oa.candidates_hoi_tham(session, local.date(), now):
@@ -331,13 +314,6 @@ def send_queue(session: Session, cfg: ZaloOaConfig, now_fn, sender, notify) -> i
             msg.status, msg.error = 'BO', 'Đã tắt tự gửi mẫu này.'
             session.commit()
             continue
-        if not one_switches.allowed(oa.ONE_KIND[msg.kind], now):
-            # công tắc Tin gửi đi của ONE đang tắt loại này: giữ CHO (quá 3 ngày tự bỏ), ghi lý do cho nhật ký
-            why = one_switches.reason_off(oa.ONE_KIND[msg.kind])
-            if msg.error != why:
-                msg.error = why
-                session.commit()
-            continue
         claimed = session.execute(update(ZnsMessage).where(ZnsMessage.id == mid, ZnsMessage.status == 'CHO').values(status='DANG')).rowcount
         session.commit()
         if not claimed:
@@ -352,6 +328,11 @@ def send_queue(session: Session, cfg: ZaloOaConfig, now_fn, sender, notify) -> i
         if session.get(ZnsBlock, oa.zalo_phone(msg.phone) or msg.phone) is not None or session.get(ZnsBlock, msg.phone) is not None:
             msg.status, msg.error = 'BO', 'Khách đã báo không nhận tin.'
             session.commit()
+            continue
+        if msg.kind == 'HOI_THAM' and oa._one_recent(session, [msg.customer_code], now):  # nhận tin ONE sau khi xếp hàng
+            msg.status, msg.error = 'BO', 'Khách vừa nhận tin Office AI ONE trong 7 ngày.'
+            session.commit()
+            oa._log(logged, oa.ONE_KIND[msg.kind], msg, 'blocked', 'rule_7d')
             continue
         try:
             token = oa.access_token(session)
@@ -381,7 +362,7 @@ def send_queue(session: Session, cfg: ZaloOaConfig, now_fn, sender, notify) -> i
 
 
 def _warn_stuck(session: Session, now: datetime, notify) -> None:
-    """Tin tự gửi nằm Chờ quá STUCK trong giờ gửi (vd không hỏi được ONE, công tắc ONE tắt): nhắn giám đốc một lần cho mỗi
+    """Tin tự gửi nằm Chờ quá STUCK trong giờ gửi (vd Zalo lỗi lặp lại): nhắn giám đốc một lần cho mỗi
     lần kẹt (mốc theo tin kẹt lâu nhất), kèm lý do. Đang dừng tự gửi / đủ giới hạn ngày đã có tin báo riêng."""
     if not oa.in_hours(now):
         return

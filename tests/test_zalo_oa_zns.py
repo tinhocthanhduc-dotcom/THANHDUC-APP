@@ -244,42 +244,44 @@ def test_create_needs_template(db, zp):
         svc.create_batch(db, zp['technician'], 'HOI_THAM')
 
 
-def test_one_decides_only_when_connected(monkeypatch):
-    from app import one_outbox
-    for flag, url, key, want in ((True, 'http://one-api:8000', 'k', True), (True, '', 'k', False), (True, 'http://one-api:8000', '', False),
-                                 (False, 'http://one-api:8000', 'k', False)):
-        settings = one_outbox.get_settings().model_copy(update=dict(one_quyet_nhac=flag, one_url=url, one_outbox_key=key))
-        monkeypatch.setattr(one_outbox, 'get_settings', lambda s=settings: s)
-        assert one_outbox.one_decides() is want
-
-
-def test_one_decides_blocks_ink_batch_keeps_hoi_tham(client, db, zp, monkeypatch):
-    """TUẤN 14/12/2026 "ONE quyết, app chỉ gửi": nhắc mực do ONE chọn khách, app không lập/gửi đợt ZNS nhắc mực riêng."""
+def test_app_tu_lap_dot_khi_da_noi_one_va_one_hong(client, db, zp, monkeypatch):
+    """TUẤN 29/12/2026 "2 app chạy độc lập tất cả chức năng": đã nối ONE mà ONE không trả lời thì app vẫn tự chọn khách, lập và gửi
+    cả đợt nhắc mực lẫn hỏi thăm."""
     from app import one_outbox
     p = zp
     _connect(db)
+    cfg = one_outbox.get_settings()
+    monkeypatch.setattr(cfg, 'one_url', 'http://one-api:8000')
+    monkeypatch.setattr(cfg, 'one_outbox_key', 'k')
+
+    def down(*a, **k):
+        raise one_outbox.OneError('Không gọi được ONE: URLError')
+    monkeypatch.setattr(one_outbox, '_request', down)
     for days in (110, 80, 50):
         _ticket(db, p, 'KTD-000002', days, kind='MUC_DINH_KY')
-    old = svc.create_batch(db, p['sales'], 'NHAC_MUC')          # đợt lập trước khi bật
-    monkeypatch.setattr(one_outbox, 'one_decides', lambda: True)
-    with pytest.raises(BusinessError) as exc:
-        svc.approve(db, p['director'], old.id)
-    assert exc.value.code == 'ONE_DECIDES'
-    db.rollback()
-    svc.drop_batch(db, p['director'], old.id)
-    with pytest.raises(BusinessError) as exc:
-        svc.create_batch(db, p['sales'], 'NHAC_MUC')
-    assert exc.value.code == 'ONE_DECIDES'
-    db.rollback()
+    _ticket(db, p, 'KTD-000001', 3)
     service_login(client, p['sales'])
-    page = client.get('/zalo-oa/dot').text
-    assert 'Office AI ONE đang quyết khách nhắc mực' in page
-    t = _ticket(db, p, 'KTD-000001', 3)
-    ref = '0b8f2a8e-1111-4c5d-9e0f-123456789abc'
-    monkeypatch.setattr(one_outbox, '_request', lambda method, path, body=None, timeout=15: dict(
-        paused=False, items=[dict(id=ref, ticket_external_id=str(t.id), customer_code='KTD-000001')]))
-    (msg,) = svc.create_batch(db, p['sales'], 'HOI_THAM').messages   # 0130: hỏi thăm vẫn lập đợt, khách do ONE chọn
-    assert msg.one_ref == ref and msg.ticket_id == t.id
+    assert 'đang quyết khách' not in client.get('/zalo-oa/dot').text
+    for kind in ('NHAC_MUC', 'HOI_THAM'):
+        batch = svc.create_batch(db, p['sales'], kind)
+        svc.approve(db, p['director'], batch.id)
+        svc.send_batch(db, batch.id, sender=lambda *a: (True, 'm', 0), now_fn=lambda: NOW)
+        db.refresh(batch)
+        assert batch.status == 'XONG' and [m.status for m in batch.messages] == ['DA_GUI'], kind
+
+
+def test_hoi_tham_moi_khach_mot_lan_90_ngay(db, zp):
+    p = zp
+    _connect(db)
+    _ticket(db, p, 'KTD-000001', 3)
+    old = ZnsMessage(kind='HOI_THAM', customer_code='KTD-000001', phone='0912345678', status='DA_GUI', tracking_id='td-cu-90',
+                     created_at=NOW - timedelta(days=60), sent_at=NOW - timedelta(days=60))
+    db.add(old)
+    db.commit()
+    assert svc.candidates_hoi_tham(db, NOW.date(), NOW) == []
+    old.created_at = NOW - timedelta(days=91)
+    db.commit()
+    assert [r['customer_code'] for r in svc.candidates_hoi_tham(db, NOW.date(), NOW)] == ['KTD-000001']
 
 
 def test_one_message_counts_in_gap(db, zp):
@@ -297,42 +299,6 @@ def test_one_message_counts_in_gap(db, zp):
     with pytest.raises(BusinessError) as exc:
         svc.create_batch(db, p['sales'], 'HOI_THAM')
     assert exc.value.code == 'EMPTY'
-
-
-def test_approved_ink_batch_stops_when_one_decides(client, db, zp, monkeypatch):
-    """Review #524 M1: đợt nhắc mực đã duyệt trước khi bật ONE quyết không gửi tiếp; đợt tạm dừng thì bỏ được."""
-    from app import one_outbox
-    p = zp
-    _connect(db)
-    for days in (110, 80, 50):
-        _ticket(db, p, 'KTD-000002', days, kind='MUC_DINH_KY')
-    batch = svc.create_batch(db, p['sales'], 'NHAC_MUC')
-    svc.approve(db, p['director'], batch.id)                     # start_send giả: chưa gửi, đợt DANG_GUI
-    monkeypatch.setattr(one_outbox, 'one_decides', lambda: True)
-    sent = []
-    svc.send_batch(db, batch.id, sender=lambda *a: sent.append(a) or (True, 'm', 0), now_fn=lambda: NOW)
-    db.refresh(batch)
-    (msg,) = batch.messages
-    assert sent == [] and msg.status == 'BO' and msg.error == svc.ONE_NOTE and batch.status == 'XONG'
-    # Đợt tạm dừng (hết giờ) rồi bật ONE quyết: không Gửi tiếp được nhưng bỏ được.
-    monkeypatch.setattr(one_outbox, 'one_decides', lambda: False)
-    later = NOW + timedelta(days=40)
-    monkeypatch.setattr(svc, '_now', lambda: later)
-    _ticket(db, p, 'KTD-000002', 1, kind='MUC_DINH_KY')
-    for days in (130, 100, 70):
-        _ticket(db, p, 'KTD-000001', days - 40, kind='MUC_DINH_KY')
-    paused = svc.create_batch(db, p['sales'], 'NHAC_MUC', now=later)
-    paused.status, paused.approved_at, paused.approved_by = 'TAM_DUNG', later, p['director'].id
-    db.commit()
-    with pytest.raises(BusinessError):
-        svc.drop_batch(db, p['director'], paused.id)             # công tắc tắt: luật cũ, không bỏ đợt tạm dừng
-    db.rollback()
-    monkeypatch.setattr(one_outbox, 'one_decides', lambda: True)
-    service_login(client, p['director'])
-    assert 'Đóng đợt (ONE đã nhận nhắc mực)' in client.get(f'/zalo-oa/dot/{paused.id}').text
-    closed = svc.drop_batch(db, p['director'], paused.id)
-    assert closed.status == 'XONG' and closed.note == svc.ONE_NOTE
-    assert {m.status for m in closed.messages} == {'BO'} and not svc._recent(db, ['KTD-000001'], later)
 
 
 def test_send_skips_customer_who_just_got_one_message(db, zp, monkeypatch):

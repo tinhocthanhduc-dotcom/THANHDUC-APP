@@ -1,4 +1,5 @@
-"""Gửi Zalo tin anh duyệt trong ONE (TUẤN 13/12/2026: "ONE quyết danh sách và giao Việc, app chỉ là nơi gửi Zalo").
+"""Gửi Zalo tin anh duyệt trong ONE (TUẤN 13/12/2026). Đây là làn riêng "ONE giao" (TUẤN 29/12/2026): app vẫn tự nhắc nợ, nhắc
+mực, hỏi thăm theo cách của app; ONE tắt thì chỉ làn này đứng.
 
 Office AI ONE soạn tin nhắc nợ, hỏi thăm…; anh bấm "Gửi qua Zalo" ở ONE cho từng tin. Mỗi vài phút app hỏi ONE
 (POST /ext/v1/outbox/take, khóa one_app_… quyền messages.send), gửi từng tin qua Zalo Bot công ty cho khách đã gắn Zalo,
@@ -6,6 +7,8 @@ rồi báo lại ONE (POST /ext/v1/outbox/{id}/result: sent | no_chat | failed).
 
 - Mỗi id ONE chỉ gửi MỘT lần: ghi dòng one_outbox trước khi gửi; ONE trả lại tin cũ thì chỉ báo lại kết quả đã có.
 - Khách chưa gắn chat Zalo riêng với bot, hoặc đã nhắn ngừng nhận tin → không gửi, báo no_chat (tin quay lại anh ở ONE).
+- App (hoặc nhân viên) đã gửi khách một tin chăm sóc trong 7 ngày → không gửi, báo no_chat, lý do ghi ở one_outbox.error:
+  việc của app đi trước, khách không nhận hai tin (zalo_oa.care_sent).
 - Zalo lỗi → báo failed, không tự gửi lại (người nhận có thể đã nhận). Anh tự gửi hoặc bấm gửi lại ở ONE.
 - Báo ONE lỗi mạng → giữ dòng chưa báo, lượt sau báo lại. Không ghi nội dung tin hay khóa vào log.
 - Khách trả lời tin ONE bằng lời phàn nàn hoặc xin ngừng nhận tin → báo ONE (mã tin + loại, không gửi chữ hay tên khách)
@@ -21,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from . import zalo_bot, zalo_cong
+from . import zalo_bot, zalo_cong, zalo_oa
 from .config import get_settings
 from .models import OneOutbox, ZaloChat, ZaloMessage
 from .tin_gui_khach import linked_chat
@@ -36,6 +39,7 @@ WRONG = ('nhan nham', 'gui nham', 'nham nguoi', 'nham khach', 'sai so tien', 'sa
          'tra roi ma', 'thanh toan roi ma', 'chuyen khoan roi ma', 'dung nhac')
 ID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 CODE = re.compile(r'^[A-Za-z0-9._-]{1,32}$')
+APP_SENT = 'App đã nhắn khách này trong 7 ngày'  # ONE bản hiện tại chỉ nhận sent|no_chat|failed nên báo no_chat
 _state = dict(next_at=None)
 
 
@@ -55,12 +59,6 @@ class OneError(Exception):
 def configured() -> bool:
     cfg = get_settings()
     return bool(cfg.one_url.strip() and cfg.one_outbox_key.strip())
-
-
-def one_decides() -> bool:
-    """ONE quyết khách nào được nhắc nợ/nhắc mực, app chỉ gửi (TUẤN 14/12/2026). Chỉ có hiệu lực khi đã nối ONE:
-    bật TD_ONE_QUYET_NHAC mà thiếu TD_ONE_URL/khóa thì app vẫn tự nhắc như cũ, không để khách rơi khỏi mọi nhắc."""
-    return bool(get_settings().one_quyet_nhac) and configured()
 
 
 def _request(method: str, path: str, body: dict | None = None, timeout: int = 15):
@@ -88,21 +86,6 @@ def fetch() -> list[dict]:
     if not isinstance(items, list):
         raise OneError('ONE trả dữ liệu sai dạng')
     return items[:MAX_ITEMS]
-
-
-def morning_brief() -> str | None:
-    """Bản tin sáng hôm nay của ONE (một tin chữ, khóa cần quyền "Đọc bản tin sáng"). None khi ONE chưa lưu (404).
-    Lỗi khác (khóa thiếu quyền, mạng) ném OneError để người gọi quyết gửi bản của app."""
-    try:
-        data = _request('GET', '/ext/v1/morning-brief')
-    except OneError as exc:
-        if exc.status == 404:
-            return None
-        raise
-    text = data.get('text') if isinstance(data, dict) else None
-    if not (isinstance(text, str) and text.strip() and len(text) <= zalo_bot.MAX_TEXT):
-        raise OneError('ONE trả bản tin sai dạng')
-    return text
 
 
 def report(one_id: str, result: str, app_ref: str | None = None) -> None:
@@ -157,6 +140,12 @@ def report_reactions(items: list[dict]) -> None:
             raise
 
 
+def given_ids(session, message_ids) -> set[int]:
+    """Trong các tin Zalo này, tin nào do ONE giao (hộp thư gắn nhãn "ONE giao")."""
+    ids = list(message_ids)
+    return set(session.scalars(select(OneOutbox.zalo_message_id).where(OneOutbox.zalo_message_id.in_(ids)))) if ids else set()
+
+
 def _valid(item) -> tuple[str, str, str, str] | None:
     if not isinstance(item, dict):
         return None
@@ -176,6 +165,10 @@ def _send(session, one_id, code, text, kind) -> OneOutbox:
     if chat is None or chat.opt_out_at is not None:
         row.result = 'no_chat'
         row.error = 'Khách chưa gắn Zalo công ty' if chat is None else 'Khách đã nhắn ngừng nhận tin'
+        session.commit()
+        return row
+    if zalo_oa.care_sent(session, code, datetime.now(timezone.utc)):
+        row.result, row.error = 'no_chat', APP_SENT
         session.commit()
         return row
     row.chat_pk = chat.id

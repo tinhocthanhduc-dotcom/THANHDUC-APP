@@ -47,8 +47,6 @@ services:
       TD_GOOGLE_REVIEW_URL: ${TD_GOOGLE_REVIEW_URL:-}
       TD_ONE_OUTBOX_KEY: ${TD_ONE_OUTBOX_KEY:-}
       TD_ONE_ZALO_INQUIRIES: ${TD_ONE_ZALO_INQUIRIES:-true}
-      # ONE quyết, app chỉ gửi (#524/#525): tắt nhắc trùng, báo cáo sáng là bản tin ONE.
-      TD_ONE_QUYET_NHAC: ${TD_ONE_QUYET_NHAC:-false}
       # Chỉ tiêu doanh thu từng nhân viên do ONE chia (ADR-0009 ONE chỗ 1).
       TD_ONE_CHI_TIEU: ${TD_ONE_CHI_TIEU:-true}
       TD_ONE_BAO_HONG: ${TD_ONE_BAO_HONG:-true}

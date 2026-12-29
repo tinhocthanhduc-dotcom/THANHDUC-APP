@@ -28,7 +28,7 @@
 <div class="zalo-msgs">
 {% if pm %}{{ pager.bar(pm, 'tin') }}{% endif %}
 {% for m in messages %}<article class="zalo-msg {{ 'zalo-out' if m.direction == 'OUT' else 'zalo-in' }}" id="tin-{{ m.id }}">
-<small class="mu">{{ m.sender_name or ('Tin nhắn đến' if m.direction == 'IN' else 'Tự động') }} · {{ when(m.message_at) }}{% if m.direction == 'OUT' and m.status in send_states %} · {{ ui.badge(send_states[m.status][0], send_states[m.status][1]) }}{% endif %}</small>
+<small class="mu">{{ m.sender_name or ('Tin nhắn đến' if m.direction == 'IN' else 'Tự động') }} · {{ when(m.message_at) }}{% if m.direction == 'OUT' and m.status in send_states %} · {{ ui.badge(send_states[m.status][0], send_states[m.status][1]) }}{% endif %}{% if m.id in one_ids %} {{ ui.badge('ONE giao', 'lam') }}{% endif %}</small>
 {% for f in files.get(m.id, []) %}{% if f.content_type.startswith('image/') %}<a href="{{ file_url(f.id) }}" target="_blank" rel="noopener"><img class="zht-img" src="{{ file_url(f.id) }}" alt="Ảnh đã gửi khách" loading="lazy"></a>{% else %}<p><a href="{{ file_url(f.id) }}" target="_blank" rel="noopener">📎 {{ f.filename }}</a></p>{% endif %}{% endfor %}
 {% if m.text %}<p>{{ m.text }}</p>{% elif m.kind in kind_labels and not files.get(m.id) %}<p class="mu">[{{ kind_labels[m.kind] }}]</p>{% endif %}
 {% if m.error %}<small class="zalo-err">{{ m.error }}</small>{% endif %}

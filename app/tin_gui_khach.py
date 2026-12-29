@@ -6,6 +6,8 @@
 - "Viết lại tự nhiên hơn": nhờ Codex/Claude trên Z2. App so số trong bản mới với bản cũ; lệch số thì không cho dùng.
 - Quyền (Q8): nhắc nợ giám đốc + kế toán; báo giá kinh doanh + giám đốc; hỏi thăm và báo sửa xong điều phối, kinh doanh + giám đốc.
 - Q9: mỗi khách tối đa 1 tin nhắc nợ đã gửi trong 7 ngày (giám đốc vẫn soạn được, có cảnh báo).
+- 29/12/2026: khách vừa nhận tin ONE giao trong 7 ngày thì chưa nhắc nợ, hỏi thăm thêm (kiểm lúc soạn và lúc gửi bot; giám đốc
+  vẫn gửi được, có cảnh báo). Bấm "Đã gửi" bằng Zalo cá nhân thì luôn ghi: tin đã tới khách rồi, không được mất dấu.
 - Mọi tin ghi lại: ai soạn, ai sửa, ai gửi, lúc nào, gửi bằng gì, nội dung cuối (bảng customer_messages + audit).
 """
 import re
@@ -17,7 +19,7 @@ from sqlalchemy.orm import Session
 from . import audit, doc_numbers
 from .config import get_settings
 from .errors import BusinessError
-from .models import (Customer, CustomerMessage, Equipment, Product, Quote, ServiceTicket, User, ZaloAiJob, ZaloChat, ZaloMessage,
+from .models import (Customer, CustomerMessage, Equipment, OneOutbox, Product, Quote, ServiceTicket, User, ZaloAiJob, ZaloChat, ZaloMessage,
                      ZaloTroLy)
 from .security import has_role
 from .service_sla import TZ
@@ -276,6 +278,23 @@ def last_debt_sent(session: Session, code: str) -> datetime | None:
         CustomerMessage.customer_code == code, CustomerMessage.kind == 'NHAC_NO', CustomerMessage.status == 'DA_GUI'))
 
 
+CARE = ('NHAC_NO', 'HOI_THAM')  # tin chăm sóc: tính chung luật 7 ngày với tin ONE giao
+
+
+def one_last_sent(session: Session, code: str) -> datetime | None:
+    """Lần gần nhất khách nhận (hoặc đang được gửi) tin ONE giao, trong DEBT_GAP_DAYS ngày."""
+    return session.scalar(select(func.max(OneOutbox.created_at)).where(
+        OneOutbox.customer_code == code, OneOutbox.result.in_(('', 'sent')),
+        OneOutbox.created_at >= _now() - timedelta(days=DEBT_GAP_DAYS)))
+
+
+def check_one_gap(session: Session, user: User, kind: str, code: str) -> None:
+    last = one_last_sent(session, code) if kind in CARE and not is_director(user) else None
+    if last is not None:
+        raise BusinessError('TOO_SOON', f'Khách này vừa nhận tin ONE giao ngày {last.astimezone(TZ):%d/%m}. Trong {DEBT_GAP_DAYS} ngày '
+                                        f'chưa gửi thêm tin {KINDS[kind].lower()} (giám đốc vẫn gửi được).', status=409)
+
+
 def create(session: Session, user: User, kind: str, *, customer_code: str = '', ref_id: int | None = None,
            source: str = 'APP') -> CustomerMessage:
     """Soạn một tin. Đã có tin chờ gửi cùng loại cho cùng khách / chứng từ thì trả lại tin đó, không soạn trùng."""
@@ -288,6 +307,7 @@ def create(session: Session, user: User, kind: str, *, customer_code: str = '', 
         if last is not None and _now() - last < timedelta(days=DEBT_GAP_DAYS) and not is_director(user):
             raise BusinessError('TOO_SOON', f'Đã nhắc nợ khách này ngày {last.astimezone(TZ):%d/%m}. '
                                             f'Mỗi khách tối đa 1 tin nhắc nợ trong {DEBT_GAP_DAYS} ngày (giám đốc vẫn gửi được).', status=409)
+        check_one_gap(session, user, kind, customer.code)
         facts = debt_facts(session, user, customer.code, today)
         if last is not None:
             facts['last_sent'] = last.astimezone(TZ).date().isoformat()
@@ -303,6 +323,7 @@ def create(session: Session, user: User, kind: str, *, customer_code: str = '', 
     else:
         t, facts = ticket_facts(session, user, int(ref_id or 0))
         customer, ref_type, ref_id = _customer(session, t.customer_code), 'service_ticket', t.id
+        check_one_gap(session, user, kind, customer.code)
         text = ticket_text(facts)
     same = select(CustomerMessage).where(CustomerMessage.status == 'CHO', CustomerMessage.kind == kind,
                                          CustomerMessage.customer_code == customer.code)
@@ -373,6 +394,7 @@ def send_bot(session: Session, user: User, msg_id: int, version, text) -> Custom
         raise BusinessError('NOT_LINKED', 'Khách chưa gắn Zalo công ty. Hãy Sao chép rồi gửi bằng Zalo cá nhân.', status=409)
     if row.kind == 'HOI_THAM' and chat.opt_out_at is not None:  # Hộp thư đợt 1: tôn trọng khách đã nhắn ngừng nhận tin
         raise BusinessError('OPTED_OUT', 'Khách đã nhắn ngừng nhận tin nên không gửi tin hỏi thăm. Có thể Bỏ tin này.', status=409)
+    check_one_gap(session, user, row.kind, row.customer_code)  # ONE gửi sau khi soạn
     _set_text(row, user, text)
     row.version += 1
     session.commit()

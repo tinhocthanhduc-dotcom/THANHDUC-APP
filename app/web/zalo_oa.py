@@ -137,7 +137,7 @@ def auto_page(request: Request, user: User = Depends(web_user), session: Session
     session.commit()
     stats = auto.month_stats(session)
     return render(request, 'zns_tu_gui.jinja', cfg=cfg, state=svc.state(cfg), states=STATES, tabs=_tabs(session, AUTO), kinds=auto.KINDS,
-                  field=auto.TEMPLATE_FIELD, is_on=auto.is_on, price=auto.PRICE, when=auto.when_labels(), one_on=svc.one_picks_followups(), stats=stats,
+                  field=auto.TEMPLATE_FIELD, is_on=auto.is_on, price=auto.PRICE, when=auto.WHEN, stats=stats,
                   wallet=auto.wallet_left(session, cfg), today=auto.sent_today(session, auto._now()),
                   previews={k: auto.preview(k, auto.SAMPLE[k]) for k in auto.KINDS}, hours=svc.SEND_HOURS,
                   msg=request.query_params.get('ok', ''), err=request.query_params.get('loi', ''))
@@ -224,7 +224,7 @@ def batches(request: Request, user: User = Depends(web_user), session: Session =
     return render(request, 'zns_dot.jinja', rows=rows, kinds=svc.KINDS, statuses=svc.BATCH_STATUS, tones=TONES, users=users,
                   counts=svc.counts, state=svc.state(cfg), states=STATES, director='director' in user.roles and user.active,
                   ready={k: bool(getattr(cfg, svc.TEMPLATE_FIELD[k])) for k in svc.KINDS},
-                  one_owned={k: svc.one_owned(k) for k in svc.KINDS}, err=request.query_params.get('loi', ''))
+                  err=request.query_params.get('loi', ''))
 
 
 @router.post(DOT + '/moi')
@@ -247,7 +247,6 @@ def batch_page(request: Request, batch_id: int, user: User = Depends(web_user), 
     return render(request, 'zns_dot_chi_tiet.jinja', batch=batch, kinds=svc.KINDS, statuses=svc.BATCH_STATUS, mstatuses=svc.MESSAGE_STATUS,
                   tones=TONES, names=names, users=users, n=svc.counts(batch), preview=svc.preview,
                   director='director' in user.roles and user.active, hours=svc.SEND_HOURS,
-                  one_stop=batch.status == 'TAM_DUNG' and svc.one_owned(batch.kind),
                   msg=request.query_params.get('ok', ''), err=request.query_params.get('loi', ''))
 
 
