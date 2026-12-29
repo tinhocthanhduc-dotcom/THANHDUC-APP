@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app import one_outbox as ob
-from app import zalo_bot
+from app import viec_one_giao, zalo_bot
 from app.config import get_settings
 from app.models import Customer, OneOutbox, ZaloChat, ZaloMessage
 
@@ -20,12 +20,17 @@ def one(db, monkeypatch):
     monkeypatch.setattr(cfg, 'one_outbox_key', 'one_app_test')
     monkeypatch.setattr(cfg, 'zalo_bot_token', 'tok')
     monkeypatch.setitem(ob._state, 'next_at', None)
-    state = dict(items=[], reports=[], zalo=[], reactions=[], fail_report=None, fail_zalo=False)
+    state = dict(items=[], reports=[], zalo=[], reactions=[], limits=[], skipped=[], old_one=False, fail_report=None, fail_zalo=False)
 
-    def fake_fetch():
+    def fake_fetch(limit=ob.MAX_ITEMS):
+        state['limits'].append(limit)
         return list(state['items'])
 
-    def fake_report(one_id, result, app_ref=None):
+    def fake_report(one_id, result, app_ref=None, reason=None):
+        if result == 'skipped' and state['old_one']:
+            raise ob.OneError('ONE trả 422', 422)
+        if reason:
+            state['skipped'].append((one_id, reason))
         if state['fail_report']:
             raise ob.OneError('mạng', state['fail_report'])
         state['reports'].append((one_id, result))
@@ -255,7 +260,7 @@ def test_compose_passes_every_one_setting():
 
 @pytest.mark.parametrize('status,days,sent', [('DA_GUI', 2, 0), ('DA_GUI', 8, 1), ('BO', 2, 1)])
 def test_app_da_nhan_khach_trong_7_ngay_thi_khong_gui_tin_one(db, one, status, days, sent):
-    """29/12/2026: việc của app đi trước, khách không nhận hai tin; ONE nhận no_chat, lý do ghi ở app."""
+    """29/12/2026: việc của app đi trước, khách không nhận hai tin; ONE nhận lý do."""
     from app.models import ZnsMessage
     at = datetime.now(timezone.utc) - timedelta(days=days)
     db.add(ZnsMessage(kind='HOI_THAM', customer_code='KTD-000001', phone='0912345678', status=status, tracking_id='td-x', created_at=at,
@@ -264,8 +269,8 @@ def test_app_da_nhan_khach_trong_7_ngay_thi_khong_gui_tin_one(db, one, status, d
     one['items'] = [item()]
     assert ob.run_once(db) == sent and len(one['zalo']) == sent
     row = db.get(OneOutbox, ID1)
-    assert (row.result, row.error) == (('sent', '') if sent else ('no_chat', ob.APP_SENT))
-    assert one['reports'] == [(ID1, row.result)]
+    assert (row.result, row.error) == (('sent', '') if sent else ('no_chat', viec_one_giao.WHY['app_sent']))
+    assert one['reports'] == [(ID1, 'sent' if sent else 'skipped')] and one['skipped'] == ([] if sent else [(ID1, 'app_sent')])
 
 
 def test_tin_giao_dich_khong_chan_tin_one(db, one):
@@ -319,4 +324,4 @@ def test_moi_kieu_tin_cham_soc_cua_app_deu_chan_tin_one(db, one, via):
     db.commit()
     one['items'] = [item()]
     assert ob.run_once(db) == 0 and one['zalo'] == []
-    assert db.get(OneOutbox, ID1).error == ob.APP_SENT
+    assert db.get(OneOutbox, ID1).error == viec_one_giao.WHY['app_sent']
