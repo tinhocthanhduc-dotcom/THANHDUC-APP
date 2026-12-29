@@ -122,3 +122,43 @@ def test_man_chinh_khong_tran_ngang_tren_dien_thoai(db, people, phone, role):  #
         r = phone.goto(path)
         assert r.status == 200, f'{path}: {r.status}'
         no_side_scroll(phone)
+
+
+def test_mua_lai_roi_chot_va_giao_luon_tren_dien_thoai(db, people, phone):  # noqa: F811
+    """Đợt 1 bán nhanh cho khách quen (TUẤN duyệt 29/12/2026): Mua lại từ đơn cũ, bấm chip sửa giá và đổi kho, rồi Chốt và giao luôn."""
+    from app import sales_orders
+    from app.models import Product, SalesDelivery, SalesOrder, StockBalance
+    from app.schemas import SalesDeliverNow
+    from test_counter_sales import credit, draft
+    from test_stock_reservations import stock
+    p = people
+    stock(db, p, 2)
+    stock(db, p, 6, warehouse='K145')
+    credit(db, p)
+    old = draft(db, p, payment_term='CONG_NO', due_days=15)
+    sales_orders.deliver_now(db, p['sales'], old.id, SalesDeliverNow(version=old.version))
+    db.get(Product, 'TD-0001').sale_price = 300000
+    db.commit()
+
+    login(phone, p['sales'], PASSWORD, f'/don-ban/{old.id}')
+    no_side_scroll(phone)
+    button(phone, 'Mua lại')
+    assert phone.locator('[data-reorder-box]').is_visible()
+    assert phone.locator('[data-reorder-price]').count() == 1 and phone.locator('[data-reorder-stock]').count() == 1
+    no_side_scroll(phone)
+    # Khung công nợ: đang nợ 500.000 + đơn này 500.000.
+    assert phone.locator('[data-debt-after]').inner_text().startswith('1.000.000')
+    tap(phone, 'Dùng 300.000')
+    tap(phone, 'Đổi sang K145')
+    assert phone.locator('[data-reorder-stock]').count() == 0
+    assert phone.locator('[data-debt-after]').inner_text().startswith('1.100.000')
+    no_side_scroll(phone)
+    button(phone, 'Chốt và giao luôn')
+    assert 'xong=deliver-now' in phone.url
+    assert phone.locator('[data-print-first]').is_visible()
+    no_side_scroll(phone)
+    db.expire_all()
+    new = db.query(SalesOrder).order_by(SalesOrder.id.desc()).first()
+    assert new.status == 'DA_GIAO' and new.total == 600000 and new.receivable == 600000
+    assert db.query(SalesDelivery).count() == 2 and db.query(SalesReceipt).count() == 0
+    assert db.get(StockBalance, ('K145', 'TD-0001')).qty == 4 and db.get(StockBalance, ('K58', 'TD-0001')).qty == 0

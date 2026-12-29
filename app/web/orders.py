@@ -1,7 +1,7 @@
 """B3: màn hình đơn bán; mọi thay đổi do lõi B2 thực hiện."""
 import re
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -19,7 +19,7 @@ from ..errors import BusinessError
 from ..models import Customer, CustomerPhone, Product, Quote, ServiceTicket, SalesOrder, SalesDelivery, StockDoc, User, VAT_RATES, Warehouse
 from ..money_words import money_words
 from ..sales_warranty import parse_serials, pending_serials, for_order as serials_for_order
-from ..schemas import SalesOrderFromQuote, SalesOrderIn, SalesOrderShipTo, SalesOrderOut, SalesOrderUpdate, SalesOrderPromise, SalesDeliveryIn, SalesOrderOptions, SalesCounterSale, SalesOrderConfirm, OrderLeadIn
+from ..schemas import SalesOrderFromQuote, SalesOrderIn, SalesOrderShipTo, SalesOrderOut, SalesOrderUpdate, SalesOrderPromise, SalesDeliveryIn, SalesOrderOptions, SalesCounterSale, SalesDeliverNow, SalesOrderConfirm, OrderLeadIn
 from ..security import has_role
 from . import doc_frame, checked_form, money, render, web_user
 from .quotes import _quantity, _pricing_raw, _pricing_body
@@ -158,7 +158,8 @@ def _form(request,session,data=None,order=None,error=None,code='',status=200,act
     credit_warning=svc.credit_warning(session,customer,order.total,exclude_order_id=order.id) if order is not None and order.status=='NHAP' and order.payment_term=='CONG_NO' else ''
     from .. import below_cost
     below=below_cost.summary(session,order) if order is not None and order.status!='DA_HUY' else None
-    return render(request,'don_ban_xem.jinja' if viewing else 'don_ban_form.jinja',**frame,trip_ticket=trip_ticket,credit_warning=credit_warning,below=below,workflow=steps.order(order),primary_checks=steps.order_checks(session,request.state.user,data,stock_values,customer) if order is None or order.status=='NHAP' else [],receipt_error=receipt_form is not None,returns_ctx=return_context(session,request.state.user,order,refund_form) if order else None,tech_delivery=tech_delivery,fulfillments=FULFILLMENTS,payments=PAYMENTS,is_director=has_role(request.state.user,'director'),
+    extra=_quick_sale_ctx(request,session,order,data,customer,stock_values,warehouses,frame,shipments,saved,error)
+    return render(request,'don_ban_xem.jinja' if viewing else 'don_ban_form.jinja',**frame,**extra,trip_ticket=trip_ticket,credit_warning=credit_warning,below=below,workflow=steps.order(order),primary_checks=steps.order_checks(session,request.state.user,data,stock_values,customer) if order is None or order.status=='NHAP' else [],receipt_error=receipt_form is not None,returns_ctx=return_context(session,request.state.user,order,refund_form) if order else None,tech_delivery=tech_delivery,fulfillments=FULFILLMENTS,payments=PAYMENTS,is_director=has_role(request.state.user,'director'),
                   exp=_expense_ctx(session,request.state.user,order,action_form if action=='expense' else None,error if action=='expense' else None,code) if viewing else None,
                   order_summary=svc.summaries(session,[order]).get(order.id) if order else None,deliveries=shipments,delivery_state=delivery_state,
                   can_void_delivery=has_role(request.state.user,'director'),
@@ -178,6 +179,48 @@ def _form(request,session,data=None,order=None,error=None,code='',status=200,act
                   error=error,error_code=code,status=status,action_form=action_form or {},failed_action=action,
                   saved=saved,unsaved=bool(error),pending_serials=pending_serials(session,order) if order else {},
                   ship=giao_toi.context(session,request.state.user,customer,order.delivery_site_id if order else None,order.id if order else None),**receipt_ctx)
+
+
+def _quick_sale_ctx(request,session,order,data,customer,stock_values,warehouses,frame,shipments,saved,error):
+    """Bán nhanh cho khách quen (TUẤN duyệt 29/12/2026): khung Công nợ của khách, cảnh báo Mua lại, bước in phiếu sau Chốt và giao luôn."""
+    out=dict(debt_box=None,reorder_info=None,just_delivered=False)
+    live=order is None or order.status=='NHAP'
+    done=request.query_params.get('xong','')
+    if live and customer is not None:
+        total=order.total if order is not None else 0
+        state=svc.credit_state(session,customer,total,exclude_order_id=order.id if order is not None else None)
+        out['debt_box']=dict(debt=int(state['actual_debt']),committed=int(state['committed']),limit=int(customer.credit_limit or 0),
+                             allow=bool(customer.allow_debt),after=int(state['remaining']+total))
+    if order is not None and order.status=='NHAP' and not error:
+        src=svc.reorder_source(session,order)
+        if src is not None:
+            prices=[];shortages=[];need={}
+            active=[w.code for w in warehouses if w.active]
+            for line in order.lines:
+                if line.kind=='HANG':need[(line.warehouse_code,line.product_code)]=need.get((line.warehouse_code,line.product_code),0)+line.qty
+            others=stock_reservations.quantities(session,[(w,l.product_code) for l in order.lines if l.kind=='HANG' for w in active])
+            for index,line in enumerate(order.lines):
+                if line.kind!='HANG':continue
+                product=session.get(Product,line.product_code)
+                current=int(product.sale_price or 0) if product else 0
+                if order.price_includes_vat:current=int((Decimal(current)*(100+line.vat_rate)/100).quantize(Decimal(1),rounding=ROUND_HALF_UP))
+                name=line.description or (product.name if product else line.product_code)
+                if current>0 and current!=line.unit_price:
+                    prices.append(dict(index=index,name=name,old=line.unit_price,current=current))
+                available=(stock_values.get((line.warehouse_code,line.product_code)) or {}).get('available',0)
+                if need[(line.warehouse_code,line.product_code)]>available:
+                    alts=[w for w in active if w!=line.warehouse_code and (others.get((w,line.product_code)) or {}).get('available',0)>=line.qty]
+                    shortages.append(dict(index=index,name=name,warehouse=line.warehouse_code,available=max(available,0),qty=line.qty,alts=alts))
+            out['reorder_info']=dict(id=src.id,number=src.number,count=len(order.lines),prices=prices,shortages=shortages,
+                date=src.created_at.astimezone(ZoneInfo('Asia/Ho_Chi_Minh')).strftime('%d/%m/%Y') if src.created_at else '',
+                skipped=max(0,len(src.lines)-len(order.lines)) if done=='reorder' else 0)
+    if order is not None and order.status=='DA_GIAO' and saved and done=='deliver-now':
+        out['just_delivered']=True
+        last=next((g for g in reversed(shipments) if g.status=='DA_GIAO'),None)
+        goods=sorted({l.warehouse_code for l in order.lines if l.kind=='HANG' and l.warehouse_code})
+        frame['toast_message']=(f'Đã chốt và giao {len(order.lines)} dòng'+(f' từ {", ".join(goods)}' if goods else '')
+            +(f' · phiếu giao {last.number}' if last else '')+f' · ghi nợ {money(order.receivable or 0)} đ, chưa thu tiền.')
+    return out
 
 
 SHIP_KEYS=('delivery_site_id','recipient_phone','save_site','site_name')
@@ -411,7 +454,23 @@ def create(request: Request,form=Depends(checked_form),session: Session=Depends(
         return _form(request,session,raw,error=message,code=code,status=status)
     if form.get('then')=='counter':
         return _counter_after_save(request,session,user,order,form)
+    if form.get('then')=='deliver_now':
+        return _deliver_now_after_save(request,session,user,order,form)
     return RedirectResponse(f'/don-ban/{order.id}?da_luu=1',status_code=303)
+
+
+def _deliver_now_after_save(request,session,user,order,form):
+    """Đơn đã lưu nháp; Chốt và giao luôn = lõi deliver_now (chốt + giao đủ, không báo thu) cho đơn tại quầy ghi nợ."""
+    try:
+        values=form.getlist('counter_serials')
+        body=SalesDeliverNow(version=order.version,credit_override_reason=str(form.get('credit_override_reason','')),below_cost_reason=str(form.get('below_cost_reason',''))[:500],
+            delivery_lines=[dict(order_line_no=l.line_no,qty=l.qty,serials=parse_serials(values[i] if i<len(values) else '')) for i,l in enumerate(order.lines)])
+        svc.deliver_now(session,user,order.id,body)
+    except (BusinessError,ValidationError) as exc:
+        message,code,status=_error(exc)
+        return _form(request,session,order=svc.load(session,user,order.id),error=f'Đã lưu đơn nháp {order.number} nhưng chưa chốt và giao được: {message}',
+                     code=code,status=status,action_form=dict(form),action='deliver-now')
+    return RedirectResponse(f'/don-ban/{order.id}?da_luu=1&xong=deliver-now',status_code=303)
 
 
 def _counter_after_save(request,session,user,order,form):
@@ -546,6 +605,8 @@ def update(request: Request,order_id: int,form=Depends(checked_form),session: Se
         return _form(request,session,raw,order=svc.load(session,user,order_id),error=message,code=code,status=status)
     if form.get('then')=='counter':
         return _counter_after_save(request,session,user,svc.load(session,user,order_id),form)
+    if form.get('then')=='deliver_now':
+        return _deliver_now_after_save(request,session,user,svc.load(session,user,order_id),form)
     return RedirectResponse(f'/don-ban/{order_id}?da_luu=1',status_code=303)
 
 
@@ -599,6 +660,9 @@ def action(request: Request,order_id: int,action: str,form=Depends(checked_form)
         elif action=='copy':
             new_order=svc.copy_cancelled(session,user,order_id)
             return RedirectResponse(f'/don-ban/{new_order.id}?da_luu=1&xong=copy',status_code=303)
+        elif action=='reorder':
+            new_order=svc.reorder(session,user,order_id)
+            return RedirectResponse(f'/don-ban/{new_order.id}?da_luu=1&xong=reorder',status_code=303)
         elif action=='change-customer':
             svc.change_customer(session,user,order_id,version,str(form.get('customer_code','')))
         elif action=='delivery-info':

@@ -350,12 +350,59 @@
       var primary=block.querySelector('[data-counter-label]');
       if (primary) {
         var counter=fulfillment.value==='TAI_QUAY' && term.value==='TRA_NGAY';
-        primary.textContent=counter ? primary.dataset.counterLabel : primary.dataset.normalLabel;
-        primary.value=counter ? 'counter' : primary.dataset.normalThen;
+        // Tại quầy + Công nợ (TUẤN duyệt 29/12/2026): nút chính thành Chốt và giao luôn (chốt + giao đủ, ghi nợ, không thu).
+        var debtNow=fulfillment.value==='TAI_QUAY' && term.value==='CONG_NO';
+        primary.textContent=counter ? primary.dataset.counterLabel : debtNow ? primary.dataset.debtLabel : primary.dataset.normalLabel;
+        primary.value=counter ? 'counter' : debtNow ? 'deliver_now' : primary.dataset.normalThen;
         block.querySelectorAll('[data-counter-sale],[data-counter-alt]').forEach(function (el) { el.hidden=!counter; });
+        block.querySelectorAll('[data-debt-now],[data-debt-alt]').forEach(function (el) { el.hidden=!debtNow; });
       }
+      var debtBox=block.querySelector('[data-debt-box]');
+      if (debtBox) { debtBox.hidden=term.value!=='CONG_NO'; debtAfter(block); }
     }
     block.addEventListener('change',update); update();
+    var sum=block.querySelector('[data-line-sum=total]');
+    if (sum && block.querySelector('[data-debt-box]') && window.MutationObserver) new MutationObserver(function () { debtAfter(block); }).observe(sum,{childList:true,characterData:true,subtree:true});
+  });
+  // Khung Công nợ của khách: "Sau đơn này" = đang nợ + đơn chốt chưa giao + tổng đơn đang gõ.
+  function debtAfter(block) {
+    var box=block.querySelector('[data-debt-box]'), sum=block.querySelector('[data-line-sum=total]');
+    if (!box || box.hidden) return;
+    var total=sum ? Number((sum.textContent.match(/[0-9.]+/)||[''])[0].replace(/\./g,''))||0 : 0;
+    var after=Number(box.dataset.debt)+Number(box.dataset.committed)+total, limit=Number(box.dataset.limit), allowed=box.dataset.allow==='1';
+    var dots=function (n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,'.'); };
+    box.querySelector('[data-debt-after]').textContent=dots(after)+' đ';
+    var bar=box.querySelector('[data-debt-bar]'); if (bar) bar.value=Math.min(after,limit);
+    var note=box.querySelector('[data-debt-note]'), over=!allowed || after>limit;
+    note.textContent=!allowed ? 'Khách chưa được nợ. Vẫn chốt được, đơn ghi dấu để theo dõi.' : over ? 'Vượt hạn mức '+dots(after-limit)+' đ. Vẫn chốt được, đơn ghi dấu vượt hạn mức.' : 'Còn trong hạn mức, còn '+dots(limit-after)+' đ.';
+    box.classList.toggle('qf-debt-over',over);
+    var days=block.querySelector('[name=due_days]'), due=box.querySelector('[data-debt-due]');
+    if (days && due) due.textContent=(days.value||'30')+' ngày';
+  }
+})();
+
+// Mua lại (TUẤN duyệt 29/12/2026): cảnh báo giá đổi / hết tồn trên đơn nháp vừa chép; bấm chip là sửa thẳng dòng tương ứng.
+(function () {
+  var box=document.querySelector('[data-reorder-box]'), lines=document.querySelector('[data-order-lines]');
+  if (!box || !lines) return;
+  var rows=Array.prototype.slice.call(lines.querySelectorAll('[data-order-line]'));
+  box.addEventListener('click', function (event) {
+    var chip=event.target.closest('button'), warn=chip && chip.closest('[data-reorder-line]');
+    if (!warn) return;
+    var row=rows[Number(warn.dataset.reorderLine)];
+    if (!row || !row.isConnected) { warn.remove(); return; }
+    if (chip.dataset.reorderSet) {
+      var price=row.querySelector('[name=unit_price]'); price.value=chip.dataset.reorderSet;
+      price.dispatchEvent(new Event('input',{bubbles:true})); price.dispatchEvent(new Event('change',{bubbles:true}));
+      warn.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on',b===chip); });
+    } else if (chip.dataset.reorderWh) {
+      var wh=row.querySelector('[data-order-warehouse][value="'+chip.dataset.reorderWh+'"]');
+      if (wh) { wh.checked=true; wh.dispatchEvent(new Event('change',{bubbles:true})); }
+      warn.remove();
+    } else if (chip.hasAttribute('data-reorder-drop')) {
+      var del=row.querySelector('[data-order-remove]'); if (del) del.click();
+      box.querySelectorAll('[data-reorder-line="'+warn.dataset.reorderLine+'"]').forEach(function (el) { el.remove(); });
+    }
   });
 })();
 
