@@ -633,3 +633,24 @@ document.addEventListener('click', function (event) {
   chip.parentNode.querySelectorAll('.chip').forEach(function (b) { b.classList.toggle('on', b === chip); });
   if (!chip.dataset.reason) area.focus();
 });
+
+// Nguồn khách một chạm trên đơn bán (TUẤN duyệt 29/12/2026): nút [data-lead-set] ghi vào ô ẩn lead_source của form đơn; bấm lại nút đang chọn để bỏ.
+document.addEventListener('click', function (event) {
+  var chip = event.target.closest && event.target.closest('[data-lead-set]');
+  if (!chip) return;
+  var box = document.querySelector('form[data-order-form] [data-lead-pick]'), input = box && box.querySelector('[name=lead_source]');
+  if (!input) return;
+  event.preventDefault();
+  input.value = input.value === chip.dataset.leadSet ? '' : chip.dataset.leadSet;
+  document.querySelectorAll('[data-lead-set]').forEach(function (b) { b.classList.toggle('on', b.dataset.leadSet === input.value); });
+  if (window.tdLeadState) window.tdLeadState();
+});
+// Lưu thành khách hàng (đơn Khách lẻ): chọn khách có sẵn từ ô tìm.
+document.addEventListener('click', function (event) {
+  var b = event.target.closest && event.target.closest('[data-walk-in-assign] [data-order-pick]');
+  if (!b) return;
+  var box = b.closest('[data-walk-in-assign]');
+  box.querySelector('input[name=customer_code]').value = b.dataset.orderPick;
+  box.querySelector('[data-walk-in-name]').textContent = 'Chuyển sang: ' + b.dataset.orderPick + ' · ' + b.dataset.name;
+  box.querySelector('.walk-in-options').replaceChildren();
+});

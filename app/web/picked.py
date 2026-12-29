@@ -13,7 +13,9 @@ def customer_cards(session, user, customers):
     if customers and permitted:
         from ..sales_orders import credit_exposure
         exposure = credit_exposure(session, [c.code for c in customers])
-    return {c.code: dict(code=c.code, name=c.name, address=c.address,
+    from ..sales_orders import returning_codes
+    old = returning_codes(session, [c.code for c in customers])
+    return {c.code: dict(code=c.code, name=c.name, address=c.address, returning=c.code in old, walk_in=bool(c.is_walk_in),
         phone=' · '.join(p.phone for p in c.phones),
         contact=c.contacts[0].name if c.contacts else '',
         debt=exposure.get(c.code, {}).get('actual_debt', 0),

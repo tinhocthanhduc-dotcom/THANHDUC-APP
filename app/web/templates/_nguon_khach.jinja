@@ -10,3 +10,13 @@
 
 {# Dòng chỉ đọc trong <dl class="doc-kv">; không có gì thì không hiện. #}
 {% macro kv(row) %}{% if row.lead_source or row.campaign_code or row.lead_ref or row.web_order_ref %}<dt>Nguồn khách</dt><dd>{{ [lead_label(row.lead_source), row.campaign_code, row.lead_ref and ('khách hỏi ' ~ row.lead_ref), row.web_order_ref and ('đơn web/sàn ' ~ row.web_order_ref)]|select|join(' · ') }}</dd>{% endif %}{% endmacro %}
+
+{# Nguồn khách một chạm trên đơn bán nháp (TUẤN duyệt mẫu Đợt 3, 29/12/2026). Nút bấm ghi vào ô ẩn lead_source;
+   ô ẩn lead_ref / web_order_ref giữ giá trị cũ (đơn từ ONE, web) để lưu nháp không xóa mất. #}
+{% macro chips() %}{% for code,name in lead_sources if code!='KHACH_CU' %}<button type="button" class="chip" data-lead-set="{{ code }}">{{ name }}</button>{% endfor %}{% endmacro %}
+{% macro pick(d, returning=false, live=true) %}<div class="lead-pick" data-lead-pick>
+<input type="hidden" name="lead_source" value="{{ d.get('lead_source') or '' }}"><input type="hidden" name="lead_ref" value="{{ d.get('lead_ref') or '' }}"><input type="hidden" name="web_order_ref" value="{{ d.get('web_order_ref') or '' }}">
+<p class="lead-pick-head"><b>Nguồn khách</b> <span class="tag-gift" data-lead-auto{% if not returning or d.get('lead_source') %} hidden{% endif %}>Khách cũ · app tự ghi khi chốt</span> <span class="hint" data-lead-hint{% if returning and not d.get('lead_source') %} hidden{% endif %}>Không bắt buộc, bấm một nút.</span></p>
+<div class="reason-chips" data-lead-chips>{% for code,name in lead_sources %}<button type="button" class="chip{{ ' on' if d.get('lead_source')==code }}" data-lead-set="{{ code }}"{% if not live %} disabled{% endif %}>{{ name }}</button>{% endfor %}</div>
+<label class="lead-pick-code">Mã quảng cáo khách đọc<input name="campaign_code" value="{{ d.get('campaign_code') or '' }}" maxlength="40" autocapitalize="characters" autocomplete="off" placeholder="vd. TD136X (không bắt buộc)"></label>
+</div>{% endmacro %}

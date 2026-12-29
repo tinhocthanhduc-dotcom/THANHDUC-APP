@@ -84,7 +84,7 @@ def collect(session, today: date) -> dict:
     codes = list(events)
     if not codes:
         return dict(goi=[], sap=[], hen=[], mat=[], xong=0)
-    customers = {c.code: c for c in session.scalars(select(Customer).where(Customer.code.in_(codes), Customer.status == 'DANG_DUNG'))}
+    customers = {c.code: c for c in session.scalars(select(Customer).where(Customer.code.in_(codes), Customer.status == 'DANG_DUNG', Customer.is_walk_in.is_(False)))}
     busy = set(session.scalars(select(ServiceTicket.customer_code).where(ServiceTicket.kind == 'MUC_DINH_KY', ServiceTicket.status.in_(OPEN))))
     last_call = {}
     for call in session.scalars(select(CustomerInkCall).where(CustomerInkCall.customer_code.in_(codes)).order_by(CustomerInkCall.called_at, CustomerInkCall.id)):

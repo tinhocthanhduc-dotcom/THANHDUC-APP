@@ -130,7 +130,7 @@ def build(request, session, user, c, tab='mo', trang='', so='', saved=False, war
     # Mua lại (TUẤN duyệt 29/12/2026): 5 đơn gần nhất đã chốt/đã giao, mỗi đơn một nút chép sang đơn nháp mới.
     recent_orders = []
     # Chỉ hiện ở tab Đang mở và Đơn bán, để các tab khác (Báo giá, Dịch vụ, Máy) chỉ có chứng từ của tab đó.
-    if see_orders and has_role(user, 'sales') and c.status == 'DANG_DUNG' and tab in ('mo', 'don-ban'):
+    if see_orders and has_role(user, 'sales') and c.status == 'DANG_DUNG' and not c.is_walk_in and tab in ('mo', 'don-ban'):
         recent_orders = list(session.scalars(select(SalesOrder).where(SalesOrder.customer_code == code, SalesOrder.status.in_(('DA_CHOT', 'GIAO_MOT_PHAN', 'DA_GIAO')))
                                              .order_by(SalesOrder.created_at.desc(), SalesOrder.id.desc()).limit(5)))
     if see_services:

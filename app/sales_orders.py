@@ -234,6 +234,10 @@ def _ship_to(session, user, order, body):
 def _new(session, user, body, quote_id=None, action='create'):
     from .pending_liquidation import check_fulfillment
     check_fulfillment(session,body)
+    from . import walk_in
+    walk_in.check_terms(session,body)
+    if quote_id is not None:
+        walk_in.forbid(session,body.customer_code,'đơn từ báo giá')
     # Save-and-confirm must take the exclusive customer lock from the start;
     # upgrading two concurrent FOR SHARE locks later would deadlock.
     customer = quotes._customer(session, body.customer_code, for_update=body.payment_term=='CONG_NO')
@@ -327,12 +331,40 @@ def update_in_tx(session: Session, user, order_id, body: SalesOrderUpdate):
     _apply_terms(order,body,partial=True)
     from .pending_liquidation import check_fulfillment
     check_fulfillment(session,order)
+    from . import walk_in
+    walk_in.check_terms(session,order)
     from .sales_receipts import balance
     paid=balance(order)['paid']
     if paid > order.total:
         raise BusinessError('BELOW_PAID', 'Tổng đơn không được thấp hơn số tiền khách đã trả.', {'paid': paid, 'total': order.total}, status=409)
     _record(session, user, order, 'update_lines', before)
     return order
+
+
+def returning_codes(session, customer_codes) -> set:
+    """Trong các mã khách này, mã nào đã là khách cũ (dùng cho ô chọn khách)."""
+    from .models import ServiceTicket
+    codes = [c for c in customer_codes if c]
+    if not codes:
+        return set()
+    done = set(session.scalars(select(SalesOrder.customer_code).where(SalesOrder.customer_code.in_(codes), SalesOrder.delivered_at.is_not(None),
+                                                                     SalesOrder.status != 'DA_HUY').distinct()))
+    done |= set(session.scalars(select(ServiceTicket.customer_code).where(ServiceTicket.customer_code.in_(codes),
+                                                                         ServiceTicket.status.in_(('HOAN_THANH', 'DA_DONG'))).distinct()))
+    return done
+
+
+def returning_customer(session, customer_code, exclude_order_id=None) -> bool:
+    """Khách cũ: đã có đơn bán giao xong hoặc phiếu dịch vụ hoàn thành trước đơn này."""
+    from .models import ServiceTicket
+    stmt = select(SalesOrder.id).where(SalesOrder.customer_code == customer_code, SalesOrder.delivered_at.is_not(None),
+                                       SalesOrder.status != 'DA_HUY')
+    if exclude_order_id is not None:
+        stmt = stmt.where(SalesOrder.id != exclude_order_id)
+    if session.scalar(stmt.limit(1)) is not None:
+        return True
+    return session.scalar(select(ServiceTicket.id).where(ServiceTicket.customer_code == customer_code,
+                                                         ServiceTicket.status.in_(('HOAN_THANH', 'DA_DONG'))).limit(1)) is not None
 
 
 def confirm(session: Session, user, order_id, version, credit_override_reason='', below_cost_reason=''):
@@ -353,6 +385,8 @@ def confirm_in_tx(session, user, order_id, version, credit_override_reason='', b
         raise BusinessError('PROMISED_DATE_REQUIRED','Đơn Khách lấy sau phải có ngày hẹn lấy hàng trước khi chốt.')
     from .pending_liquidation import check_fulfillment
     check_fulfillment(session,order)
+    from . import walk_in
+    walk_in.check_confirm(session,order)
     _lines(session, [SalesOrderLineIn.model_validate(line, from_attributes=True) for line in order.lines], require_warehouse=True,
            price_includes_vat=order.price_includes_vat,discount_amount=order.discount_amount)
     stock_posting._lock_balances(session,{(l.warehouse_code,l.product_code) for l in order.lines if l.kind=='HANG'})
@@ -364,6 +398,9 @@ def confirm_in_tx(session, user, order_id, version, credit_override_reason='', b
     from . import below_cost
     below_cost.check_confirm(session,user,order,below_cost_reason)
     _apply_terms(order,order)
+    # Nguồn khách tự điền (TUẤN duyệt 29/12/2026): khách đã từng mua / sửa thì ghi Khách cũ, không hỏi.
+    if not order.lead_source and not walk_in.is_walk_in(session,order.customer_code) and returning_customer(session,order.customer_code,order.id):
+        order.lead_source='KHACH_CU'
     credit_note=_check_credit(session,user,order,credit_override_reason)
     order.status, order.receivable = 'DA_CHOT', 0
     order.confirmed_at, order.confirmed_by = datetime.now(UTC), user.id
@@ -767,6 +804,8 @@ def change_customer(session, user, order_id, version, customer_code):
         order.contact_name, order.delivery_address = '', customer.address or ''
         order.delivery_site_id, order.recipient_phone = None, ''
         order.credit_override_by, order.credit_override_reason = None, ''
+        from . import walk_in
+        walk_in.check_terms(session, order)
         order.version += 1
         _record(session, user, order, 'change_customer', before)
     return order
@@ -928,6 +967,8 @@ def change_options(session,user,order_id,body):
         _apply_terms(order,body,partial=True)
         from .pending_liquidation import check_fulfillment
         check_fulfillment(session,order)
+        from . import walk_in
+        walk_in.check_terms(session,order)
         if was_tech and order.fulfillment!='THO_GIAO':
             _drop_technician(session,order)
         check_pickup_date(order)
@@ -1020,6 +1061,8 @@ def reorder(session, user, order_id):
         old = _load(session, order_id)
         if old.status not in ('DA_CHOT', 'GIAO_MOT_PHAN', 'DA_GIAO'):
             raise BusinessError('BAD_STATUS', 'Chỉ mua lại từ đơn bán đã chốt hoặc đã giao.', status=409)
+        from . import walk_in
+        walk_in.forbid(session, old.customer_code, 'Mua lại')
         def usable(line):
             if line.kind != 'HANG':
                 return True

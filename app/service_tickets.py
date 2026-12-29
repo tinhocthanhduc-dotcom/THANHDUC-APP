@@ -181,6 +181,8 @@ def create_in_tx(session: Session, user: User, body: ServiceTicketIn, *, _split_
     if customer is None or customer.status != "DANG_DUNG":
         details = {"merged_into": customer.merged_into} if customer is not None and customer.merged_into else {}
         raise BusinessError("BAD_CUSTOMER", "Khách hàng không tồn tại hoặc đã ngừng/gộp.", details)
+    if customer.is_walk_in:
+        raise BusinessError("WALK_IN_ONLY_COUNTER", "Khách lẻ chỉ dùng cho đơn bán tại quầy; phiếu dịch vụ cần chọn khách có tên.", status=409)
     serial = _machine_serial(session, user, customer.code, body.site_id, body.serial, body.new_machine, body.kind, check=not _counter)
     _check_site_and_serial(session, customer.code, body.site_id, serial)
     now = _now()

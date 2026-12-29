@@ -48,7 +48,7 @@ def _links(start,end):
     return urlencode({'from':start.isoformat(),'to':end.isoformat()})
 
 
-TABS = {'san-pham':'Theo sản phẩm','ngay':'Theo ngày','nhan-vien':'Nhân viên','khach-hang':'Khách hàng','tuoi-no':'Tuổi nợ','bao-gia':'Báo giá thành đơn'}
+TABS = {'san-pham':'Theo sản phẩm','ngay':'Theo ngày','nhan-vien':'Nhân viên','khach-hang':'Khách hàng','nguon-khach':'Theo nguồn khách','tuoi-no':'Tuổi nợ','bao-gia':'Báo giá thành đơn'}
 SORTS = {'lai':'Lãi nhiều nhất','dt':'Doanh thu','pt':'% thấp nhất'}
 
 
@@ -104,13 +104,14 @@ def page(request: Request,user: User=Depends(report_user),session: Session=Depen
         daily=svc.daily(session,user,start,end) if tab=='ngay' else []
         employees=svc.by_employee(session,user,start,end) if tab=='nhan-vien' else []
         customers=svc.by_customer(session,user,start,end) if tab=='khach-hang' else []
+        sources=svc.by_source(session,user,start,end) if tab=='nguon-khach' else []
         counts={'san-pham':len([r for r in products['rows'] if r['code']]),'tuoi-no':sum(r['orders'] for r in aging),
                 'bao-gia':conversion['quotes']}
         tabs=[dict(label=label,href=f"/bao-cao/ban-hang?{urlencode({**base,'tab':key})}",on=key==tab,n=counts.get(key,'')) for key,label in TABS.items()]
         return render(request,'bao_cao_ban_hang.jinja',start=start.isoformat(),end=end.isoformat(),tab=tab,tabs=tabs,cost=cost,
             report_all=has_role(user,'finance'),daily=daily,totals=totals,before=before,previous=(pstart,pend),
             change=dict(revenue=_change(totals['subtotal'],before['subtotal']),profit=_change(totals.get('profit'),before.get('profit'))),
-            employees=employees,customers=customers,products=shown,summary=summary,expenses=products['expenses'],
+            employees=employees,customers=customers,sources=sources,products=shown,summary=summary,expenses=products['expenses'],
             view=view,sort=sort,sorts=SORTS,q=search,page=pager,link=link,listed=len(listed),
             aging=aging,conversion=conversion,
             detail=detail,bucket=bucket,buckets=svc.BUCKETS,query=_links(start,end),as_of=today.isoformat(),error=None,

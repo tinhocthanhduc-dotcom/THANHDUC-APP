@@ -132,6 +132,19 @@ def by_customer(session: Session,user,start: date | None=None,end: date | None=N
         (func.sum(named.c.total).desc(),named.c.customer_code),limit=20)
 
 
+def by_source(session: Session,user,start: date | None=None,end: date | None=None):
+    """Doanh thu theo nguồn khách của đơn (TUẤN duyệt 29/12/2026). Đơn Khách lẻ chưa chọn nguồn gom riêng một dòng."""
+    from .web.lead import LABELS
+    start,end=date_range(start,end);events=_events(user,start,end)
+    source=case((SalesOrder.lead_source.is_not(None),SalesOrder.lead_source),(Customer.is_walk_in.is_(True),literal('_KHACH_LE')),else_=literal(''))
+    named=(select(events,source.label('source')).join(SalesOrder,SalesOrder.id==events.c.order_id)
+           .join(Customer,Customer.code==SalesOrder.customer_code).subquery())
+    rows=_with_cost(session,user,start,end,named,(named.c.source,),(named.c.source,),(func.sum(named.c.total).desc(),named.c.source))
+    for r in rows:
+        r['name']={'':'Chưa rõ','_KHACH_LE':'Khách lẻ, chưa rõ'}.get(r['source']) or LABELS.get(r['source'],r['source'])
+    return rows
+
+
 OTHER_LINES = 'Dòng ngoài danh mục (phí, công…)'
 
 

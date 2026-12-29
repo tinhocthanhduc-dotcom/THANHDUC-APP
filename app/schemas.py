@@ -189,6 +189,7 @@ class CustomerOut(BaseModel):
     contacts: list[ContactOut]
     allow_debt: bool
     is_wholesale: bool = False
+    is_walk_in: bool = False
     credit_limit: int
     due_days: int = 30
     status: str
@@ -834,7 +835,7 @@ class OrderPricing(BaseModel):
 
 
 # Nguồn khách cho Growth OS (TUẤN duyệt 16/11/2026): không bắt buộc; chuỗi rỗng = chưa rõ (None).
-LEAD_SOURCES = ('WEB', 'GOOGLE_MAPS', 'FACEBOOK', 'ZALO', 'SHOPEE', 'TIKTOK_SHOP', 'KHACH_CU', 'GIOI_THIEU', 'KHAC')
+LEAD_SOURCES = ('WEB', 'GOOGLE_MAPS', 'FACEBOOK', 'ZALO', 'SHOPEE', 'TIKTOK_SHOP', 'KHACH_CU', 'GIOI_THIEU', 'CUA_HANG', 'KHAC')
 
 
 def _lead_text(value, upper=False):

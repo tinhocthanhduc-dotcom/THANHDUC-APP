@@ -6495,3 +6495,16 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .kh-si span { display: grid; }
 .qline-gift input, .kh-si input { width: 20px; height: 20px; flex: none; }
 .line-gift [name=unit_price] { background: var(--ok-bg); }
+
+/* Đợt 3 Bán hàng (TUẤN duyệt 29/12/2026): Khách lẻ chung + nguồn khách một chạm */
+.kl-btn{display:block;margin-top:8px;text-align:center;border-color:var(--blue,#1d4ed8);color:var(--blue,#1d4ed8);background:#eff6ff;font-weight:700}
+.kl-btn small{display:block;font-weight:500;font-size:12.5px;opacity:.9}
+.kl-note{margin:8px 0;font-weight:500}
+form[data-walk-in] label:has(> input[name="fulfillment"]:not([value="TAI_QUAY"])),
+form[data-walk-in] label:has(> input[name="payment_term"]:not([value="TRA_NGAY"])){display:none}
+.lead-pick{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line,#e3e7ef)}
+.lead-pick-head{margin:0 0 6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.lead-pick-code{margin-top:8px;max-width:320px}
+.rv-lead{margin:10px 0 0}.rv-lead p{margin:0 0 6px}
+.kl-assign{margin-top:8px}.kl-assign[open]{border:1px solid var(--line,#e3e7ef);border-radius:10px;padding:10px}
+.reason-chips .chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}

@@ -29,6 +29,7 @@ def to_out(c: Customer) -> CustomerOut:
         contacts=[{"name": x.name, "phones": list(x.phones), "note": x.note} for x in c.contacts],
         allow_debt=c.allow_debt,
         is_wholesale=c.is_wholesale,
+        is_walk_in=c.is_walk_in,
         credit_limit=c.credit_limit,
         due_days=c.due_days,
         status=c.status,
@@ -168,6 +169,8 @@ def update(session: Session, user: User, code: str, body: CustomerPatch, *, comm
         raise BusinessError("MERGED", "Khách đã gộp, hãy sửa khách đích.", {"merged_into": c.merged_into}, status=409)
     if body.version != c.version:
         raise BusinessError("VERSION_CONFLICT", "Người khác vừa sửa khách này, hãy tải lại.", {"current": c.version}, status=409)
+    if c.is_walk_in:
+        raise BusinessError("WALK_IN_LOCKED", "Khách lẻ là bản ghi chung của hệ thống, không sửa được.", status=409)
     changes = body.model_dump(exclude_unset=True, exclude={"version", "confirmation", "reason"})
     if {"allow_debt", "credit_limit", "due_days", "status"} & changes.keys() and not has_role(user, *CREDIT_ROLES):
         raise BusinessError("FIELD_FORBIDDEN", "Chỉ kế toán hoặc giám đốc được sửa công nợ hoặc ngừng khách.", status=403)
@@ -238,7 +241,8 @@ def load(session: Session, code: str, resolve_merged: bool = True) -> Customer:
 
 def search(session: Session, q: str, include_test: bool = True) -> list[Customer]:
     limit = get_settings().search_limit
-    stmt = select(Customer).options(selectinload(Customer.phones), selectinload(Customer.contacts)).where(Customer.status != "DA_GOP")
+    # Khách lẻ chung không hiện trong ô tìm khách: đơn bán chọn bằng nút riêng.
+    stmt = select(Customer).options(selectinload(Customer.phones), selectinload(Customer.contacts)).where(Customer.status != "DA_GOP", Customer.is_walk_in.is_(False))
     if not include_test:
         stmt = stmt.where(Customer.is_test.is_(False))
     stmt = stmt.where(*matches(q))

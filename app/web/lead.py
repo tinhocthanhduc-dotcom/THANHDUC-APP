@@ -7,7 +7,7 @@ import re
 
 SOURCES = (('WEB', 'Web'), ('GOOGLE_MAPS', 'Google Maps'), ('FACEBOOK', 'Facebook'), ('ZALO', 'Zalo'),
            ('SHOPEE', 'Shopee'), ('TIKTOK_SHOP', 'TikTok Shop'), ('KHACH_CU', 'Khách cũ'), ('GIOI_THIEU', 'Giới thiệu'),
-           ('KHAC', 'Khác'))
+           ('CUA_HANG', 'Đi ngang cửa hàng'), ('KHAC', 'Khác'))
 LABELS = dict(SOURCES)
 MARKET = ('WEB', 'SHOPEE', 'TIKTOK_SHOP')
 QUOTE_FIELDS = ('lead_source', 'campaign_code', 'lead_ref')
