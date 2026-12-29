@@ -367,3 +367,16 @@ def test_tin_ket_qua_30_phut_bao_giam_doc_mot_lan(db, zp):
     for minutes in (10, 31, 50):
         auto._warn_stuck(db, NOW + timedelta(minutes=minutes), notes)
     assert len(notes) == 2 and 'quá 30 phút' in notes[0][0] and 'Zalo bận' in notes[0][0] and notes[0][1] == notes[1][1]  # cùng mốc: gửi một lần
+
+
+def test_tin_cho_cua_loai_dang_tat_thi_bo_khong_gui(db, zp):
+    """Tin lọt vào hàng chờ sau khi tắt loại đó: vòng gửi kiểm lại từng tin."""
+    p = zp
+    auto.set_switch(db, p['director'], 'DON_HANG', True)
+    db.add(ZnsMessage(kind='SUA_XONG', customer_code='KTD-000001', phone='0912345678', status='CHO', tracking_id='td-tat', created_at=NOW))
+    db.commit()
+    sender = Sender()
+    _run(db, p, sender)
+    assert sender.calls == []
+    m = db.query(ZnsMessage).filter_by(tracking_id='td-tat').one()
+    assert (m.status, m.error) == ('BO', 'Đã tắt tự gửi mẫu này.')

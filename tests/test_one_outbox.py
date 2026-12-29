@@ -295,3 +295,28 @@ def test_hop_thu_gan_nhan_one_giao(client, db, one):
     for path in ('/zalo/hop-thu', '/zalo/tin-nhan'):
         html = client.get(f'{path}?chat={chat.id}').text
         assert 'Tin nhân viên' in html and html.count('ONE giao</span>') == 1, path
+
+
+@pytest.mark.parametrize('via', ['zns_dot', 'zns_dang', 'nhan_vien'])
+def test_moi_kieu_tin_cham_soc_cua_app_deu_chan_tin_one(db, one, via):
+    """Ba nhánh của care_sent: đợt ZNS nhắc mực, tin đang gửi dở, tin nhân viên gửi (kể cả Zalo cá nhân)."""
+    from app.models import CustomerMessage, User, ZnsBatch, ZnsMessage
+    from app.security import hash_password
+    now = datetime.now(timezone.utc)
+    user = User(username='nv', full_name='Nhân viên', password_hash=hash_password('mat-khau-thu-1'), roles=['finance'])
+    db.add(user)
+    db.flush()
+    if via == 'nhan_vien':
+        db.add(CustomerMessage(number='TG-1', kind='NHAC_NO', customer_code='KTD-000001', facts={}, draft_text='x', text='x',
+                               created_by=user.id, status='DA_GUI', sent_via='CA_NHAN', decided_by=user.id, decided_at=now))
+    elif via == 'zns_dang':
+        db.add(ZnsMessage(kind='HOI_THAM', customer_code='KTD-000001', phone='0912345678', status='DANG', tracking_id='td-d'))
+    else:
+        batch = ZnsBatch(kind='NHAC_MUC', template_id='1', created_by=user.id)
+        db.add(batch)
+        db.flush()
+        db.add(ZnsMessage(batch_id=batch.id, customer_code='KTD-000001', phone='0912345678', status='DA_GUI', tracking_id='td-m', sent_at=now))
+    db.commit()
+    one['items'] = [item()]
+    assert ob.run_once(db) == 0 and one['zalo'] == []
+    assert db.get(OneOutbox, ID1).error == ob.APP_SENT
