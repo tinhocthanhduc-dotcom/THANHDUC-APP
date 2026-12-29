@@ -6,7 +6,7 @@
 {% macro money_val(name, current) %}{% if name in f %}{{ f[name] }}{% elif current %}{{ current|money }}{% endif %}{% endmacro %}
 {% set title = ('Sửa gói · ' ~ s.name) if s and in_group else ('Thêm gói cho nhóm') %}
 {% block title %}{{ title }}{% endblock %}
-{% block main %}<div class="page-wide doc-view bg-page bgn-page">
+{% block main %}<div class="page-wide doc-view bg-page bgn-page" data-vat-rate="{{ default_vat_rate }}">
 {% call ui.page_head(title, sub=g.name, back='/bang-gia?tab=goi&nhom=' ~ g.id) %}{% endcall %}
 {% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}">{{ error }}</p>{% endif %}
 <form method="post" action="/bang-gia/nhom/{{ g.id }}/goi/luu" class="card doc-card bgn-form" id="bgn-form">

@@ -99,3 +99,9 @@ def snapshot_rate(snap) -> int | None:
         return 8
     value = snap.get('vat_rate')
     return int(value) if value is not None else None
+
+
+def text_label(snap) -> str:
+    """Chữ thuế trong tin gửi khách, theo bản chụp báo giá: "VAT 8%"; bản chụp có nhiều thuế suất thì chỉ "VAT"."""
+    rate = snapshot_rate(snap)
+    return 'VAT' if rate is None else f'VAT {rate}%'
