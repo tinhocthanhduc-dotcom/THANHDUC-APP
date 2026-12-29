@@ -29,7 +29,7 @@ def last_prices(session, customer_code, products):
         return {}
     # DISTINCT ON returns one row per visible product, ordered by actual confirmation.
     rows = session.execute(select(SalesOrderLine.product_code, SalesOrderLine.unit_price, SalesOrder.confirmed_at,
-                                  SalesOrder.price_includes_vat, SalesOrderLine.vat_rate)
+                                  SalesOrder.price_includes_vat, SalesOrderLine.vat_rate, SalesOrderLine.qty)
         .join(SalesOrder, SalesOrder.id == SalesOrderLine.order_id)
         .where(SalesOrder.customer_code == customer_code, SalesOrder.confirmed_at.is_not(None),
                SalesOrder.status.in_(['DA_CHOT', 'GIAO_MOT_PHAN', 'DA_GIAO']), SalesOrderLine.product_code.in_(codes))
@@ -37,9 +37,10 @@ def last_prices(session, customer_code, products):
         .order_by(SalesOrderLine.product_code, SalesOrder.confirmed_at.desc(), SalesOrder.id.desc(), SalesOrderLine.line_no.desc()))
     # Giá lần trước luôn trả về giá CHƯA VAT; đơn cũ nhập giá gồm VAT thì tách VAT ra.
     # Màn hình tự cộng lại VAT nếu chứng từ đang chọn "Đã gồm VAT".
-    return {code: dict(price=_ex_vat(price, rate) if inclusive else price,
+    # qty: số lượng lần mua gần nhất, để bảng soát trước khi chốt nhắc khi số lượng lệch nhiều.
+    return {code: dict(price=_ex_vat(price, rate) if inclusive else price, qty=int(qty),
                        date=stamp.astimezone(ZoneInfo('Asia/Ho_Chi_Minh')).strftime('%d/%m'))
-            for code, price, stamp, inclusive, rate in rows}
+            for code, price, stamp, inclusive, rate, qty in rows}
 
 
 def _ex_vat(price, rate):

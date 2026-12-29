@@ -4,6 +4,7 @@
 {% import 'da_chon.jinja' as picked %}
 {% import 'gia_giam.jinja' as gg %}
 {% import 'viec_khac.jinja' as other %}
+{% import '_ly_do.jinja' as ld %}
 {% import '_gia_von.jinja' as gv %}
 {% import '_nguon_khach.jinja' as nk %}
 {% import '_giao_toi.jinja' as gt %}
@@ -100,10 +101,14 @@
 <p class="hint" data-debt-note></p>
 <p class="hint">Hạn thanh toán đơn này: <b data-debt-due>{{ d.get('due_days',30) }} ngày</b> kể từ ngày giao.</p></section>{% endif %}
 {% if live and credit_warning %}<p class="alert warn" data-credit-warning>{{ credit_warning }}</p>{% endif %}{% if live %}<label class="card qf-override" data-credit-note {% if not credit_warning %}hidden{% endif %}>Ghi chú khi chốt vượt hạn mức (không bắt buộc)<textarea name="credit_override_reason" maxlength="2000">{{ d.get('credit_override_reason','') }}</textarea></label>{% endif %}
-{% if live %}<label class="card qf-override below-note" data-below-note {% if not d.get('below_cost_reason') %}hidden{% endif %}><b>Lý do bán dưới giá vốn (bắt buộc)</b><span class="hint">Nhân viên không thấy giá vốn; giám đốc xem lại trong báo cáo sáng.</span><textarea name="below_cost_reason" maxlength="500">{{ d.get('below_cost_reason','') }}</textarea></label>{% endif %}
+{% if live %}<label class="card qf-override below-note" data-below-note data-reason-box {% if not d.get('below_cost_reason') %}hidden{% endif %}><b>Lý do bán dưới giá vốn (bắt buộc)</b>{{ ld.chips('below') }}<span class="hint">Nhân viên không thấy giá vốn; giám đốc xem lại trong báo cáo sáng.</span><textarea name="below_cost_reason" maxlength="500">{{ d.get('below_cost_reason','') }}</textarea></label>{% endif %}
 {% set wf_part='action' %}{% set workflow_total=(o.total|money if o else '—') if live else '' %}{% include 'thanh_buoc.jinja' %}
 </aside>
 </form>{% endif %}
+{% if live %}<dialog class="qn-dialog rv-dialog" data-review aria-labelledby="rv-title"><div class="rv-body"><h2 id="rv-title">Soát lại trước khi chốt</h2>
+<dl class="totals rv-list" data-review-list></dl>
+<p class="alert warn" data-review-flags hidden></p>
+<div class="rv-actions"><button type="button" class="btn-ok" data-review-ok>Đúng rồi, chốt</button><button type="button" class="btn-ghost" data-review-back>Quay lại sửa</button></div></div></dialog>{% endif %}
 {% if o and o.status=='NHAP' %}{{ gv.card(below, is_director) }}{% endif %}
 {% if o %}<section class="stock-tiles debt-tiles doc-money-tiles" aria-label="Số tiền đã lưu"><div class="stock-tile debt-main"><span>Tổng cộng</span><b>{{ o.total|money }} đồng</b></div><div class="stock-tile"><span>Tiền hàng</span><b>{{ o.subtotal|money }}</b></div><div class="stock-tile"><span>VAT</span><b>{{ o.vat_total|money }}</b></div><div class="stock-tile"><span>Phải thu</span><b>{{ (o.receivable|money) if o.receivable is not none else 'Chưa chốt' }}</b></div></section>{% endif %}
 {% if o and o.status!='NHAP' %}<p>Ngày hẹn giao/lấy: {{ o.promised_date.strftime('%d/%m/%Y') if o.promised_date else 'Chưa hẹn' }}</p>{% endif %}

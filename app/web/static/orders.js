@@ -32,6 +32,7 @@
   function kind(row,clear) {
     var selected=row.querySelector('[data-order-kind]:checked'), goods=!selected || selected.value==='HANG';
     row.querySelectorAll('[data-order-goods]').forEach(function(el){ el.hidden=!goods; });
+    if (!goods) { var gift=row.querySelector('[data-order-gift]'); if (gift) gift.checked=false; }
     if (goods || !clear) return;
     var input=row.querySelector('[name=product_code]'); input.value=''; input.dispatchEvent(new Event('stock-picked'));
     row.querySelector('[data-order-product-name]').textContent='';
@@ -40,13 +41,23 @@
   }
   function reindex() {
     form.querySelectorAll('[data-order-line]').forEach(function(row,index) {
-      [['kind','kind'],['warehouse','warehouse'],['vat','vat']].forEach(function(pair) {
+      [['kind','kind'],['warehouse','warehouse'],['vat','vat'],['gift','gift']].forEach(function(pair) {
         row.querySelectorAll('[data-order-'+pair[0]+']').forEach(function(input) { input.name=pair[1]+'_'+index; });
       });
     });
   }
   form.querySelectorAll('[data-order-line]').forEach(function(row) { kind(row,false); });
   form.addEventListener('input',changed);
+  // Dòng tặng kèm (TUẤN duyệt 29/12/2026): tích là đơn giá về 0 và khóa ô giá; máy chủ cũng tự ép giá 0.
+  function giftRow(row,touch) {
+    var gift=row.querySelector('[data-order-gift]'), price=row.querySelector('[name=unit_price]');
+    if (!gift || !price) return;
+    row.classList.toggle('line-gift',gift.checked); price.readOnly=gift.checked;
+    if (gift.checked && price.value!=='0') { price.value='0'; if (touch) price.dispatchEvent(new Event('input',{bubbles:true})); }
+    else if (!gift.checked && touch && price.value==='0') { price.value=''; price.dispatchEvent(new Event('input',{bubbles:true})); }
+  }
+  form.querySelectorAll('[data-order-line]').forEach(function(row){ giftRow(row,false); });
+  form.addEventListener('change',function(e){ if (e.target.matches('[data-order-gift]')) giftRow(e.target.closest('[data-order-line]'),true); });
   form.addEventListener('change',function(event) {
     changed();
     if (editable && event.target.matches('[data-order-kind]')) kind(event.target.closest('[data-order-line]'),true);
@@ -76,6 +87,8 @@
     changed();
   });
   function applyProduct(row,button) {
+      // Số để bảng soát trước khi chốt so sánh: giá bán, giá và số lượng lần mua trước của khách.
+      row.dataset.salePrice=button.dataset.price||''; row.dataset.lastPrice=button.dataset.lastPrice||''; row.dataset.lastQty=button.dataset.lastQty||'';
       row.dataset.pickedProduct='1'; row.querySelector('[name=description]').title=button.dataset.orderPick||button.dataset.code||'';
       var previous=row.querySelector('[data-order-warehouse]:checked'), selected=previous ? previous.value : '';
       var group=row.querySelector('[data-order-warehouse]').closest('.seg');
@@ -421,4 +434,69 @@
   document.querySelectorAll('[data-open-change-customer]').forEach(function (a) {
     a.addEventListener('click', function () { var d = document.getElementById('doi-khach'); if (d) d.open = true; });
   });
+})();
+
+// Soát lại trước khi chốt (TUẤN duyệt 29/12/2026). 42 lần mở lại đơn trong 90 ngày đều xảy ra trong 1 giờ sau chốt vì nhầm giá, số lượng, kho.
+// Chốt và giao luôn / Bán tại quầy (xuất kho ngay): luôn hiện. Lưu và chốt: chỉ hiện khi có điểm khác thường.
+(function () {
+  var form=document.querySelector('form[data-order-form]'), dialog=document.querySelector('[data-review]');
+  if (!form || !dialog || !dialog.showModal || !form.requestSubmit) return;
+  var list=dialog.querySelector('[data-review-list]'), flagsBox=dialog.querySelector('[data-review-flags]'), ok=dialog.querySelector('[data-review-ok]');
+  var passed=false, submitter=null;
+  function digits(text) { return String(text||'').replace(/[^0-9]/g,''); }
+  function dots(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g,'.'); }
+  function shown(row,raw) { return digits(window.tdShownPrice ? window.tdShownPrice(row,raw) : raw); }
+  function checkedText(name) { var r=form.querySelector('[name='+name+']:checked'); return r ? r.closest('label').textContent.trim() : ''; }
+  function add(label,value,flags) {
+    var dt=document.createElement('dt'), dd=document.createElement('dd'); dt.textContent=label; dd.textContent=value;
+    (flags||[]).forEach(function (f) { var s=document.createElement('span'); s.className='rv-flag'; s.textContent=f; dd.append(' ',s); });
+    list.append(dt,dd);
+  }
+  function build() {
+    list.replaceChildren(); var count=0, warehouses={}, rates={};
+    var code=form.querySelector('[name=customer_code]'), name=form.querySelector('[data-order-customer-name]');
+    var card=form.querySelector('[data-card-title]');
+    add('Khách',(card && card.textContent.trim()) || [code ? code.value : '', name ? name.textContent.trim() : ''].filter(Boolean).join(' · ') || '—');
+    var term=checkedText('payment_term'), days=form.querySelector('[name=due_days]');
+    if (form.querySelector('[name=payment_term]:checked') && form.querySelector('[name=payment_term]:checked').value==='CONG_NO' && days) term+=' '+(days.value||'30')+' ngày';
+    add('Nhận hàng · thanh toán',checkedText('fulfillment')+' · '+term);
+    form.querySelectorAll('[data-order-lines] [data-order-line]').forEach(function (row) {
+      var kind=row.querySelector('[data-order-kind]:checked'), goods=!kind || kind.value==='HANG';
+      var desc=row.querySelector('[name=description]').value || (row.querySelector('[name=product_code]')||{}).value || 'Dòng chưa có tên';
+      var qty=row.querySelector('[name=qty]').value, unit=row.querySelector('[name=unit]').value, priceBox=row.querySelector('[name=unit_price]');
+      var gift=row.querySelector('[data-order-gift]'), isGift=goods && gift && gift.checked, flags=[];
+      var price=digits(priceBox.value), wh=row.querySelector('[data-order-warehouse]:checked');
+      var vat=row.querySelector('[data-order-vat]:checked'); if (vat) rates[vat.value]=1;
+      if (goods && wh && wh.value) warehouses[wh.value]=1;
+      if (goods && !isGift) {
+        var sale=row.dataset.salePrice ? shown(row,row.dataset.salePrice) : '', last=row.dataset.lastPrice ? shown(row,row.dataset.lastPrice) : '';
+        if (price && sale && sale!=='0' && price!==sale && price!==last) flags.push('giá bán '+dots(sale));
+        var before=Number(row.dataset.lastQty||0), now=Number(String(qty).replace(',','.'));
+        if (before>0 && now>0 && Math.abs(now-before)>=3 && (now>=before*3 || now*3<=before)) flags.push('lần trước mua '+before);
+      }
+      count+=flags.length;
+      add(desc,qty+' '+unit+' × '+(isGift ? '0 (tặng kèm)' : (priceBox.value || 'giá mã hàng'))+(goods && wh && wh.value ? ' · '+wh.value : ''),flags);
+    });
+    var whs=Object.keys(warehouses), whFlags=whs.length>1 ? [whs.length+' kho'] : []; count+=whFlags.length;
+    if (whs.length) add('Kho xuất',whs.join(', '),whFlags);
+    var vats=Object.keys(rates), vatFlags=vats.length>1 ? ['nhiều mức VAT'] : []; count+=vatFlags.length;
+    add('VAT',vats.map(function (v) { return v+'%'; }).join(', ') || '—',vatFlags);
+    var total=form.querySelector('[data-line-sum=total]');
+    var dt=document.createElement('dt'), dd=document.createElement('dd'); dt.className=dd.className='tot-main'; dt.textContent='Tổng gồm VAT'; dd.textContent=(total ? total.textContent.trim() : '—')+' đ'; list.append(dt,dd);
+    flagsBox.hidden=!count; flagsBox.textContent=count ? 'Có '+count+' điểm khác thường, nhìn lại giá, số lượng và kho trước khi chốt.' : '';
+    return count;
+  }
+  form.addEventListener('submit',function (event) {
+    var by=event.submitter;
+    if (passed || event.defaultPrevented || !by || !by.hasAttribute('data-next-primary')) return;
+    var then=by.value, always=then==='deliver_now' || then==='counter';
+    if (!always && then!=='confirm') return;
+    var count=build();
+    if (!always && !count) return;
+    event.preventDefault(); submitter=by;
+    ok.textContent='Đúng rồi, '+by.textContent.trim().toLowerCase();
+    dialog.showModal();
+  });
+  ok.addEventListener('click',function () { passed=true; dialog.close(); form.requestSubmit(submitter); passed=false; });
+  dialog.querySelector('[data-review-back]').addEventListener('click',function () { dialog.close(); });
 })();
