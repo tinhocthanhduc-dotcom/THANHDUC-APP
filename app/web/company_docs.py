@@ -133,7 +133,7 @@ def _doc_page(request, session, user, doc_id, error=None, status=200):
     names = dict(session.execute(select(User.id, User.full_name).where(User.id.in_({doc.created_by, doc.archived_by} - {None}))).all())
     note, tone = expiry_note(doc, today)
     return render(request, 'ho_so_xem.jinja', doc=doc, folder=folder, can_write=lv == svc.WRITE, current=current, old=old,
-                  preview=preview, roles=svc.FILE_ROLES, kind_of=kind_of, size_text=size_text, note=note, tone=tone,
+                  preview=preview, roles=svc.FILE_ROLES, signed={f.id: svc.is_signed(f) for f in files}, kind_of=kind_of, size_text=size_text, note=note, tone=tone,
                   access=access_text(doc, folder.code), who=who_text(folder.code), names=names,
                   log=svc.view_log(session, user, doc), max_mb=get_settings().ho_so_max_mb,
                   accept=','.join('.' + e for e in svc.ALLOWED_EXT), error=error.message if error else None,
@@ -196,7 +196,7 @@ async def add_files(request: Request, doc_id: int, form=Depends(checked_form), u
         session.rollback()
         _fallback(exc)
         return _doc_page(request, session, user, doc_id, exc, status=exc.status)
-    return RedirectResponse(f'{BASE}/ho-so/{doc_id}?da=tep', status_code=303)
+    return RedirectResponse(f"{BASE}/ho-so/{doc_id}?da={'ky' if form.get('ky') == '1' else 'tep'}", status_code=303)
 
 
 @router.post(BASE + '/ho-so/{doc_id}/luu-tru')
