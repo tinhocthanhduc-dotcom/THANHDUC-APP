@@ -38,7 +38,7 @@
 {% else %}<p class="hint hs-nopreview">Chưa có bản PDF hoặc ảnh để xem ngay. {% if can_write and doc.status == 'DANG_DUNG' %}Tải bản PDF lên ở “Tải bản mới”.{% endif %}</p>{% endif %}
 </section>
 </div>
-{% if can_write %}{% call ui.next_box('Kế toán' if doc.status == 'DANG_DUNG' else 'Giám đốc / Kế toán', ('Gia hạn trước ' ~ (doc.expiry_date|vn_date)) if note else ('Hồ sơ đang lưu trữ' if doc.status == 'LUU_TRU' else 'Không có việc cần làm')) %}
+{% if can_write %}{% call ui.next_box('Kế toán' if doc.status == 'DANG_DUNG' else 'Giám đốc / Kế toán', ('Gia hạn trước ' ~ (doc.expiry_date|vn_date)) if note else ('Hồ sơ đang lưu trữ' if doc.status == 'LUU_TRU' else ('Theo dõi hạn: ' ~ (doc.expiry_date|vn_date) if doc.expiry_date else 'Hồ sơ không có hạn, chỉ cần cập nhật khi có bản mới'))) %}
 {% if doc.status == 'DANG_DUNG' %}<a class="btn btn-ghost" href="/ho-so-cong-ty/ho-so/{{ doc.id }}/sua">Sửa thông tin</a>
 <details class="hs-act"><summary class="btn btn-new">Tải bản mới</summary>
 <form class="form card" method="post" action="/ho-so-cong-ty/ho-so/{{ doc.id }}/tep" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
