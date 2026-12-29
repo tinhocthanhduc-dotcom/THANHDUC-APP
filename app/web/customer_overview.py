@@ -127,6 +127,11 @@ def build(request, session, user, c, tab='mo', trang='', so='', saved=False, war
                              what=o.delivery_address[:80] if o.fulfillment != 'TAI_QUAY' else 'Tại quầy',
                              status=ORDER_STATUSES.get(o.status, o.status), tone=ORDER_TONE.get(o.status, 'nhap'),
                              who=who, next=title, late=bool(late), amount=o.total, open=is_open))
+    # Mua lại (TUẤN duyệt 29/12/2026): 5 đơn gần nhất đã chốt/đã giao, mỗi đơn một nút chép sang đơn nháp mới.
+    recent_orders = []
+    if see_orders and has_role(user, 'sales') and c.status == 'DANG_DUNG':
+        recent_orders = list(session.scalars(select(SalesOrder).where(SalesOrder.customer_code == code, SalesOrder.status.in_(('DA_CHOT', 'GIAO_MOT_PHAN', 'DA_GIAO')))
+                                             .order_by(SalesOrder.created_at.desc(), SalesOrder.id.desc()).limit(5)))
     if see_services:
         for t in session.scalars(select(ServiceTicket).where(ServiceTicket.customer_code == code)):
             who, title = _service_next(t, names, session)
@@ -193,4 +198,4 @@ def build(request, session, user, c, tab='mo', trang='', so='', saved=False, war
     return render(request, 'khach_xem.jinja', c=c, phones=phones, contacts=c.contacts, sites=site_svc.search(session, code),
                   quick=quick, tiles=tiles, tabs=tabs, tab=tab, rows=rows, page=page, debt=debt, can_debt=can_debt,
                   can_write=has_role(user, *CUSTOMER_WRITERS), saved=saved, warnings=warnings,
-                  open_count=len(open_docs), is_director=has_role(user, 'director'))
+                  recent_orders=recent_orders, open_count=len(open_docs), is_director=has_role(user, 'director'))

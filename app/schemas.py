@@ -1564,6 +1564,11 @@ class SalesCounterSale(SalesReceiptReport):
     below_cost_reason: str = Field(default='', max_length=500)
 
 
+class SalesDeliverNow(SalesOrderConfirm):
+    """Chốt và giao luôn đơn tại quầy ghi nợ: giao đủ mọi dòng, không báo thu."""
+    delivery_lines: list[SalesDeliveryLineIn] | None = None
+
+
 class SalesDeliveryAssign(SalesOrderVersion):
     assignee_id: int = Field(gt=0)
     service_ticket_id: int | None = Field(default=None, gt=0)

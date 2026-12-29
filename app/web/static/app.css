@@ -6461,3 +6461,19 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
   .hs-form-grid { grid-template-columns: 1fr; }
   .hs-alert-list { grid-template-columns: 1fr; }
 }
+/* Bán nhanh cho khách quen (TUẤN duyệt 29/12/2026): khung Công nợ của khách, cảnh báo Mua lại, Đơn gần đây. */
+.qf-debt { display: grid; gap: 8px; margin: 0; padding: 12px 14px; }
+.qf-debt .qf-h, .qf-debt .hint { margin: 0; }
+.qf-debt-bar { width: 100%; height: 8px; accent-color: var(--ok); }
+.qf-debt-over .qf-debt-bar { accent-color: var(--bad); }
+.qf-debt-over [data-debt-after], .qf-debt-over [data-debt-note] { color: var(--bad); }
+.ml-box { display: grid; gap: 8px; margin: 0 0 12px; padding: 12px 14px; border-left: 4px solid var(--info-solid); }
+.ml-box p { margin: 0; }
+.ml-warn { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: 8px; background: var(--warn-bg, #fff7e6); overflow-wrap: anywhere; }
+.ml-warn > span:first-child { flex: 1 1 240px; min-width: 0; }
+.ml-warn .chip { min-height: 40px; }
+.kx-again li { align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.kx-again li:last-child { border-bottom: 0; }
+.kx-again li > span { display: grid; min-width: 0; }
+.kx-again form { margin: 0; flex: none; }
+.kx-again .btn { min-height: 40px; padding: 0 12px; }

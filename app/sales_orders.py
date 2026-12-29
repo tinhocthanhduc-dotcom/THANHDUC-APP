@@ -969,6 +969,86 @@ def counter_sale(session,user,order_id,body):
     return order
 
 
+def deliver_now(session,user,order_id,body):
+    """Chốt và giao luôn (TUẤN duyệt 29/12/2026): khách quen lấy hàng tại quầy, ghi nợ.
+
+    Một giao dịch = chốt (kiểm hạn mức, giá vốn, giữ hàng) + giao đủ mọi dòng. Không lập báo thu:
+    tiền vẫn là công nợ, chỉ Báo thu sau này mới giảm nợ.
+    """
+    check_writer(user)
+    with _transaction(session):
+        order=_load(session,order_id,lock=True)
+        _version(order,body.version)
+        _status(order,('NHAP',))
+        if order.fulfillment!='TAI_QUAY' or order.payment_term!='CONG_NO':
+            raise BusinessError('BAD_DELIVER_NOW','Chốt và giao luôn chỉ dùng cho đơn tại quầy, ghi công nợ.',status=409)
+        if body.delivery_lines is not None:
+            quantities={p.order_line_no:p.qty for p in body.delivery_lines}
+            if len(quantities)!=len(body.delivery_lines) or set(quantities)!={l.line_no for l in order.lines} or any(quantities[l.line_no]!=l.qty for l in order.lines):
+                raise BusinessError('BAD_DELIVER_NOW','Chốt và giao luôn phải giao đủ các dòng; giao một phần dùng luồng thường.',status=409)
+        before=snapshot(order)
+        stamp=datetime.now(UTC)
+        day=stamp.astimezone(ZoneInfo('Asia/Ho_Chi_Minh')).date()
+        # Cùng thứ tự khóa với Bán tại quầy: GH, XL, PX trước khi chốt giữ tồn.
+        lock_counter(session,'GH',day)
+        if any(line.kind=='HANG' and session.get(Warehouse,line.warehouse_code).kind=='LOI' for line in order.lines):
+            lock_counter(session,'XL',day)
+        if any(line.kind=='HANG' for line in order.lines):
+            lock_counter(session,'PX',day)
+        confirm_in_tx(session,user,order.id,order.version,body.credit_override_reason,body.below_cost_reason)
+        deliver_in_tx(session,user,order.id,order.version,lines=body.delivery_lines,receiver_name=order.contact_name,_stamp=stamp)
+        _record(session,user,order,'deliver_now',before)
+    return order
+
+
+REORDER_PREFIX='Mua lại từ '
+
+
+def reorder(session, user, order_id):
+    """Mua lại (TUẤN duyệt 29/12/2026): đơn Nháp mới chép khách, giao nhận, thanh toán và dòng hàng từ đơn đã chốt/đã giao.
+
+    Giữ giá lần trước của khách (màn đơn nháp cảnh báo nếu giá bán hiện tại khác). Bỏ dòng mã hàng đã ngừng dùng.
+    Không chép ghi chú, báo giá, thợ giao hay phiếu dịch vụ. Đơn cũ giữ nguyên.
+    """
+    from .schemas import SalesOrderIn
+    check_writer(user)
+    with _transaction(session):
+        old = _load(session, order_id)
+        if old.status not in ('DA_CHOT', 'GIAO_MOT_PHAN', 'DA_GIAO'):
+            raise BusinessError('BAD_STATUS', 'Chỉ mua lại từ đơn bán đã chốt hoặc đã giao.', status=409)
+        def usable(line):
+            if line.kind != 'HANG':
+                return True
+            product, wh = session.get(Product, line.product_code), session.get(Warehouse, line.warehouse_code) if line.warehouse_code else None
+            # Hàng thanh lý (kho lỗi) bán theo từng lô, không chép sang đơn mới.
+            return product is not None and product.active and (wh is None or (wh.active and wh.kind == 'KHO'))
+        kept = [line for line in old.lines if usable(line)]
+        if not kept:
+            raise BusinessError('EMPTY_REORDER', 'Các mã hàng của đơn cũ đã ngừng dùng nên không chép được dòng nào.', status=409)
+        body = SalesOrderIn(customer_code=old.customer_code, contact_name=old.contact_name, delivery_address=old.delivery_address,
+                            recipient_phone=old.recipient_phone,
+                            delivery_site_id=old.delivery_site_id if old.delivery_site and old.delivery_site.active else None,
+                            # Khách lấy sau cần ngày hẹn mới; đặt cọc cần số tiền mới: đơn chép về cách đơn giản nhất, sửa được trước khi chốt.
+                            fulfillment='TAI_QUAY' if old.fulfillment == 'KHACH_LAY_SAU' else old.fulfillment,
+                            payment_term='TRA_NGAY' if old.payment_term == 'DAT_COC' else old.payment_term, due_days=old.due_days,
+                            price_includes_vat=old.price_includes_vat, discount_amount=old.discount_amount if len(kept) == len(old.lines) else 0,
+                            **quotes.lead_values(old, ORDER_LEAD_FIELDS),
+                            lines=[SalesOrderLineIn.model_validate(line, from_attributes=True).model_copy(update={'serials': []}) for line in kept])
+        order = _new(session, user, body, action='copy')
+        audit.record(session, user, 'sales_order.copy_from', 'sales_order', str(order.id), None, snapshot(order), REORDER_PREFIX + old.number)
+    return order
+
+
+def reorder_source(session, order):
+    """Đơn nháp này chép từ đơn nào bằng Mua lại; None nếu không phải."""
+    from .models import AuditLog
+    reason = session.scalar(select(AuditLog.reason).where(AuditLog.action == 'sales_order.copy_from', AuditLog.entity == 'sales_order',
+                            AuditLog.entity_id == str(order.id)).order_by(AuditLog.id.desc()).limit(1))
+    if not reason or not reason.startswith(REORDER_PREFIX):
+        return None
+    return session.scalar(select(SalesOrder).where(SalesOrder.number == reason[len(REORDER_PREFIX):]))
+
+
 
 def summaries(session, orders, today=None):
     """Một truy vấn cho nhãn tiền/hạn của cả danh sách; không cộng nợ bằng ORM."""

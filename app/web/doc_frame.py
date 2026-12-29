@@ -86,6 +86,8 @@ def order_toast(order, collection, available, action=''):
         return f'Đã lưu thay đổi {n}.'
     if action == 'copy' and order.status == 'NHAP':
         return f'Đã tạo đơn nháp {n} chép từ đơn đã hủy · kiểm tra giá rồi chốt.'
+    if action == 'reorder' and order.status == 'NHAP':
+        return f'Đã tạo đơn nháp {n} bằng Mua lại · kiểm tra giá, tồn rồi chốt.'
     if action == 'change-customer':
         return f'Đã đổi khách của {n} · người nhận và địa chỉ giao đã điền theo khách mới.'
     if action == 'reopen' and order.status == 'NHAP':
