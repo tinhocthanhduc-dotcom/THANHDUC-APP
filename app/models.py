@@ -65,6 +65,8 @@ class Customer(Base):
         Index("uq_customers_tax", "tax_code", unique=True, postgresql_where="tax_code <> '' and status <> 'DA_GOP'"),
         Index("ix_customers_search", "search_text", postgresql_using="gin", postgresql_ops={"search_text": "gin_trgm_ops"}),
         Index("ix_customers_updated_at", "updated_at", "code"),  # 0126 cổng ONE đọc tăng dần
+        # 0146 Chỉ một khách "Khách lẻ" chung của hệ thống.
+        Index("uq_customers_walk_in", "is_walk_in", unique=True, postgresql_where=text("is_walk_in")),
     )
 
     code: Mapped[str] = mapped_column(String(16), primary_key=True)
@@ -77,6 +79,8 @@ class Customer(Base):
     allow_debt: Mapped[bool] = mapped_column(Boolean, default=False)
     # Khách sỉ (TUẤN duyệt 29/12/2026): chỉ giám đốc tích; đơn dưới giá vốn tự ghi lý do "Khách sỉ".
     is_wholesale: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    # Khách lẻ chung (TUẤN duyệt 29/12/2026): một bản ghi hệ thống cho khách vãng lai không lấy tên; chỉ bán Tại quầy + Trả ngay.
+    is_walk_in: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     credit_limit: Mapped[int] = mapped_column(BigInteger, default=0)
     # Số ngày nợ mặc định khi khách được nợ (TUẤN 11/11/2026): đơn bán tự điền, hạn phiếu dịch vụ / nợ đầu kỳ theo số này.
     due_days: Mapped[int] = mapped_column(Integer, default=30, server_default=text('30'))
@@ -724,7 +728,7 @@ class Quote(Base):
         CheckConstraint('subtotal >= 0 and vat_total >= 0 and total = subtotal + vat_total', name='ck_quotes_money'),
         CheckConstraint('discount_amount >= 0', name='ck_quotes_discount'),
         Index('ix_quotes_status_valid', 'status', 'valid_until'),
-        CheckConstraint("lead_source is null or lead_source in ('WEB','GOOGLE_MAPS','FACEBOOK','ZALO','SHOPEE','TIKTOK_SHOP','KHACH_CU','GIOI_THIEU','KHAC')", name='ck_quotes_lead_source'),
+        CheckConstraint("lead_source is null or lead_source in ('WEB','GOOGLE_MAPS','FACEBOOK','ZALO','SHOPEE','TIKTOK_SHOP','KHACH_CU','GIOI_THIEU','CUA_HANG','KHAC')", name='ck_quotes_lead_source'),
         Index('ix_quotes_campaign_code', 'campaign_code', postgresql_where=text('campaign_code is not null')),
         Index('ix_quotes_updated_at', 'updated_at', 'id'),
         Index('ix_quotes_lead_ref', 'lead_ref', postgresql_where=text('lead_ref is not null')),
@@ -800,7 +804,7 @@ class SalesOrder(Base):
         Index('uq_sales_orders_active_quote', 'quote_id', unique=True,
               postgresql_where=text("quote_id is not null and status <> 'DA_HUY'")),
         Index('ix_sales_orders_status_created', 'status', 'created_at'),
-        CheckConstraint("lead_source is null or lead_source in ('WEB','GOOGLE_MAPS','FACEBOOK','ZALO','SHOPEE','TIKTOK_SHOP','KHACH_CU','GIOI_THIEU','KHAC')", name='ck_sales_orders_lead_source'),
+        CheckConstraint("lead_source is null or lead_source in ('WEB','GOOGLE_MAPS','FACEBOOK','ZALO','SHOPEE','TIKTOK_SHOP','KHACH_CU','GIOI_THIEU','CUA_HANG','KHAC')", name='ck_sales_orders_lead_source'),
         Index('ix_sales_orders_campaign_code', 'campaign_code', postgresql_where=text('campaign_code is not null')),
         Index('ix_sales_orders_updated_at', 'updated_at', 'id'),
         Index('ix_sales_orders_web_order_ref', 'web_order_ref', postgresql_where=text('web_order_ref is not null')),

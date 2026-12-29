@@ -82,6 +82,7 @@
     picker.querySelector('.product-options').replaceChildren();
     if (button.dataset.kind==='customer') {
       form.querySelector('[data-order-customer-name]').textContent=button.dataset.name;
+      form.dataset.returning=button.dataset.returning==='1' ? '1' : '0'; if (window.tdLeadState) window.tdLeadState();
 
     } else applyProduct(row,button);
     changed();
@@ -442,7 +443,9 @@
   var form=document.querySelector('form[data-order-form]'), dialog=document.querySelector('[data-review]');
   if (!form || !dialog || !dialog.showModal || !form.requestSubmit) return;
   var list=dialog.querySelector('[data-review-list]'), flagsBox=dialog.querySelector('[data-review-flags]'), ok=dialog.querySelector('[data-review-ok]');
-  var passed=false, submitter=null;
+  var passed=false, submitter=null, leadBox=dialog.querySelector('[data-review-lead]');
+  // Khách có đơn đầu tiên và chưa chọn nguồn: hỏi một chạm ngay trong bảng soát (không bắt buộc).
+  function askLead() { var input=form.querySelector('[data-lead-pick] [name=lead_source]'); return !!(leadBox && input && !input.value && form.dataset.returning!=='1'); }
   function digits(text) { return String(text||'').replace(/[^0-9]/g,''); }
   function dots(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g,'.'); }
   function shown(row,raw) { return digits(window.tdShownPrice ? window.tdShownPrice(row,raw) : raw); }
@@ -491,12 +494,24 @@
     if (passed || event.defaultPrevented || !by || !by.hasAttribute('data-next-primary')) return;
     var then=by.value, always=then==='deliver_now' || then==='counter';
     if (!always && then!=='confirm') return;
-    var count=build();
-    if (!always && !count) return;
+    var count=build(), ask=askLead();
+    if (leadBox) leadBox.hidden=!ask;
+    if (!always && !count && !ask) return;
     event.preventDefault(); submitter=by;
     ok.textContent='Đúng rồi, '+by.textContent.trim().toLowerCase();
     dialog.showModal();
   });
   ok.addEventListener('click',function () { passed=true; dialog.close(); form.requestSubmit(submitter); passed=false; });
   dialog.querySelector('[data-review-back]').addEventListener('click',function () { dialog.close(); });
+})();
+
+// Nguồn khách (TUẤN duyệt 29/12/2026): khách cũ thì hiện nhãn "app tự ghi", khách mới thì hiện gợi ý bấm nút.
+(function () {
+  var form=document.querySelector('form[data-order-form]'), box=form && form.querySelector('[data-lead-pick]');
+  if (!box) return;
+  window.tdLeadState=function () {
+    var auto=form.dataset.returning==='1' && !form.hasAttribute('data-walk-in') && !box.querySelector('[name=lead_source]').value;
+    var tag=box.querySelector('[data-lead-auto]'), hint=box.querySelector('[data-lead-hint]');
+    if (tag) tag.hidden=!auto; if (hint) hint.hidden=auto;
+  };
 })();

@@ -62,7 +62,7 @@ def _activity(session: Session, codes=None) -> dict:
 
 def _active_customers(session: Session) -> list[Customer]:
     return list(session.scalars(select(Customer).options(selectinload(Customer.phones))
-                                .where(Customer.status == 'DANG_DUNG', Customer.is_test.is_(False)).order_by(Customer.code)))
+                                .where(Customer.status == 'DANG_DUNG', Customer.is_test.is_(False), Customer.is_walk_in.is_(False)).order_by(Customer.code)))
 
 
 def duplicate_groups(session: Session) -> list[dict]:
@@ -256,6 +256,8 @@ def merge(session: Session, user: User, source_code: str, target_code: str, sour
         raise BusinessError('FORBIDDEN', 'Chỉ giám đốc được gộp khách.', status=403)
     info = preview(session, source_code, target_code)
     source, target = info['source'], info['target']
+    if source.is_walk_in or target.is_walk_in:
+        raise BusinessError('WALK_IN_LOCKED', 'Khách lẻ là bản ghi chung của hệ thống, không gộp được.', status=409)
     if source.version != source_version or target.version != target_version:
         raise BusinessError('VERSION_CONFLICT', 'Khách vừa được sửa, hãy tải lại trang rồi gộp.', status=409)
     if info['blocks']:

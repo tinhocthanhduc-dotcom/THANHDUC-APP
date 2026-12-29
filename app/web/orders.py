@@ -114,7 +114,7 @@ def _form(request,session,data=None,order=None,error=None,code='',status=200,act
             data['deposit_amount']=money(data['deposit_amount'])
     customer=session.get(Customer,data['customer_code']) if data['customer_code'] else None
     card = picked.customer_cards(session, request.state.user, [customer]).get(customer.code) if customer else None
-    if card and not data.get('contact_name', '').strip(): data['contact_name'] = card['contact']
+    if card and not data.get('contact_name', '').strip() and not customer.is_walk_in: data['contact_name'] = card['contact']
     if card and not data.get('delivery_address', '').strip() and data.get('fulfillment') in ('VAN_CHUYEN', 'THO_GIAO'): data['delivery_address'] = card['address']
 
     codes={l.get('product_code') for l in data['lines'] if l.get('product_code')}
@@ -186,7 +186,10 @@ def _quick_sale_ctx(request,session,order,data,customer,stock_values,warehouses,
     out=dict(debt_box=None,reorder_info=None,just_delivered=False,wholesale=bool(customer is not None and customer.is_wholesale))
     live=order is None or order.status=='NHAP'
     done=request.query_params.get('xong','')
-    if live and customer is not None:
+    # Khách lẻ chung + nguồn khách tự điền (TUẤN duyệt 29/12/2026).
+    out['walk_in']=bool(customer is not None and customer.is_walk_in)
+    out['returning']=bool(live and customer is not None and not customer.is_walk_in and svc.returning_customer(session,customer.code,order.id if order is not None else None))
+    if live and customer is not None and not customer.is_walk_in:
         total=order.total if order is not None else 0
         state=svc.credit_state(session,customer,total,exclude_order_id=order.id if order is not None else None)
         out['debt_box']=dict(debt=int(state['actual_debt']),committed=int(state['committed']),limit=int(customer.credit_limit or 0),
@@ -466,6 +469,38 @@ def create(request: Request,form=Depends(checked_form),session: Session=Depends(
     return RedirectResponse(f'/don-ban/{order.id}?da_luu=1',status_code=303)
 
 
+@router.post('/don-ban/khach-le')
+def walk_in_new(request: Request,form=Depends(checked_form),session: Session=Depends(get_session)):
+    """Nút "Khách lẻ, không lấy tên" trên đơn mới: lấy (hoặc tạo lần đầu) khách lẻ chung rồi mở đơn mới cho khách đó."""
+    user=request.state.user
+    _writer(user)
+    from .. import walk_in
+    code=walk_in.ensure(session,user).code
+    session.commit()
+    return RedirectResponse(f'/don-ban/moi?customer_code={code}',status_code=303)
+
+
+def _walk_in_assign(session,user,order_id,version,form):
+    """Lưu thành khách hàng: chọn khách có sẵn, hoặc tạo khách mới từ tên + SĐT rồi chuyển đơn sang."""
+    from .. import customers as customer_svc, walk_in
+    from ..schemas import CustomerCreate
+    code=str(form.get('customer_code','')).strip()
+    if not code:
+        name,phone=str(form.get('new_name','')).strip(),str(form.get('new_phone','')).strip()
+        if not name or not phone:
+            raise BusinessError('BAD_CUSTOMER','Chọn một khách có sẵn, hoặc ghi đủ tên và số điện thoại để tạo khách mới.')
+        order=svc.load(session,user,order_id)
+        svc._version(order,version)
+        if not walk_in.is_walk_in(session,order.customer_code):
+            raise BusinessError('NOT_WALK_IN','Chỉ đơn của Khách lẻ mới lưu thành khách hàng được.',status=409)
+        found=customer_svc.duplicates(session,phone_text=phone)
+        if found:
+            raise BusinessError('DUPLICATE_PHONE',f'Số điện thoại này đã thuộc khách {found[0]["customer"].code} · {found[0]["customer"].name}. Tìm và chọn khách đó ở ô "Khách có sẵn".',status=409)
+        created,_=customer_svc.create(session,user,CustomerCreate(customer=dict(name=name,phones=[phone])))
+        code=created.code
+    walk_in.assign(session,user,order_id,version,code)
+
+
 def _deliver_now_after_save(request,session,user,order,form):
     """Đơn đã lưu nháp; Chốt và giao luôn = lõi deliver_now (chốt + giao đủ, không báo thu) cho đơn tại quầy ghi nợ."""
     try:
@@ -670,6 +705,8 @@ def action(request: Request,order_id: int,action: str,form=Depends(checked_form)
         elif action=='reorder':
             new_order=svc.reorder(session,user,order_id)
             return RedirectResponse(f'/don-ban/{new_order.id}?da_luu=1&xong=reorder',status_code=303)
+        elif action=='walk-in-assign':
+            _walk_in_assign(session,user,order_id,version,form)
         elif action=='change-customer':
             svc.change_customer(session,user,order_id,version,str(form.get('customer_code','')))
         elif action=='delivery-info':

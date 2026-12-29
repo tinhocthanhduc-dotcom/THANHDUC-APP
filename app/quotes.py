@@ -221,6 +221,8 @@ def _record(session, user, row, action, before, reason=''):
 
 def _new(session, user, body):
     _customer(session, body.customer_code)
+    from . import walk_in
+    walk_in.forbid(session, body.customer_code, 'báo giá')
     lines = _lines(session, body.lines, body.price_includes_vat, body.discount_amount)
     row = Quote(number=next_number(session, 'BG', _today()), customer_code=body.customer_code,
                 contact_name=body.contact_name, valid_until=body.valid_until or _today() + timedelta(days=7),

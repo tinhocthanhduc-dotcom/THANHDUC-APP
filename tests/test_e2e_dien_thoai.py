@@ -183,3 +183,73 @@ def test_mua_lai_roi_chot_va_giao_luon_tren_dien_thoai(db, people, phone):  # no
     assert new.status == 'DA_GIAO' and new.total == 600000 and new.receivable == 600000
     assert db.query(SalesDelivery).count() == 2 and db.query(SalesReceipt).count() == 0
     assert db.get(StockBalance, ('K145', 'TD-0001')).qty == 4 and db.get(StockBalance, ('K58', 'TD-0001')).qty == 0
+
+
+def test_ban_khach_le_va_hoi_nguon_khach_tren_dien_thoai(db, people, phone):  # noqa: F811
+    """Đợt 3 (TUẤN duyệt 29/12/2026): bấm Khách lẻ trên đơn mới, chỉ còn Tại quầy + Trả ngay; bảng soát hỏi nguồn khách một chạm."""
+    from sqlalchemy import text
+    from app import walk_in
+    from app.models import SalesOrder
+    from test_stock_reservations import stock
+    p = people
+    stock(db, p, 5)
+    db.execute(text("select setval('ktd_seq', 100)"))
+    db.commit()
+
+    login(phone, p['sales'], PASSWORD, '/don-ban/moi')
+    no_side_scroll(phone)
+    phone.locator('[data-walk-in-pick]').click()
+    phone.wait_for_selector('[data-walk-in-note]')
+    code = walk_in.code(db)
+    assert code and phone.locator('[name=customer_code]').input_value() == code
+    # Chỉ còn Tại quầy và Trả ngay bấm được.
+    assert phone.locator('label:has(> input[name=fulfillment]):visible').count() == 1
+    assert phone.locator('label:has(> input[name=payment_term]):visible').count() == 1
+    no_side_scroll(phone)
+    phone.screenshot(path='/tmp/kl1.png', full_page=True)
+    # Bấm nguồn khách ngay trên form: nút sáng và ô ẩn nhận mã.
+    phone.locator('[data-lead-pick] [data-lead-set=GOOGLE_MAPS]').click()
+    assert phone.locator('[data-lead-pick] [name=lead_source]').input_value() == 'GOOGLE_MAPS'
+    phone.locator('[data-lead-pick] [data-lead-set=GOOGLE_MAPS]').click()
+    assert phone.locator('[data-lead-pick] [name=lead_source]').input_value() == ''
+    # Thêm một dòng hàng rồi lưu nháp.
+    find = phone.locator('[data-browse-q]')
+    find.fill('TD-0001')
+    phone.wait_for_selector('[data-browse-list] [data-browse-add]')
+    phone.locator('[data-browse-list] [data-browse-add]').first.click()
+    phone.wait_for_selector('[data-order-lines] [data-order-line]')
+    phone.locator('[data-order-wh-all] [data-pick=K58]').click()
+    phone.wait_for_timeout(700)
+    phone.wait_for_selector('[data-next-primary]:not([disabled])')
+    phone.locator('[data-next-primary]').locator('visible=true').first.click()
+    sheet = phone.locator('[data-review]')
+    assert sheet.is_visible() and 'Khách lẻ' in sheet.inner_text()
+    # Khách lẻ: bán nhanh, bảng soát không hỏi nguồn khách.
+    assert phone.locator('[data-review-lead]').is_hidden()
+    no_side_scroll(phone)
+    phone.screenshot(path='/tmp/kl2.png')
+    tap(phone, 'Quay lại sửa')
+    assert not sheet.is_visible() and db.query(SalesOrder).count() == 0
+
+    # Khách có tên, đơn đầu tiên: bảng soát hỏi nguồn khách, bấm một nút là ghi vào đơn.
+    phone.goto('/don-ban/moi?customer_code=KTD-000001')
+    assert phone.locator('form[data-order-form]').get_attribute('data-returning') == '0'
+    find = phone.locator('[data-browse-q]')
+    find.fill('TD-0001')
+    phone.wait_for_selector('[data-browse-list] [data-browse-add]')
+    phone.locator('[data-browse-list] [data-browse-add]').first.click()
+    phone.wait_for_selector('[data-order-lines] [data-order-line]')
+    phone.locator('[data-order-wh-all] [data-pick=K58]').click()
+    phone.wait_for_timeout(700)
+    phone.wait_for_selector('[data-next-primary]:not([disabled])')
+    phone.locator('[data-next-primary]').locator('visible=true').first.click()
+    assert sheet.is_visible() and phone.locator('[data-review-lead]').is_visible()
+    phone.locator('[data-review-lead] [data-lead-set=CUA_HANG]').click()
+    assert phone.locator('[data-lead-pick] [name=lead_source]').input_value() == 'CUA_HANG'
+    no_side_scroll(phone)
+    phone.screenshot(path='/tmp/kl3.png')
+    phone.locator('[data-review-ok]').click()
+    phone.wait_for_url('**/don-ban/*da_luu=1*')
+    db.expire_all()
+    order = db.query(SalesOrder).one()
+    assert order.customer_code == 'KTD-000001' and order.lead_source == 'CUA_HANG'
