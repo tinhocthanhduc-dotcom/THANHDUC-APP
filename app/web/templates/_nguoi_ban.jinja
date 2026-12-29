@@ -5,7 +5,3 @@
 </div>{% endif %}{% endmacro %}
 
 {% macro kv(o, seller_name) %}{% if seller_name %}<dt>Người bán</dt><dd data-seller-name>{{ seller_name }}{% if o.seller_id and o.seller_id!=o.created_by %} <span class="tag-gift">lập hộ</span>{% endif %}</dd>{% endif %}{% endmacro %}
-
-{% macro change(o, sellers, current, token, open=false) %}<details class="doc-edit" data-seller-edit{% if open %} open{% endif %}><summary class="btn btn-ghost">Đổi người bán</summary><form method="post" action="/don-ban/{{ o.id }}/seller" class="form">{{ token('seller') }}
-<div class="seg seller-seg">{% for u in sellers %}<label><input type="radio" name="seller_id" value="{{ u.id }}"{% if u.id==current %} checked{% endif %}><span>{{ u.full_name }}</span></label>{% endfor %}</div>
-<p class="hint">Chỉ đổi người đứng tên bán để tính báo cáo và hoa hồng, không đổi hàng, giá, tiền. Có ghi nhật ký.</p><div class="ph-actions"><button class="btn-ok">Lưu người bán</button></div></form></details>{% endmacro %}
