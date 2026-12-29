@@ -74,7 +74,7 @@ SITES = {
                '/kpi/muc-tieu', '/hoa-hong/thang', '/hoa-hong/quy-tac', '/luong', '/nhom-hang', '/kho', '/ton-dau-ky',
                '/ghep-tai-chinh', '/thue-vat', '/quy', '/danh-muc-thu-chi', '/dieu-chinh', '/han-muc-duyet', '/so-quy-tac', '/nhan-su', '/tai-khoan',
                '/doi-ai', '/nhan-vien-ao', '/tro-ly-ai', '/zalo/tro-ly', '/zalo/tin-nhan', '/zalo/bao-cao-sang',
-               '/zalo/nhac-no', '/toc-do', '/ui/quy-chuan', '/dang-web'),
+               '/zalo/nhac-no', '/toc-do', '/ui/quy-chuan', '/dang-web', '/ho-so-cong-ty'),
     ),
 }
 for _s in SITES.values():  # Site menu phẳng = một nhóm không tiêu đề.

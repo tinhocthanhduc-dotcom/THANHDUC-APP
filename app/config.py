@@ -173,6 +173,8 @@ class Settings(BaseSettings):
     # Thư mục làm việc chung với máy đăng web (màn Đăng web); trên Z2 là ~/THANHDUC-WEB gắn vào /web.
     web_dir: str = "/web"
     max_upload_mb: int = 15
+    # Tủ hồ sơ công ty (29/12/2026): giấy tờ scan, hợp đồng, file Office tối đa 25 MB/tệp (TD_HO_SO_MAX_MB).
+    ho_so_max_mb: int = 25
     company_name: str = 'CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ TIN HỌC THÀNH ĐỨC'
     company_address: str = 'Số 58 Đường Mã Lò, Phường Bình Trị Đông, Thành phố Hồ Chí Minh'
     company_phone: str = '028 6266 1869'
