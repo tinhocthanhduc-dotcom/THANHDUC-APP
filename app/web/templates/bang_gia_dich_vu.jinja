@@ -4,7 +4,7 @@
 {% macro val(name, current='') %}{{ f[name] if name in f else current }}{% endmacro %}
 {% macro money_val(name, current) %}{% if name in f %}{{ f[name] }}{% elif current %}{{ current|money }}{% endif %}{% endmacro %}
 {% block title %}{{ s.name if s else ('Thêm gói sửa' if kind == 'GOI' else 'Thêm dịch vụ, phụ phí') }}{% endblock %}
-{% block main %}<div class="page-wide doc-view bg-page">
+{% block main %}<div class="page-wide doc-view bg-page" data-vat-rate="{{ default_vat_rate }}">
 {% call ui.page_head(s.name if s else ('Thêm gói sửa' if kind == 'GOI' else 'Thêm dịch vụ, phụ phí'), sub=('Gói sửa chữa · giá trọn gói theo nhóm máy, tại cửa hàng và tận nơi' if kind == 'GOI' else ('Phụ phí · một giá' if s and s.is_fee else ('Dịch vụ · giá theo nhóm máy / model' if s and s.by_model else 'Dịch vụ, phụ phí'))), back='/bang-gia?tab=' ~ ('goi' if kind == 'GOI' else 'dich-vu')) %}{% endcall %}
 {% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}">{{ error }}</p>{% endif %}
 {% if saved %}{{ ui.toast('Đã lưu giá riêng theo model.' if saved == 'model' else 'Đã lưu dịch vụ.', 'ok') }}{% endif %}

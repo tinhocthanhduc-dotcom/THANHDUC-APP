@@ -396,7 +396,7 @@ def zalo_text(q: ContractQuote, customer: Customer | None) -> str:
     out = [f'Dạ, Thành Đức gửi {customer.name if customer else "anh/chị"} báo giá dịch vụ sửa chữa máy in theo hợp đồng ({q.number}):']
     for m in models:
         out.append(f'• {m["name"]} ({m["qty"]} máy): {len(m["rows"])} gói sửa')
-    out.append(f'Tổng {n_rows} gói, giá trọn gói công + linh kiện, đã gồm VAT 8%' + (f', đã giảm {q.discount_pct}%.' if q.discount_pct else '.'))
+    out.append(f'Tổng {n_rows} gói, giá trọn gói công + linh kiện, đã gồm VAT {vat_rate(q)}%' + (f', đã giảm {q.discount_pct}%.' if q.discount_pct else '.'))
     out.append(f'Báo giá có hiệu lực đến {q.valid_until.strftime("%d/%m/%Y")}.')
     out.append(f'Xem chi tiết: {link(q)}')
     out.append('Anh/chị xem giúp em, đồng ý thì bên em gửi bản in để hai bên ký làm phụ lục hợp đồng ạ.')

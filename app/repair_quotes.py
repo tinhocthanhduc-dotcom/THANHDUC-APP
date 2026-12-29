@@ -22,6 +22,7 @@ from .errors import BusinessError
 from .models import Customer, RepairInspection, RepairQuoteVersion, ServiceTicket, User, ZaloAiJob
 from .security import has_role
 from .service_sla import TZ
+from .vat import text_label
 
 VALID_DAYS = 7      # hiệu lực báo giá (mẫu đợt 4, chờ anh chốt)
 WAIT_DAYS = 2       # chờ khách trả lời quá 2 ngày thì báo đỏ
@@ -292,7 +293,7 @@ def zalo_text(snap: dict, row: RepairQuoteVersion) -> str:
             continue
         out.append(f'• {ln["name"]}{" (linh kiện chính hãng)" if ln["pick"] == "PA2" else ""}: {_m(p["price"])}đ')
     c = snap['chosen']
-    out.append(f'VAT 8%: {_m(c["vat"])}đ. Tổng cộng: {_m(c["total"])}đ.')
+    out.append(f'{text_label(snap)}: {_m(c["vat"])}đ. Tổng cộng: {_m(c["total"])}đ.')
     if c['warranty']:
         out.append(f'Bảo hành {c["warranty"]} tháng cho hạng mục đã sửa.')
     if snap.get('days'):
