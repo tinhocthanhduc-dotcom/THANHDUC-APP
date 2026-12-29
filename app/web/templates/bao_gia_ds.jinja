@@ -6,7 +6,7 @@
 {{ ui.hub_tabs(hub|default([]), 'Báo giá') }}
 <div class="list-tiles">
 <a class="list-tile{% if selected_status=='DA_GUI' and not soon %} on{% endif %}" href="/bao-gia?status=DA_GUI"><small>Đang chờ khách trả lời</small><strong class="t-accent">{{ stats.waiting }}</strong><span>{{ stats.waiting_sum|money }} đ</span></a>
-<a class="list-tile{% if soon %} on{% endif %}" href="/bao-gia?han=1"><small>Sắp hết hạn / đã hết hạn</small><strong class="{{ 't-bad' if stats.soon else '' }}">{{ stats.soon }}</strong><span>{{ 'Gọi lại khách hôm nay' if stats.soon else 'Không có báo giá sắp hết hạn' }}</span></a>
+<a class="list-tile{% if soon %} on{% endif %}" href="/bao-gia?han=1"><small>Cần gọi lại · sắp hoặc đã hết hạn</small><strong class="{{ 't-bad' if stats.soon else '' }}">{{ stats.soon }}</strong><span>{{ ('Quá hạn ' ~ stats.overdue.count ~ ' · ' ~ (stats.overdue.total|money) ~ ' đ') if stats.overdue.count else ('Gọi lại khách hôm nay' if stats.soon else 'Không có báo giá sắp hết hạn') }}</span></a>
 <a class="list-tile{% if selected_status=='CHAP_NHAN' %} on{% endif %}" href="/bao-gia?status=CHAP_NHAN"><small>Chấp nhận · tạo tháng này</small><strong class="t-ok">{{ stats.won }}</strong><span>{{ stats.won_sum|money }} đ</span></a>
 <div class="list-tile"><small>Tỷ lệ chốt · 30 ngày qua</small><strong>{{ stats.rate ~ '%' if stats.rate is not none else '–' }}</strong><span>{{ stats.accepted }} / {{ stats.decided }} báo giá khách đã trả lời</span></div>
 </div>
@@ -19,7 +19,7 @@
 <label><span class="sr-only">Thời gian lập</span><select name="ky" data-autosubmit>{% for value,label in [('','Mọi thời gian'),('30','30 ngày qua'),('thang','Tháng này'),('thang-truoc','Tháng trước')] %}<option value="{{ value }}" {% if ky == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label></div>
 <label class="list-search"><span class="sr-only">Tìm báo giá</span><input type="search" name="q" value="{{ q }}" placeholder="Tìm số BG, tên khách (không dấu)…" data-live="#quote-rows" autocomplete="off"></label><noscript><button>Lọc</button></noscript>
 </form>
-{% if soon %}<p class="list-note">Đang xem báo giá đã gửi còn tối đa 2 ngày hiệu lực hoặc đã hết hạn. <a href="/bao-gia">Bỏ lọc</a></p>{% endif %}
+{% if soon %}<p class="list-note">Đang xem báo giá đã gửi còn tối đa 2 ngày hiệu lực hoặc đã hết hạn. Gọi khách rồi bấm một trong ba nút ngay dưới dòng. <a href="/bao-gia">Bỏ lọc</a></p>{% endif %}
 <div id="quote-rows">{% include 'bao_gia_dong.jinja' %}</div>
 </section>
 <script src="{{ asset('pager.js') }}" defer></script>

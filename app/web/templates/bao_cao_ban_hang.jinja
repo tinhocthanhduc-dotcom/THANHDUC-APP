@@ -52,6 +52,8 @@
 </section>
 {% else %}<section class="sales-report-section" id="chuyen-doi-bao-gia"><div class="bar"><h2>Tỷ lệ báo giá thành đơn</h2><a class="btn" href="/bao-cao/ban-hang/bao-gia.csv?{{ query }}">Tải CSV</a></div><p>Báo giá lập trong khoảng, loại bản bị thay bằng bản sửa. Đơn liên kết phải chưa hủy.{% if not report_all %} Chỉ tính báo giá và đơn do bạn lập.{% endif %}</p>
 <table class="sales-report-table"><thead><tr><th>Số báo giá</th><th>Có đơn chưa hủy</th><th>Tỷ lệ</th></tr></thead><tbody><tr><td data-label="Số báo giá">{{ conversion.quotes }}</td><td data-label="Có đơn chưa hủy">{{ conversion.converted }}</td><td data-label="Tỷ lệ">{{ '%.2f'|format(conversion.rate) }}%</td></tr></tbody></table></section>
+<section class="sales-report-section" id="ly-do-tu-choi" data-reject-reasons><div class="bar"><h2>Vì sao khách từ chối</h2></div><p>Báo giá lập trong khoảng mà khách đã từ chối, gom theo lý do người bán bấm.</p>
+<table class="sales-report-table"><thead><tr><th>Lý do</th><th>Số báo giá</th><th>Tổng tiền</th></tr></thead><tbody>{% for r in reject_reasons %}<tr><th data-label="Lý do">{{ r.reason }}</th><td data-label="Số báo giá">{{ r.quotes }}</td><td data-label="Tổng tiền">{{ r.total|money }}</td></tr>{% else %}<tr><td colspan="3">Không có báo giá bị từ chối trong khoảng này.</td></tr>{% endfor %}</tbody></table></section>
 {% endif %}
 </div></section>
 {% endif %}

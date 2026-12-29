@@ -6512,3 +6512,10 @@ form[data-walk-in] label:has(> input[name="payment_term"]:not([value="TRA_NGAY"]
 .rv-lead{margin:10px 0 0}.rv-lead p{margin:0 0 6px}
 .kl-assign{margin-top:8px}.kl-assign[open]{border:1px solid var(--line,#e3e7ef);border-radius:10px;padding:10px}
 .reason-chips .chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+
+/* Đợt 4 Bán hàng (TUẤN duyệt 29/12/2026): báo giá cần gọi lại, ba nút tại dòng + lý do khách từ chối */
+.q-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;padding:8px 12px 12px;border-bottom:1px solid var(--line)}
+.q-acts form{margin:0}.q-acts button,.q-acts summary.btn{min-height:40px}
+.q-reject{flex:1 1 220px}.q-reject[open]{flex-basis:100%}.q-reject>summary{display:inline-flex;list-style:none;color:var(--bad,#b91c1c);border-color:var(--bad,#b91c1c)}
+.q-reject>summary::-webkit-details-marker{display:none}.q-reject form{margin-top:8px}
+.qr-box{margin:12px 0}.qr-box.qr-bad{border-color:var(--bad,#b91c1c)}

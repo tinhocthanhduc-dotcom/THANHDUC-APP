@@ -1,6 +1,7 @@
 {% extends "base.jinja" %}
 {% macro token(action='') %}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ action_form.get('version',q.version) if failed_action == action else q.version }}">{% endmacro %}
 {% block title %}{{ q.number if q else 'Tạo báo giá' }}{% endblock %}
+{% import '_ly_do.jinja' as ld %}
 {% import 'da_chon.jinja' as picked %}
 {% import 'gia_giam.jinja' as gg %}
 {% import 'viec_khac.jinja' as other %}
@@ -70,7 +71,8 @@
 {% if q and can_write %}
 <div class="quote-actions">
 
-{% if q.status == 'DA_GUI' %}{% for action,label in [('accept','Khách đồng ý'),('reject','Khách từ chối'),('revise','Tạo bản sửa')] %}<form id="quote-{{ action }}" method="post" action="/bao-gia/{{ q.id }}/{{ action }}">{{ token(action) }}</form>{% endfor %}{% endif %}
+{% if q.status == 'DA_GUI' %}{% for action,label in [('accept','Khách đồng ý'),('reject','Khách từ chối'),('extend','Gia hạn'),('revise','Tạo bản sửa')] %}<form id="quote-{{ action }}" method="post" action="/bao-gia/{{ q.id }}/{{ action }}">{{ token(action) }}</form>{% endfor %}
+<section class="card qr-box{{ ' qr-bad' if error_code=='REASON_REQUIRED' and failed_action=='reject' }}" data-reject-box data-reason-box><h2 class="doc-h">Nếu khách từ chối: vì sao?</h2><p class="hint">Bấm một lý do rồi bấm "Khách từ chối". Dùng để biết mất đơn vì giá hay vì chuyện khác.</p>{{ ld.chips('reject') }}<label>Lý do khách từ chối<textarea form="quote-reject" name="reason" maxlength="500" rows="1">{{ action_form.get('reason','') if failed_action=='reject' else '' }}</textarea></label></section>{% endif %}
 </div>
 {% call other.group(open=failed_action=='cancel') %}{% if q.status in ['NHAP','DA_GUI'] %}<form method="post" action="/bao-gia/{{ q.id }}/cancel" class="card form service-action">{{ token('cancel') }}<label>Lý do hủy<textarea name="reason" required maxlength="2000">{{ action_form.get('reason','') if failed_action == 'cancel' else '' }}</textarea></label><button>Hủy báo giá</button></form>{% endif %}{% endcall %}
 {% endif %}

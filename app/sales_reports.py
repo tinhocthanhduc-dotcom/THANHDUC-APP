@@ -267,6 +267,16 @@ def aging_orders(session: Session,user,bucket: str,as_of: date | None=None):
     return _money_rows(_rows(session,stmt))
 
 
+def quote_reject_reasons(session: Session,user,start: date | None=None,end: date | None=None):
+    """Vì sao khách từ chối báo giá (TUẤN duyệt 29/12/2026): gom theo lý do đã bấm; phần ghi thêm sau dấu · không tách nhóm."""
+    start,end = date_range(start,end)
+    reason = func.coalesce(func.nullif(func.btrim(func.split_part(Quote.cancel_reason,' · ',1)),''),'Chưa ghi lý do')
+    stmt = (select(reason.label('reason'),func.count(Quote.id).label('quotes'),func.coalesce(func.sum(Quote.total),0).label('total'))
+        .where(*_window(Quote.created_at,start,end),Quote.status=='TU_CHOI',_scope(user,Quote.created_by))
+        .group_by(reason).order_by(func.count(Quote.id).desc(),reason))
+    return [dict(reason=r['reason'],quotes=int(r['quotes']),total=int(r['total'])) for r in _rows(session,stmt)]
+
+
 def quote_conversion(session: Session,user,start: date | None=None,end: date | None=None):
     start,end = date_range(start,end)
     active_order = exists(select(SalesOrder.id).where(SalesOrder.quote_id==Quote.id,SalesOrder.status!='DA_HUY',

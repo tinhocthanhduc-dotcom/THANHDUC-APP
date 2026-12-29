@@ -175,7 +175,8 @@ def build(session, user, today: date, now: datetime | None = None) -> dict:
 
     from . import below_cost
     below_rows = below_cost.recent(session, start, end) if has_role(user, 'director') else []
-    return dict(
+    from . import quotes
+    return dict(quotes_overdue=quotes.overdue(session),
         today=today, start=start, end=end, **approvals,
         revenue=int(sales['subtotal']) + svc_amount, sales_revenue=int(sales['subtotal']), service_revenue=svc_amount,
         orders=int(sales['orders']), services_done=_services_done(session, start, end),
@@ -326,6 +327,10 @@ def render_text(d: dict, base_url: str = 'https://quanlythanhduc.com') -> str:
         lines += ['', f"⚠️ ĐƠN DƯỚI GIÁ VỐN: {len(below)} đơn · lỗ {_money(sum(r['loss'] for r in below))}"]
         lines += [f"· {r['number']} {_first_name(r['by'])} lỗ {_short(r['loss'])}" + (f" – {_cut(r['reason'], 40)}" if r['reason'] else '')
                   for r in below[:5]]
+    late_quotes = d.get('quotes_overdue') or {}
+    if late_quotes.get('count'):
+        # Báo giá đã gửi mà quá hạn, chưa ai bấm đồng ý / gia hạn / từ chối (TUẤN duyệt 29/12/2026).
+        lines += ['', f"Báo giá quá hạn chưa chốt: {late_quotes['count']} cái · {_money(late_quotes['total'])}"]
     lines += ['', f"Xem đủ: {base_url}/tong-quan"]
     return '\n'.join(lines)
 

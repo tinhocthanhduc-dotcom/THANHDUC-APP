@@ -294,8 +294,9 @@ def transition_in_tx(session, user, quote_id, version, target, allowed, action, 
         _lines(session, [QuoteLineIn.model_validate(line, from_attributes=True) for line in row.lines],row.price_includes_vat,row.discount_amount)
     before = snapshot(row)
     row.status = target
-    if target == 'DA_HUY':
-        row.cancel_reason = reason.strip()
+    if target in ('DA_HUY', 'TU_CHOI'):
+        # Lý do khách từ chối (TUẤN duyệt 29/12/2026) lưu chung cột với lý do hủy; có thể trống với nơi gọi cũ.
+        row.cancel_reason = reason.strip()[:2000]
     _record(session, user, row, action, before, reason.strip())
     return row
 
@@ -308,8 +309,38 @@ def accept(session, user, quote_id, version):
     return _transition(session, user, quote_id, version, 'CHAP_NHAN', ('DA_GUI',), 'accept')
 
 
-def reject(session, user, quote_id, version):
-    return _transition(session, user, quote_id, version, 'TU_CHOI', ('DA_GUI',), 'reject')
+def reject(session, user, quote_id, version, reason=''):
+    return _transition(session, user, quote_id, version, 'TU_CHOI', ('DA_GUI',), 'reject', reason or '')
+
+
+EXTEND_DAYS = 7
+
+
+def extend(session, user, quote_id, version, days=EXTEND_DAYS):
+    """Gia hạn báo giá đã gửi (TUẤN duyệt 29/12/2026): hạn mới = hôm nay + 7 ngày, giá và dòng hàng giữ nguyên."""
+    check_writer(user)
+    with _transaction(session):
+        row = _load(session, quote_id, lock=True)
+        _version(row, version)
+        _status(row, ('DA_GUI',))
+        before = snapshot(row)
+        until = _today() + timedelta(days=days)
+        if until <= row.valid_until:
+            raise BusinessError('NOT_NEEDED', f'Báo giá còn hạn tới {row.valid_until:%d/%m/%Y}, chưa cần gia hạn.', status=409)
+        row.valid_until = until
+        _record(session, user, row, 'extend', before, f'Gia hạn tới {until:%d/%m/%Y}')
+    return row
+
+
+def overdue(session, user_id=None):
+    """Báo giá đã gửi mà quá hạn, chưa ai bấm đồng ý / gia hạn / từ chối: (số lượng, tổng tiền, hạn cũ nhất)."""
+    from sqlalchemy import func
+    stmt = select(func.count(), func.coalesce(func.sum(Quote.total), 0), func.min(Quote.valid_until)).where(
+        Quote.status == 'DA_GUI', Quote.valid_until < _today())
+    if user_id is not None:
+        stmt = stmt.where(Quote.created_by == user_id)
+    count, total, oldest = session.execute(stmt).one()
+    return dict(count=int(count), total=int(total), oldest=oldest, days=(_today() - oldest).days if oldest else 0)
 
 
 def cancel(session, user, quote_id, reason, version):
