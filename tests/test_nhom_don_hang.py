@@ -48,7 +48,7 @@ def order(db, p, n, when, status='DA_CHOT', customer='KTD-000001', lines=1, fulf
 
 
 def ticket(db, p, number, when, **kw):
-    t = ServiceTicket(number=number, customer_code=kw.pop('customer', 'KTD-000001'), kind='SUA_TAI_CHO', symptom=kw.pop('symptom', 'Kẹt giấy, in mờ'),
+    t = ServiceTicket(number=number, customer_code=kw.pop('customer', 'KTD-000001'), kind=kw.pop('kind', 'SUA_TAI_CHO'), symptom=kw.pop('symptom', 'Kẹt giấy, in mờ'),
                       status=kw.pop('status', 'MOI'), created_by=p['dispatcher'].id, created_at=at(when), **kw)
     db.add(t)
     db.flush()
@@ -156,7 +156,8 @@ def test_giao_tho_xong_huy(db, ppl):
     t.assignee_id = ppl['technician'].id
     step(db, ppl, t, '2026-12-28T08:10', 'DA_GIAO', 'MOI')
     nd.run_once(db, at('2026-12-28T08:11'), sent)
-    assert sent[-1][1].startswith('👷 GIAO THỢ · DV-T-9 → Phong') and '0900000001' in sent[-1][1]
+    g = sent[-1][1]  # TUẤN 29/12: giao thợ gọn 3 dòng, không lặp SĐT/địa chỉ
+    assert g.startswith('👷 GIAO THỢ · DV-T-9 → Phong\nSửa tại chỗ · Công ty An Phú') and '0900000001' not in g and len(g.splitlines()) == 3
     step(db, ppl, t, '2026-12-28T09:00', 'DANG_LAM', 'DA_GIAO')  # cùng thợ: không báo lại
     step(db, ppl, t, '2026-12-28T10:00', 'HOAN_THANH', 'DANG_LAM')
     nd.run_once(db, at('2026-12-28T10:01'), sent)
@@ -292,3 +293,13 @@ def test_phieu_san_xuat_moi_va_xong_khong_danh_so(db, ppl):
     assert sent[-1][1].startswith('✅ SẢN XUẤT XONG · SX-T-1') and 'Kết quả: 9 tốt · 1 hỏng' in sent[-1][1]
     assert db.scalar(select(ZaloGroupFeed.seq).where(ZaloGroupFeed.key == f'sx:{sx.id}')) is None
     assert all(o[0] != 'sx' for o in nd.morning_list(db, at('2026-12-29T07:30').date()))
+
+
+def test_phieu_chua_chon_loai_khong_ghi_dich_vu(db, ppl):
+    """TUẤN 29/12: phiếu chưa chọn loại không ghi chữ "Dịch vụ"; hẹn + thợ một dòng; bỏ mã KTD."""
+    greeted(db, '2026-12-28')
+    sent = Sent()
+    ticket(db, ppl, 'DV-T-50', '2026-12-28T08:00', kind=None, appointment_at=at('2026-12-28T08:46'))
+    nd.run_once(db, at('2026-12-28T08:01'), sent)
+    a = sent[0][1].splitlines()
+    assert a[1] == 'Khách: Công ty An Phú' and 'Hẹn 08:46 28/12 · Chưa giao thợ' in a

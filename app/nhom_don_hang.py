@@ -172,7 +172,7 @@ def _contact_lines(name: str, phone: str, address: str) -> list[str]:
 
 
 def _cust_name(c, code) -> str:
-    return f'{c.name} ({code})' if c else code
+    return c.name if c else code  # TUẤN 29/12: tin gọn hơn, bỏ mã KTD
 
 
 def order_text(session, o: SalesOrder, seq: int, label: str = '🛒 ĐƠN BÁN CHỐT') -> str:
@@ -216,7 +216,9 @@ def order_text(session, o: SalesOrder, seq: int, label: str = '🛒 ĐƠN BÁN C
 
 def kind_label(t: ServiceTicket) -> str:
     """Khách mang máy tới quầy (counter_intake) lưu kind MANG_VE nhưng ghi đúng là khách mang tới (TUẤN 28/12)."""
-    return 'Khách mang máy tới' if t.counter_intake else KIND.get(t.kind, 'Dịch vụ')
+    if t.counter_intake:
+        return 'Khách mang máy tới'
+    return KIND.get(t.kind, '')  # loại chưa chọn (điều phối/thợ chọn sau): không ghi chữ "Dịch vụ" chung chung
 
 
 def _ticket_contact(session, t: ServiceTicket, c) -> list[str]:
@@ -270,16 +272,16 @@ def ticket_text(session, t: ServiceTicket, seq: int, label: str = '🛠 PHIẾU 
         head += f' · Ưu tiên {PRIORITY[t.priority]}'
     if label != '🛠 PHIẾU DỊCH VỤ MỚI' and t.status in STATUS:
         head += f' · {STATUS[t.status]}'
-    lines = [f'#{seq} · {label} · {t.number}', head, f'Khách: {_cust_name(c, t.customer_code)}']
+    lines = [f'#{seq} · {label} · {t.number}'] + ([head.lstrip(' ·')] if head.strip(' ·') else [])
+    lines.append(f'Khách: {_cust_name(c, t.customer_code)}')
     lines += _ticket_contact(session, t, c)
     lines += _machine_lines(session, t, compact=label != '🛠 PHIẾU DỊCH VỤ MỚI')
     symptom = ' '.join((t.symptom or '').split())
     if symptom:
         lines.append(f"{'Yêu cầu' if t.kind == 'MUC_DINH_KY' else 'Lỗi'}: {symptom[:120]}")
-    if t.appointment_at:
-        lines.append(f"Hẹn: {_local(t.appointment_at).strftime('%H:%M %d/%m')}")
     who = _short_name(session, t.assignee_id)
-    lines.append(f'Thợ: {who}' if who else 'Chưa giao thợ')
+    last = [f"Hẹn {_local(t.appointment_at).strftime('%H:%M %d/%m')}"] if t.appointment_at else []
+    lines.append(' · '.join(last + [f'Thợ: {who}' if who else 'Chưa giao thợ']))  # TUẤN 29/12: gọn, hẹn + thợ một dòng
     lines.append(f'Xem: {base_url()}/dich-vu/{t.id}')
     return '\n'.join(lines)
 
@@ -325,11 +327,10 @@ def follow_text(session, kind: str, typ: str, obj, who_id: int | None) -> str:
         head = f"✅ {'ĐÃ GIAO XONG' if typ == 'don' else 'HOÀN THÀNH'} · {obj.number}"
     else:
         head = f'❌ ĐÃ HỦY · {obj.number}'
-    lines = [head, f'{name} · Khách: {_cust_name(c, obj.customer_code)}']
-    if kind == 'GIAO_THO' and typ == 'dv':
-        lines += _ticket_contact(session, obj, c)
-        if obj.appointment_at:
-            lines.append(f"Hẹn: {_local(obj.appointment_at).strftime('%H:%M %d/%m')}")
+    second = ([name] if name else []) + [_cust_name(c, obj.customer_code)]
+    if kind == 'GIAO_THO' and typ == 'dv' and obj.appointment_at:  # TUẤN 29/12: giao thợ gọn, địa chỉ/SĐT đã có ở tin phiếu mới
+        second.append(f"hẹn {_local(obj.appointment_at).strftime('%H:%M %d/%m')}")
+    lines = [head, ' · '.join(second)]
     if kind == 'XONG' and who:
         lines.append(f"{'Người giao' if typ == 'don' else 'Thợ'}: {who}")
     if kind == 'HUY':
