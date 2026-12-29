@@ -53,10 +53,10 @@ def clock(monkeypatch,stamp):
     monkeypatch.setattr(service_tickets,'_now',lambda:stamp)
 
 
-def sold(db,p,lines=None):
+def sold(db,p,lines=None,below_cost_reason=''):
     lines=lines or [dict(kind='HANG',product_code='TD-0001',warehouse_code='K58',qty=1,unit_price=250000,vat_rate=10)]
     o=sales_orders.create(db,p['sales'],SalesOrderIn(customer_code='KTD-000001',lines=lines))
-    sales_orders.confirm(db,p['sales'],o.id,o.version)
+    sales_orders.confirm(db,p['sales'],o.id,o.version,below_cost_reason=below_cost_reason)
     sales_orders.deliver(db,p['warehouse'],o.id,o.version)
     return o
 
@@ -273,3 +273,55 @@ def test_money_sums_remain_exact_above_javascript_integer_precision(db,report_pe
     result=margin(db,p)
     assert result['totals']==dict(documents=2,revenue=huge*2,cost=0,profit=huge*2,rate=Decimal('100.0'))
     assert result['products']==[]
+
+
+def test_sales_report_profit_and_cover_rate_by_product(db,report_people,monkeypatch):
+    """TUẤN 29/12/2026: Báo cáo bán hàng có lãi gộp + % bù đắp chi phí theo mã; cùng số với Lãi gộp ở báo cáo mua hàng."""
+    from app import sales_reports as sales
+    p=report_people;clock(monkeypatch,datetime(2026,10,18,23,30,tzinfo=svc.TZ))
+    received(db,p,qty=5,cost=100000);received(db,p,qty=3,cost=400000,product='TD-0002')
+    sold(db,p,[dict(kind='HANG',product_code='TD-0001',warehouse_code='K58',qty=2,unit_price=250000,vat_rate=10),
+        dict(kind='HANG',product_code='TD-0002',warehouse_code='K58',qty=1,unit_price=300000,vat_rate=8),
+        dict(kind='KHAC',description='Công lắp',qty=1,unit_price=200000,vat_rate=5)],below_cost_reason='Xả hàng tồn lâu')
+    data=sales.by_product(db,p['finance'],DAY,DAY)
+    rows={r['code']:r for r in data['rows']}
+    assert (rows['TD-0001']['qty'],rows['TD-0001']['revenue'],rows['TD-0001']['cost'],rows['TD-0001']['profit'],rows['TD-0001']['rate'])==(2,500000,200000,300000,60.0)
+    assert (rows['TD-0002']['revenue'],rows['TD-0002']['cost'],rows['TD-0002']['profit'],rows['TD-0002']['rate'])==(300000,400000,-100000,-33.3)
+    assert rows[None]['name']==sales.OTHER_LINES and (rows[None]['revenue'],rows[None]['cost'])==(200000,0)
+    assert data['expenses']==0
+    summary=sales.product_summary(data)
+    assert summary['total']==dict(qty=3,revenue=1000000,cost=600000,profit=400000,rate=40.0)
+    assert summary['loss']==1 and summary['loss_amount']==-100000
+    assert rows['TD-0001']['share']==75.0 and rows['TD-0002']['share']==-25.0
+    # Cùng tổng với tile và với Lãi gộp theo chứng từ (báo cáo mua hàng).
+    totals=sales.totals(db,p['finance'],DAY,DAY)
+    assert (totals['subtotal'],totals['cost'],totals['profit'])==(1000000,600000,400000)
+    margin=svc.gross_margin(db,p['finance'],DAY,DAY)['totals']
+    assert (margin['revenue'],margin['cost'])==(1000000,600000)
+    groups={g['name']:g for g in sales.by_product_group(data['rows'])}
+    assert sum(g['profit'] for g in groups.values())==400000
+    # Nhân viên kinh doanh: chỉ SL + doanh thu đơn mình lập, không có giá vốn/lãi.
+    own=sales.by_product(db,p['sales'],DAY,DAY)
+    assert own['expenses'] is None and all(r['cost'] is None and r['profit'] is None for r in own['rows'])
+    assert sales.totals(db,p['sales'],DAY,DAY)['cost'] is None
+
+
+def test_sales_report_page_product_tab_hides_cost_for_sales(client,db,report_people,monkeypatch):
+    from test_web import service_login
+    p=report_people;clock(monkeypatch,datetime(2026,10,18,23,30,tzinfo=svc.TZ))
+    received(db,p,qty=5,cost=100000);sold(db,p)
+    service_login(client,p['finance'])
+    page=client.get('/bao-cao/ban-hang?from=2026-10-18&to=2026-10-18')
+    assert page.status_code==200 and '% bù đắp chi phí' in page.text and 'Giá vốn' in page.text
+    assert '150.000' in page.text and '60,0%' in page.text
+    r=client.get('/bao-cao/ban-hang/san-pham.csv?from=2026-10-18&to=2026-10-18')
+    rows=list(csv.reader(io.StringIO(r.content.decode('utf-8-sig'))))
+    assert rows[0][-4:]==['Giá vốn','Lãi gộp','% bù đắp chi phí','Góp vào tổng lãi (%)'] and rows[1][4:7]==['250000','100000','150000']
+    for tab in ('ngay','nhan-vien','khach-hang','tuoi-no','bao-gia'):
+        assert client.get(f'/bao-cao/ban-hang?from=2026-10-18&to=2026-10-18&tab={tab}').status_code==200
+    assert client.get('/bao-cao/ban-hang?from=2026-10-18&to=2026-10-18&xem=nhom&sap=pt&q=may').status_code==200
+    service_login(client,p['sales'])
+    page=client.get('/bao-cao/ban-hang?from=2026-10-18&to=2026-10-18')
+    assert page.status_code==200 and 'Giá vốn' not in page.text and '% bù đắp' not in page.text and '250.000' in page.text
+    rows=list(csv.reader(io.StringIO(client.get('/bao-cao/ban-hang/san-pham.csv?from=2026-10-18&to=2026-10-18').content.decode('utf-8-sig'))))
+    assert 'Giá vốn' not in rows[0]
