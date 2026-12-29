@@ -2,13 +2,13 @@
 
 Chỉ gửi cho người có vai Điều phối đã được giám đốc gắn Zalo (Tin nhắn Zalo > Gắn nhân viên). Tin chỉ báo và kèm link,
 giao thợ hay dời hẹn vẫn bấm trong app. Mỗi mốc một tin cho mỗi người (bảng dispatch_zalo_sent).
-Chỉ gửi trong giờ làm việc, ngày làm việc (không Chủ nhật, không ngày lễ). Bot Zalo chưa cấu hình thì không làm gì.
+Chỉ gửi trong giờ làm việc, ngày làm việc (không giờ nghỉ trưa, không Chủ nhật, không ngày lễ); việc tới mốc lúc nghỉ trưa báo đầu ca chiều. Bot Zalo chưa cấu hình thì không làm gì.
 Chạy nền cùng cờ TD_PUSH_LOOP; 2 worker uvicorn chỉ một worker chạy nhờ khóa advisory.
 """
 import logging
 import threading
 import time as clock
-from datetime import timedelta
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 from sqlalchemy import func, select, text
@@ -30,12 +30,31 @@ def base_url() -> str:
     return f'{parts.scheme}://{parts.netloc}' if parts.scheme and parts.netloc else 'https://quanlythanhduc.com'
 
 
+def in_break(clock) -> bool:
+    """Giờ nghỉ trưa (TUẤN 29/12/2026: không nhắc việc trong giờ nghỉ)."""
+    s = get_settings()
+    return s.lunch_start <= clock < s.lunch_end
+
+
 def working_now(session, now) -> bool:
+    """Trong giờ làm: ngày làm việc, trong ca, không phải giờ nghỉ trưa. Mọi tin nhắc việc tự động dùng hàm này."""
     s = get_settings()
     local = now.astimezone(TZ)
-    if local.weekday() not in s.work_days or not (s.work_start <= local.time() <= s.work_end):
+    if local.weekday() not in s.work_days or not (s.work_start <= local.time() <= s.work_end) or in_break(local.time()):
         return False
     return session.get(AttendanceHoliday, local.date()) is None
+
+
+def fresh_since(now, span=FRESH):
+    """Mốc "vừa tới" tính theo giờ làm: đầu ca chiều nhìn lùi qua cả giờ nghỉ trưa,
+    để việc tới mốc lúc nghỉ trưa được báo lúc vào ca chiều thay vì bị bỏ (TUẤN 29/12/2026)."""
+    s = get_settings()
+    local = now.astimezone(TZ)
+    resume = datetime.combine(local.date(), s.lunch_end, TZ)
+    since = now - span
+    if since < resume <= now:
+        since -= resume - datetime.combine(local.date(), s.lunch_start, TZ)
+    return since
 
 
 def all_dispatchers(session) -> list[tuple[User, ZaloChat]]:
@@ -96,9 +115,10 @@ def events(session, now) -> list[tuple[str, str]]:
     """[(mốc, nội dung)] cần báo lúc này, chưa lọc theo người đã nhận."""
     out = []
     t = ServiceTicket
+    from_at = fresh_since(now)
     fresh = list(session.scalars(select(t).where(t.status == 'MOI', t.assignee_id.is_(None), t.counter_intake.is_(False),
-        ((t.self_claim_until.is_not(None) & (t.self_claim_until <= now) & (t.self_claim_until > now - FRESH))
-         | (t.self_claim_until.is_(None) & (t.created_at > now - FRESH)))).order_by(t.id)))
+        ((t.self_claim_until.is_not(None) & (t.self_claim_until <= now) & (t.self_claim_until > from_at))
+         | (t.self_claim_until.is_(None) & (t.created_at > from_at)))).order_by(t.id)))
     ranks = service_suggest.rank_many(session, fresh, now) if fresh else {}
     for row in fresh:
         name, where = _place(session, row)
@@ -113,7 +133,7 @@ def events(session, now) -> list[tuple[str, str]]:
     if delivery_claim.enabled():
         o = SalesOrder
         since = func.coalesce(o.confirmed_at, o.created_at)
-        orders = list(session.scalars(select(o).where(delivery_claim.remind_due(now), since > now - delivery_claim.REMIND_AFTER - FRESH).order_by(o.id)))
+        orders = list(session.scalars(select(o).where(delivery_claim.remind_due(now), since > from_at - delivery_claim.REMIND_AFTER).order_by(o.id)))
         ranks = delivery_claim.rank_orders(session, orders, now) if orders else {}
         for order in orders:
             name = session.scalar(select(Customer.name).where(Customer.code == order.customer_code)) or order.customer_code
@@ -133,7 +153,7 @@ def events(session, now) -> list[tuple[str, str]]:
         out.append((f"tre:{item['mark']}", f"{row.number} {name} hẹn {when}: {tech.full_name if tech else 'thợ'} chưa đi ({service_suggest.risk_label(item).lower()}).{late}"
                     f"\nMở app: {base_url()}/dich-vu/{row.id}"))
     for step, number, ticket_id in session.execute(select(ServiceStep, t.number, t.id).join(t, t.id == ServiceStep.ticket_id).where(
-            ServiceStep.action == service_suggest.LATE, ServiceStep.at > now - FRESH).order_by(ServiceStep.id)):
+            ServiceStep.action == service_suggest.LATE, ServiceStep.at > from_at).order_by(ServiceStep.id)):
         tech = session.get(User, step.actor_id)
         out.append((f'bao-tre:{step.id}', f"{tech.full_name if tech else 'Thợ'} báo {step.note.lower()} cho {number}. Nhờ anh gọi khách báo hoặc dời hẹn."
                     f"\nMở app: {base_url()}/dich-vu/{ticket_id}"))
