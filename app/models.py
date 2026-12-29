@@ -3243,8 +3243,26 @@ class OneOutbox(Base):
     zalo_message_id: Mapped[int | None] = mapped_column(ForeignKey('zalo_messages.id'))
     result: Mapped[str] = mapped_column(String(8), default='', server_default='')
     error: Mapped[str] = mapped_column(String(300), default='', server_default='')
+    # 0147: mã lý do app bỏ tin ONE giao (app_sent | app_off | over_cap), báo về ONE. Trống = không phải app bỏ.
+    reason: Mapped[str] = mapped_column(String(16), default='', server_default='')
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class OneLane(Base):
+    """0147 (TUẤN 29/12/2026): cài đặt làn "Việc ONE giao" trong app, một dòng (id=1). Công tắc nhận theo loại việc và trần tin
+    mỗi ngày, tách khỏi phần app tự làm. Chỉ giám đốc sửa (app/viec_one_giao.py)."""
+    __tablename__ = 'one_lane'
+    __table_args__ = (CheckConstraint('id = 1', name='ck_one_lane_single'),
+                      CheckConstraint('daily_max between 0 and 500', name='ck_one_lane_daily_max'))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    take_debt: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text('true'))
+    take_repurchase: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text('true'))
+    take_other: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text('true'))
+    take_targets: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text('true'))
+    daily_max: Mapped[int] = mapped_column(Integer, default=20, server_default='20')
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
 
 
 # 0126 cổng ONE: đọc tăng dần theo (updated_at, khóa).

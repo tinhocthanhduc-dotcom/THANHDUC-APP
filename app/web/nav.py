@@ -60,6 +60,8 @@ GROUPS = (
         # Zalo OA + ZNS (TUẤN 11/12/2026): kinh doanh lập đợt tin, giám đốc duyệt; cài đặt OA chỉ giám đốc.
         {'label': 'Tin ZNS khách', 'href': '/zalo-oa/dot', 'prefixes': ('/zalo-oa/dot',), 'roles': ('sales', 'director')},
         {'label': 'Zalo OA', 'href': '/zalo-oa', 'prefixes': ('/zalo-oa',), 'roles': ('director',), 'hidden': True, 'highlight': '/zalo-oa/dot'},
+        # Việc ONE giao (TUẤN 29/12/2026): việc giám đốc duyệt bên ONE, tách khỏi phần app tự làm; công tắc nhận và trần riêng.
+        {'label': 'Việc ONE giao', 'href': '/viec-one-giao', 'prefixes': ('/viec-one-giao',), 'roles': ('director',)},
         {'label': 'Đơn nháp từ Zalo', 'href': '/don-nhap-zalo', 'prefixes': ('/don-nhap-zalo',), 'roles': ('sales',), 'hidden': True, 'highlight': '/hop-zalo'},
         # Trợ lý Zalo đợt 4 (TUẤN duyệt mẫu 06/11/2026): tin soạn sẵn gửi khách (nhắc nợ, báo giá, hỏi thăm sau sửa).
         {'label': 'Tin gửi khách', 'href': '/tin-gui-khach', 'prefixes': ('/tin-gui-khach',), 'roles': ('sales', 'finance', 'dispatcher'), 'hidden': True, 'highlight': '/hop-zalo'},
@@ -344,6 +346,7 @@ NAV_ICONS = {k: _NAV_ICON.format(v) for k, v in {
     '/zalo/bao-cao-sang': 'M4 4h16v12H5.2L4 17.2zM8 8h8M8 12h5',
     '/zalo-oa/tu-gui': 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
     '/zalo-oa/dot': 'M4 6h16M4 12h16M4 18h10',
+    '/viec-one-giao': 'M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2h9',
     '/zalo-oa/nhat-ky': 'M12 8v4l3 2M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
     '/zalo-oa': 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1',
 }.items()}

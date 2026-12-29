@@ -9,7 +9,7 @@ Từ 29/12/2026 đây là làn riêng: app vẫn tự nhắc như thường, ONE
 2. Vòng nền của app (cùng vòng báo điều phối, mỗi 2 phút) gọi `POST http://one-api:8000/ext/v1/outbox/take` với khóa ONE.
 3. Mỗi tin (id, mã khách, nội dung): app ghi dòng `one_outbox` rồi gửi qua Zalo Bot công ty vào chat riêng đã gắn với mã khách
    (cùng chỗ gắn ở Tin nhắn Zalo). Tin hiện trong hộp thư Zalo của app như tin gửi tay.
-4. App báo ONE `sent` / `no_chat` (khách chưa gắn Zalo, đã nhắn ngừng nhận tin, hoặc app vừa nhắn trong 7 ngày) / `failed` (Zalo lỗi).
+4. App báo ONE `sent` / `no_chat` (khách chưa gắn Zalo, đã nhắn ngừng nhận tin) / `failed` (Zalo lỗi) / `skipped` (app bỏ, kèm lý do).
    `sent` → Việc ở ONE tự sang bước kế. `no_chat`, `failed` → tin quay lại anh ở ONE để tự gửi.
 
 ## Khách phàn nàn hoặc xin ngừng → ONE tự dừng gửi
@@ -56,7 +56,7 @@ Tắt: xóa hai dòng trên (hoặc thu hồi khóa ở ONE) rồi cập nhật 
 Tin ONE giao là làn riêng (mục Luồng ở trên), hiện nhãn **ONE giao** trong hộp thư Zalo. Chống trùng, app giữ cả hai chiều:
 - Khách vừa nhận (hoặc đang được gửi) tin ONE trong 7 ngày thì không lên đợt ZNS nào, tin ZNS chăm sóc đang chờ của khách đó bị bỏ.
 - App hoặc nhân viên đã gửi khách tin chăm sóc (ZNS hỏi thăm/nhắc mực, tin nhắc nợ/hỏi thăm) trong 7 ngày thì tin ONE **không gửi**:
-  báo ONE `no_chat`, lý do thật "App đã nhắn khách này trong 7 ngày" ghi ở `one_outbox.error`. Tin giao dịch (đơn hàng, sửa xong,
+  báo ONE là app bỏ (xem dưới), lý do "App đã nhắn khách này trong 7 ngày" ghi ở `one_outbox.error`. Tin giao dịch (đơn hàng, sửa xong,
   báo giá) không tính.
 
 **Giám đốc hỏi ONE qua Zalo** (`app/one_hoi.py`, ONE-228): giám đốc nhắn trợ lý Zalo câu tổng hợp như "tháng này ai nợ nhiều nhất",
@@ -77,3 +77,22 @@ lời trong 5 phút cho nhân viên bán hàng; nhân viên trả lời trong h�
 - Chữ tin đầu gửi nguyên văn: ONE chỉ che dãy số, tên/địa chỉ khách tự gõ vẫn còn.
 - Khóa chưa có quyền (ONE trả 401/403): app ghi cảnh báo rồi chờ 1 giờ mới thử lại.
 - Tắt riêng phần này: `TD_ONE_ZALO_INQUIRIES=false` trong `deploy/.env` rồi cập nhật. Quay lại code: downgrade về 0127.
+
+## Trang Việc ONE giao (`/viec-one-giao`, chỉ giám đốc)
+Làn ONE giao có chỗ riêng, không lẫn với việc app tự làm:
+- **Công tắc nhận** từng loại: tin nhắc nợ, tin nhắc mua lại, tin khác, chỉ tiêu nhân viên. Mặc định đều nhận. Tắt chỉ tắt phần ONE giao.
+- **Trần tin mỗi ngày** (mặc định 20, 0 là không nhận tin nào), tách khỏi giới hạn ZNS app tự gửi. Đủ trần thì app không lấy tin nữa,
+  tin chờ bên ONE tới hôm sau. Tin gửi lỗi vẫn tính vào trần, vì có thể khách đã nhận.
+- **Danh sách tin** đã nhận với kết quả và lý do.
+- **So hai nguồn** 30 ngày: App tự gửi (ZNS và tin nhân viên gửi: nhắc nợ, nhắc mua lại, hỏi thăm) với ONE giao; khách nhắn lại Zalo
+  trong 7 ngày, mua hoặc gọi dịch vụ trong 14 ngày. Không phải bằng chứng tin đó làm khách mua.
+
+Lý do bỏ gửi về ONE: `POST /ext/v1/outbox/{id}/result` với `{"result": "skipped", "reason": …}`.
+
+| `reason` | Nghĩa |
+|---|---|
+| `app_sent` | App hoặc nhân viên đã nhắn khách này trong 7 ngày |
+| `app_off` | Giám đốc tắt nhận loại tin này ở app |
+| `over_cap` | Đã đủ số tin ONE giao trong ngày |
+
+ONE bản cũ chưa biết `skipped` (trả 422) thì app tự báo lại `no_chat`. App gửi kèm `{"limit": n}` khi lấy tin; ONE bản cũ bỏ qua số này.

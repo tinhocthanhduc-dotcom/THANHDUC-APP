@@ -1,0 +1,54 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}Việc ONE giao{% endblock %}
+{% block main %}<div class="page-wide list-page zta-page">
+{# Việc ONE giao (TUẤN 29/12/2026): làn riêng, tách khỏi phần app tự làm; chỉ giám đốc. #}
+{% call ui.page_head('Việc ONE giao', sub='Việc anh đã duyệt bên ONE rồi mới sang đây. App vẫn tự nhắc nợ, nhắc mực, hỏi thăm như thường, kể cả khi ONE tắt.', badge_label='Đã nối ONE' if connected else 'Chưa nối ONE', badge_tone='xong' if connected else 'nhap') %}{% endcall %}
+{% if err %}<p class="alert bad" role="alert">{{ err }}</p>{% endif %}
+{% if msg %}<p class="alert ok" role="status">{{ msg }}</p>{% endif %}
+
+<div class="zta-cards">
+{% for k, (label, why) in takes.items() %}{% set is_on = on(cfg, k) %}
+<section class="card" id="nhan-{{ k }}">
+<div class="zta-head"><div><h2>{{ label }}</h2>{{ ui.badge('Đang nhận' if is_on else 'Không nhận', 'xong' if is_on else 'nhap') }}</div>
+<form method="post" action="/viec-one-giao/cong-tac"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ cfg.version }}"><input type="hidden" name="kind" value="{{ k }}"><input type="hidden" name="on" value="{{ '0' if is_on else '1' }}">
+<button class="zta-sw{{ ' on' if is_on }}" role="switch" aria-checked="{{ 'true' if is_on else 'false' }}" aria-label="Nhận {{ label }} từ ONE"><span></span></button></form></div>
+<p class="hint">{{ why }}{% if k == 'targets' %} Tháng này {{ targets }} người đang dùng số ONE. <a href="/kpi/muc-tieu">Xem mục tiêu ›</a>{% endif %}</p>
+</section>{% endfor %}
+</div>
+
+<section class="card zta-limits">
+<form method="post" action="/viec-one-giao/gioi-han" class="zta-lim-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ cfg.version }}">
+<label><b>Tối đa tin ONE giao mỗi ngày</b><input name="daily_max" value="{{ cfg.daily_max }}" inputmode="numeric" maxlength="3" required></label>
+<button class="btn btn-ok">Lưu</button></form>
+<p class="hint">Hôm nay đã gửi {{ today }}/{{ cfg.daily_max }} tin ONE giao. Đủ số thì tin chờ bên ONE tới hôm sau. Số này tách khỏi giới hạn tin app tự gửi.</p>
+</section>
+
+<section class="card">
+<div class="zta-head"><div><h2>So hai nguồn, {{ days }} ngày gần nhất</h2></div></div>
+<div class="table-scroll"><table class="sales-report-table">
+<thead><tr><th>Nguồn</th><th class="num">Tin</th><th class="num">Khách</th><th class="num">Khách nhắn lại</th><th class="num">Khách mua hoặc gọi dịch vụ</th><th class="num">Tiền đơn hàng</th></tr></thead><tbody>
+{% for c in compare %}<tr>
+<th data-label="Nguồn">{{ c.label }}</th>
+<td class="num" data-label="Tin">{{ c.messages }}</td>
+<td class="num" data-label="Khách">{{ c.customers }}</td>
+<td class="num" data-label="Khách nhắn lại">{{ c.replied }}</td>
+<td class="num" data-label="Mua hoặc gọi dịch vụ">{{ c.back }}{% if c.percent is not none %} ({{ c.percent }}%){% endif %}</td>
+<td class="num" data-label="Tiền đơn hàng">{{ c.revenue|money }}đ</td>
+</tr>{% endfor %}</tbody></table></div>
+<p class="hint">Nhắn lại qua Zalo công ty trong {{ reply_days }} ngày, mua hoặc gọi dịch vụ trong {{ order_days }} ngày sau khi nhận tin. Khách nhận tin cả hai nguồn được tính ở cả hai dòng. Khách có thể mua vì lý do khác, nên chỉ dùng để so sánh. Tin mới gửi chưa đủ ngày thì số còn tăng.</p>
+</section>
+
+{{ ui.list_tabs(ltabs) }}
+<section class="card list-frame">
+{% if rows %}<div class="table-scroll"><table class="list-table lt-cards">
+<thead><tr><th>Lúc</th><th>Loại</th><th>Khách</th><th>Kết quả</th></tr></thead><tbody>
+{% for r in rows %}{% set st = shown(r) %}<tr>
+<td class="lt-first">{{ r.created_at|vn_date }} {{ r.created_at|vn_time }}</td>
+<td>{{ takes[group(r.kind)][0] }}</td>
+<td><b>{{ names.get(r.customer_code, '') }}</b><span class="lt-sub">{{ r.customer_code }}</span></td>
+<td>{{ ui.badge(st[0], st[1]) }}{% if r.error %}<span class="lt-sub">{{ r.error }}</span>{% endif %}</td>
+</tr>{% endfor %}</tbody></table></div>
+{% else %}{{ ui.empty('Chưa có tin nào ONE giao.') }}{% endif %}
+{{ ui.list_foot(page, 'tin') }}
+</section>
+</div>{% endblock %}

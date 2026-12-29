@@ -729,6 +729,8 @@ from .customer_ink import router as customer_ink_router  # noqa: E402
 router.include_router(customer_ink_router)
 from .zalo_oa import router as zalo_oa_router  # noqa: E402  Zalo OA + ZNS (TUẤN 11/12/2026)
 router.include_router(zalo_oa_router)
+from .viec_one_giao import router as viec_one_giao_router  # noqa: E402  Việc ONE giao (TUẤN 29/12/2026)
+router.include_router(viec_one_giao_router)
 from .customer_cleanup import router as customer_cleanup_router  # noqa: E402
 
 router.include_router(customer_cleanup_router)
