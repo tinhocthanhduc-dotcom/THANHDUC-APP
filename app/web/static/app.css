@@ -6344,6 +6344,62 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
   .cp-go label { flex: 1 1 100%; }
 }
 
+/* Báo cáo bán hàng có lãi theo sản phẩm (TUẤN 29/12/2026), tiền tố bch- */
+.bch-filter { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px; }
+.bch-filter .sales-report-presets { margin: 0; }
+.bch-dates { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.bch-dates label { display: grid; gap: 2px; font-size: .85rem; font-weight: 700; color: var(--muted); }
+.bch-dates input { width: auto; min-height: 44px; }
+.bch-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.bch-tile { display: grid; gap: 4px; align-content: start; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+.bch-tile > span:first-child { color: var(--muted); font-size: .85rem; font-weight: 700; }
+.bch-tile strong { font-size: clamp(1.2rem, 2vw, 1.5rem); line-height: 1.2; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bch-tile small { color: var(--muted); font-size: .8rem; }
+.bch-up { color: var(--ok); } .bch-down, .bch-neg { color: var(--bad); }
+.bch-meter { display: block; height: 8px; background: var(--tag); border-radius: 9px; overflow: hidden; }
+.bch-meter i { display: block; height: 100%; background: var(--ok-solid); }
+.bch-mid .bch-meter i, .bch-meter.bch-mid i { background: #f59e0b; }
+.bch-bad .bch-meter i, .bch-meter.bch-bad i { background: var(--bad-solid); }
+.bch-pct { display: inline-flex; align-items: center; gap: 8px; }
+.bch-pct .bch-meter { width: 64px; flex: none; }
+.bch-pct b { min-width: 48px; text-align: right; }
+.bch-ok b { color: var(--ok); } .bch-mid b { color: var(--warn); } .bch-bad b { color: var(--bad); }
+.bch-warn { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.bch-w { border-radius: 10px; padding: 8px 12px; font-size: .88rem; font-weight: 700; text-decoration: none; }
+.bch-w.bad { background: var(--bad-bg); color: var(--bad); } .bch-w.warn { background: var(--warn-bg); color: var(--warn); }
+.bch-frame .ltabs { overflow-x: auto; flex-wrap: nowrap; }
+.bch-frame .ltab { flex: none; white-space: nowrap; }
+.bch-body { padding: 12px 16px; min-width: 0; }
+.bch-body .sales-report-section { margin-top: 4px; }
+.bch-tools { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-bottom: 10px; }
+.bch-segs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bch-seg .btn { min-height: 40px; white-space: nowrap; }
+.bch-search input { min-width: 240px; min-height: 44px; }
+.bch-table td, .bch-table thead th + th, .bch-table tfoot td { text-align: right; white-space: nowrap; }
+.bch-table tbody th { min-width: 220px; }
+.bch-table tbody th small { display: block; color: var(--muted); font-weight: 400; }
+.bch-tag { display: inline-block; margin-left: 6px; font-size: .75rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); }
+.bch-products .chip-bad { margin-left: 6px; }
+.bch-exp th, .bch-exp td { color: var(--muted); font-weight: 600; }
+.bch-legend { margin: 10px 0 0; font-size: .85rem; }
+@media (max-width: 820px) {
+  .bch-table, .bch-table tbody, .bch-table tfoot, .bch-table tr { display: block; }
+  .bch-table thead { display: none; }
+  .bch-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; padding: 10px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 10px; }
+  .bch-table th, .bch-table td { display: block; border: 0; padding: 2px 0; text-align: left; white-space: normal; min-width: 0; }
+  .bch-table tr > th:first-child { grid-column: 1 / -1; min-width: 0; }
+  .bch-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: .75rem; }
+  .bch-table td:empty { display: none; }
+  .bch-table tfoot td, .bch-table tfoot th { text-align: left; }
+  .bch-pct .bch-meter { display: none; }
+  .bch-pct b { min-width: 0; text-align: left; }
+  .bch-tools, .bch-segs { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; }
+  .bch-seg { display: flex; overflow-x: auto; max-width: 100%; }
+  .bch-seg .btn { flex: 1 0 auto; }
+  .bch-segs:last-child { grid-template-columns: minmax(0, 1fr) auto; }
+  .bch-segs .btn { white-space: nowrap; }
+  .bch-tile { padding: 10px 12px; }
+  .bch-search input { min-width: 0; width: 100%; }
 /* Tủ hồ sơ công ty (TUẤN duyệt mẫu 29/12/2026). */
 .hs-page { display: grid; gap: 14px; }
 .hs-crumb { font-size: .85rem; color: var(--muted); }

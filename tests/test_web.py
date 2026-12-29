@@ -2452,11 +2452,14 @@ def test_b5_page_sections_presets_daily_totals_and_debt_details(client,db,b5_dat
     service_login(client,p['finance'])
     page=client.get('/bao-cao/ban-hang')
     assert page.status_code==200
-    for expected in ('Doanh thu theo ngày','Doanh thu theo nhân viên','Top 20 khách hàng','Tuổi nợ hiện tại',
-                     'Tỷ lệ báo giá thành đơn','3.260.000','Cộng','name="from" value="2026-10-01"',
+    # TUẤN 29/12/2026: mặc định tab Theo sản phẩm; bảng cũ chuyển vào tab.
+    for expected in ('Theo sản phẩm','% bù đắp chi phí','Doanh thu trước VAT','3.000.000','Cộng','name="from" value="2026-10-01"',
                      'name="to" value="2026-10-31"','Tháng trước','Hôm nay','Tháng này'):
         assert expected in page.text
-    assert 'không giới hạn theo khoảng doanh thu' in page.text
+    tabs=''.join(client.get(f'/bao-cao/ban-hang?tab={t}').text for t in ('ngay','nhan-vien','khach-hang','tuoi-no','bao-gia'))
+    for expected in ('Doanh thu theo ngày','Doanh thu theo nhân viên','Top 20 khách hàng','Tuổi nợ hiện tại','Tỷ lệ báo giá thành đơn','3.260.000'):
+        assert expected in tabs
+    assert 'không giới hạn theo khoảng doanh thu' in tabs
     detail=client.get('/bao-cao/ban-hang?from=2026-10-01&to=2026-10-31&nhom=8_30')
     assert detail.status_code==200 and a.number in detail.text and b.number in detail.text
     assert f'href="/don-ban/{a.id}#thu-tien"' in detail.text
@@ -2465,7 +2468,7 @@ def test_b5_page_sections_presets_daily_totals_and_debt_details(client,db,b5_dat
     assert 'name="from" value="2026-10-18"' in today.text and 'name="to" value="2026-10-18"' in today.text
     previous=client.get('/bao-cao/ban-hang?period=last_month')
     assert 'name="from" value="2026-09-01"' in previous.text and 'name="to" value="2026-09-30"' in previous.text
-    assert '3.260.000' in previous.text  # Tuổi nợ vẫn hiện đầy đủ nợ cũ, không phụ thuộc kỳ doanh thu.
+    assert '3.260.000' in client.get('/bao-cao/ban-hang?period=last_month&tab=tuoi-no').text  # Tuổi nợ vẫn hiện đầy đủ nợ cũ, không phụ thuộc kỳ doanh thu.
 
 
 def test_b5_sales_scope_in_page_every_csv_and_age_detail(client,db,b5_data):

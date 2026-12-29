@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 
 from . import sales_receipts, sales_orders
 from .errors import BusinessError
-from .models import Customer, Quote, SalesOrder, SalesReceipt, User, SalesDelivery, SalesReturn
-from .security import has_role
+from .models import (Customer, Product, Quote, SalesOrder, SalesOrderLine, SalesReceipt, User, SalesDelivery, SalesDeliveryLine,
+                     SalesReturn, SalesReturnLine)
+from .security import can_see_cost, has_role
 
 TZ = ZoneInfo('Asia/Ho_Chi_Minh')
 BUCKETS = {'0_7':'Chưa quá hạn / quá 1–7 ngày', '8_30':'Quá hạn 8–30 ngày', '31_60':'Quá hạn 31–60 ngày', 'over_60':'Quá hạn trên 60 ngày'}
@@ -54,7 +55,7 @@ def _rows(session, statement):
 
 def _money_rows(rows):
     for row in rows:
-        for key in ('orders','subtotal','vat_total','total','receivable','paid','pending','remaining'):
+        for key in ('orders','subtotal','vat_total','total','receivable','paid','pending','remaining','cost'):
             if key in row:
                 row[key] = int(row[key])
     return rows
@@ -62,8 +63,8 @@ def _money_rows(rows):
 
 def _events(user,start,end):
     sources=[]
-    for model,stamp,status,sign in ((SalesDelivery,SalesDelivery.delivered_at,'DA_GIAO',1),(SalesReturn,SalesReturn.returned_at,'DA_NHAN',-1)):
-        sources.append(select(model.order_id,SalesOrder.created_by,SalesOrder.customer_code,
+    for kind,model,stamp,status,sign in (('GH',SalesDelivery,SalesDelivery.delivered_at,'DA_GIAO',1),('TH',SalesReturn,SalesReturn.returned_at,'DA_NHAN',-1)):
+        sources.append(select(literal(kind).label('kind'),model.id.label('doc_id'),model.order_id,SalesOrder.created_by,SalesOrder.customer_code,
             cast(func.timezone('Asia/Ho_Chi_Minh',stamp),Date).label('day'),
             (sign*model.subtotal).label('subtotal'),(sign*model.vat_total).label('vat_total'),(sign*model.total).label('total')).join(
                 SalesOrder,SalesOrder.id==model.order_id).where(model.status==status,_scope(user,SalesOrder.created_by),*_window(stamp,start,end)))
@@ -75,26 +76,147 @@ def _money(events):
         *[func.coalesce(func.sum(events.c[k]),0).label(k) for k in ('subtotal','vat_total','total')])
 
 
+def _doc_costs(start,end):
+    """Giá vốn từng lần giao/trả (sổ kho) + chi phí phát sinh gắn đơn; cùng nguồn với Báo cáo mua hàng › Lãi gộp."""
+    from .purchase_reports import _margin_sources
+    _,costs=_margin_sources(start,end)
+    return costs
+
+
+def _with_cost(session,user,start,end,events,keys,labels,order_by,limit=None):
+    """Tổng doanh thu theo khóa, kèm giá vốn khi người xem được thấy giá vốn (TUẤN 29/12/2026)."""
+    if not can_see_cost(user):
+        stmt=select(*labels,*_money(events)).group_by(*keys).order_by(*order_by)
+        rows=_money_rows(_rows(session,stmt.limit(limit) if limit else stmt))
+        for r in rows:
+            r.update(cost=None,profit=None,rate=None)
+        return rows
+    costs=_doc_costs(start,end)
+    doc_cost=select(costs.c.kind,costs.c.id,func.sum(costs.c.cost).label('cost')).group_by(costs.c.kind,costs.c.id).subquery()
+    stmt=(select(*labels,*_money(events),func.coalesce(func.sum(doc_cost.c.cost),0).label('cost'))
+        .select_from(events).outerjoin(doc_cost,(doc_cost.c.kind==events.c.kind)&(doc_cost.c.id==events.c.doc_id))
+        .group_by(*keys).order_by(*order_by))
+    rows=_money_rows(_rows(session,stmt.limit(limit) if limit else stmt))
+    for r in rows:
+        _margin(r)
+    return rows
+
+
+def _margin(row,revenue='subtotal'):
+    row['profit']=row[revenue]-row['cost']
+    row['rate']=round(row['profit']*100/row[revenue],1) if row[revenue] else None
+    return row
+
+
 def daily(session: Session,user,start: date | None=None,end: date | None=None):
     start,end=date_range(start,end);events=_events(user,start,end)
-    return _money_rows(_rows(session,select(events.c.day,*_money(events)).group_by(events.c.day).order_by(events.c.day)))
+    return _with_cost(session,user,start,end,events,(events.c.day,),(events.c.day,),(events.c.day,))
 
 
 def totals(session: Session,user,start: date | None=None,end: date | None=None):
     start,end=date_range(start,end);events=_events(user,start,end)
-    return _money_rows(_rows(session,select(*_money(events))))[0]
+    return _with_cost(session,user,start,end,events,(),(),())[0]
 
 
 def by_employee(session: Session,user,start: date | None=None,end: date | None=None):
     start,end=date_range(start,end);events=_events(user,start,end)
-    return _money_rows(_rows(session,select(events.c.created_by.label('user_id'),User.full_name.label('name'),*_money(events)).join(
-        User,User.id==events.c.created_by).group_by(events.c.created_by,User.full_name).order_by(func.sum(events.c.total).desc(),events.c.created_by)))
+    named=select(events,User.full_name.label('name')).join(User,User.id==events.c.created_by).subquery()
+    return _with_cost(session,user,start,end,named,(named.c.created_by,named.c.name),(named.c.created_by.label('user_id'),named.c.name),
+        (func.sum(named.c.total).desc(),named.c.created_by))
 
 
 def by_customer(session: Session,user,start: date | None=None,end: date | None=None):
     start,end=date_range(start,end);events=_events(user,start,end)
-    return _money_rows(_rows(session,select(events.c.customer_code,Customer.name.label('name'),*_money(events)).join(
-        Customer,Customer.code==events.c.customer_code).group_by(events.c.customer_code,Customer.name).order_by(func.sum(events.c.total).desc(),events.c.customer_code).limit(20)))
+    named=select(events,Customer.name.label('name')).join(Customer,Customer.code==events.c.customer_code).subquery()
+    return _with_cost(session,user,start,end,named,(named.c.customer_code,named.c.name),(named.c.customer_code,named.c.name),
+        (func.sum(named.c.total).desc(),named.c.customer_code),limit=20)
+
+
+OTHER_LINES = 'Dòng ngoài danh mục (phí, công…)'
+
+
+def by_product(session: Session,user,start: date | None=None,end: date | None=None):
+    """Doanh thu, số lượng, giá vốn, lãi gộp và % bù đắp chi phí theo mã hàng (TUẤN 29/12/2026).
+    Doanh thu trước VAT = dòng giao trừ dòng trả; giá vốn = sổ kho của PX giao/PN trả. Chi phí phát sinh gắn đơn
+    không theo mã nên trả riêng (expenses). Người không được thấy giá vốn chỉ nhận SL + doanh thu."""
+    start,end=date_range(start,end);events=_events(user,start,end)
+    docs=select(events.c.kind,events.c.doc_id).subquery()
+    sold=(select(SalesOrderLine.product_code.label('code'),SalesDeliveryLine.qty.label('qty'),SalesDeliveryLine.amount.label('revenue'),
+                 literal(0).label('cost'))
+        .select_from(SalesDeliveryLine).join(SalesOrderLine,(SalesOrderLine.order_id==SalesDeliveryLine.order_id)&
+            (SalesOrderLine.line_no==SalesDeliveryLine.order_line_no))
+        .join(docs,(docs.c.kind=='GH')&(docs.c.doc_id==SalesDeliveryLine.delivery_id)))
+    returned=(select(SalesOrderLine.product_code,-SalesReturnLine.qty,-SalesReturnLine.amount,literal(0))
+        .select_from(SalesReturnLine).join(SalesOrderLine,(SalesOrderLine.order_id==SalesReturnLine.order_id)&
+            (SalesOrderLine.line_no==SalesReturnLine.order_line_no))
+        .join(docs,(docs.c.kind=='TH')&(docs.c.doc_id==SalesReturnLine.return_id)))
+    sources=[sold,returned]
+    expenses=None
+    if can_see_cost(user):
+        costs=_doc_costs(start,end)
+        sources.append(select(costs.c.product_code,literal(0),literal(0),costs.c.cost).join(
+            docs,(docs.c.kind==costs.c.kind)&(docs.c.doc_id==costs.c.id)).where(costs.c.product_code.is_not(None)))
+        expenses=int(_rows(session,select(func.coalesce(func.sum(costs.c.cost),0).label('v')).select_from(costs).join(
+            docs,(docs.c.kind==costs.c.kind)&(docs.c.doc_id==costs.c.id)).where(costs.c.product_code.is_(None)))[0]['v'])
+    lines=union_all(*sources).subquery()
+    stmt=(select(lines.c.code,Product.name,Product.group_name,func.sum(lines.c.qty).label('qty'),
+                 func.sum(lines.c.revenue).label('revenue'),func.sum(lines.c.cost).label('cost'))
+        .select_from(lines).outerjoin(Product,Product.code==lines.c.code)
+        .group_by(lines.c.code,Product.name,Product.group_name))
+    rows=[]
+    for r in _rows(session,stmt):
+        qty=r['qty'] or Decimal(0)
+        row=dict(code=r['code'],name=r['name'] if r['code'] else OTHER_LINES,group=(r['group_name'] or 'Chưa xếp nhóm') if r['code'] else OTHER_LINES,
+                 qty=int(qty) if qty==int(qty) else qty,revenue=int(r['revenue'] or 0),cost=None,profit=None,rate=None,zero_cost=False)
+        if expenses is not None:
+            row['cost']=int(r['cost'] or 0)
+            _margin(row,'revenue')
+            row['zero_cost']=bool(r['code'] and qty>0 and row['cost']==0 and row['revenue']>0)
+        if row['revenue'] or row['cost'] or qty:
+            rows.append(row)
+    return dict(rows=rows,expenses=expenses)
+
+
+def product_summary(data):
+    """Tổng, số mã bán lỗ / giá vốn 0 và tỷ trọng góp vào tổng lãi; tính trên mọi dòng (không phân trang)."""
+    rows=data['rows'];show=data['expenses'] is not None
+    total=dict(qty=sum(r['qty'] for r in rows if r['code']),revenue=sum(r['revenue'] for r in rows),cost=None,profit=None,rate=None)
+    if show:
+        total['cost']=sum(r['cost'] for r in rows)+data['expenses']
+        _margin(total,'revenue')
+        for r in rows:
+            r['share']=round(r['profit']*100/total['profit'],1) if total['profit'] else None
+    loss=[r for r in rows if show and r['code'] and r['profit']<0]
+    zero=[r for r in rows if r['zero_cost']]
+    return dict(total=total,loss=len(loss),loss_amount=sum(r['profit'] for r in loss),zero=len(zero))
+
+
+def by_product_group(rows):
+    groups={}
+    for r in rows:
+        g=groups.setdefault(r['group'],dict(code=None,name=r['group'],group=r['group'],qty=0,revenue=0,cost=None if r['cost'] is None else 0,
+                                            products=0,zero_cost=False,share=None))
+        g['qty']+=r['qty'] if r['code'] else 0;g['revenue']+=r['revenue'];g['products']+=1 if r['code'] else 0
+        g['zero_cost']=g['zero_cost'] or r['zero_cost']
+        if g['cost'] is not None:
+            g['cost']+=r['cost']
+            g['share']=(g['share'] or 0)+(r.get('share') or 0)
+    out=list(groups.values())
+    for g in out:
+        if g['cost'] is not None:
+            _margin(g,'revenue');g['share']=round(g['share'],1)
+        else:
+            g.update(profit=None,rate=None)
+    return out
+
+
+def previous_range(start: date,end: date):
+    """Kỳ liền trước cùng độ dài; trọn tháng thì so với trọn tháng trước."""
+    if start.day==1 and end==start.replace(day=monthrange(start.year,start.month)[1]):
+        last=start-timedelta(days=1)
+        return last.replace(day=1),last
+    days=(end-start).days+1
+    return start-timedelta(days=days),start-timedelta(days=1)
 
 
 def _debts(user,as_of):

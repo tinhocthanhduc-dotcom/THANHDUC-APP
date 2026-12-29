@@ -19,6 +19,10 @@ def report_people(db,make_user,monkeypatch,configured_finance):
     return {k:make_user('report.'+k,role) for k,role in [('a','sales'),('b','sales'),('finance','finance')]}
 
 
+def _base(row):
+    return {k:v for k,v in row.items() if k not in ('cost','profit','rate')}
+
+
 def order(db,p,n,**changes):
     data=dict(number=f'DB-26-{n:05}',customer_code='KTD-000001',created_by=p['a'].id,
               status='DA_GIAO',created_at=datetime.fromisoformat('2026-10-01T09:00:00+07:00'),
@@ -59,9 +63,12 @@ def test_daily_sql_totals_statuses_and_period(db,report_people):
     order(db,p,6,delivered_at=datetime.fromisoformat('2026-09-30T23:59:59+07:00'))
     order(db,p,7,delivered_at=datetime.fromisoformat('2026-11-01T00:00:00+07:00'))
     rows=svc.daily(db,p['finance'],date(2026,10,1),date(2026,10,31))
-    assert rows==[dict(day=date(2026,10,1),orders=2,subtotal=300000,vat_total=26000,total=326000),
+    assert [_base(r) for r in rows]==[dict(day=date(2026,10,1),orders=2,subtotal=300000,vat_total=26000,total=326000),
                   dict(day=date(2026,10,2),orders=1,subtotal=300000,vat_total=24000,total=324000)]
-    assert svc.totals(db,p['finance'])==dict(orders=3,subtotal=600000,vat_total=50000,total=650000)
+    assert _base(svc.totals(db,p['finance']))==dict(orders=3,subtotal=600000,vat_total=50000,total=650000)
+    # Dòng không mã hàng, chưa xuất kho: giá vốn 0, lãi = doanh thu trước VAT (kế toán/GĐ mới có số này).
+    assert svc.totals(db,p['finance'])['cost']==0 and svc.totals(db,p['finance'])['profit']==600000
+    assert svc.totals(db,p['a'])['cost'] is None and svc.daily(db,p['a'])[0]['profit'] is None
     assert all(isinstance(r['total'],int) for r in rows)
 
 
@@ -173,7 +180,7 @@ def test_all_queries_work_in_read_only_transaction_and_no_orm_order_loads(db,eng
             svc.aging_orders(session,p['finance'],'8_30');svc.quote_conversion(session,p['finance'])
         finally:
             event.remove(engine,'before_cursor_execute',capture)
-    assert not loaded and len(sql)==7 and all(s.lstrip().upper().startswith('SELECT') for s in sql)
+    assert not loaded and len(sql)==7 and all(s.lstrip().upper().startswith(('SELECT','WITH')) and 'INSERT' not in s.upper() and 'UPDATE ' not in s.upper() for s in sql)
     assert sum('GROUP BY' in s for s in sql)>=5
     assert db.query(AuditLog).count()==before
 
