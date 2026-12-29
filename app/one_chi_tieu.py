@@ -7,8 +7,8 @@ viên bán hàng") cho tháng này và tháng sau, rồi ghi vào ô "Doanh thu 
 Mục tiêu KPI, đứng tên tài khoản hệ thống "Nhân viên AI".
 - Ghép người theo mã người bán: ONE nhận mã nhân viên của app (id tài khoản người tạo đơn) qua /one/v1/orders và
   dùng chính mã đó làm seller_code. Mã không khớp nhân viên kinh doanh đang làm trong tháng thì bỏ qua (ghi log).
-- Tháng đã có số ONE ghi thì các ô doanh thu riêng từng người của tháng đó khóa sửa tay (kpi.one_locked); chỉ tiêu chung
-  và các chỉ số khác vẫn sửa trong app như cũ. Hoa hồng, lương vẫn tính ở app từ số thực của app.
+- Số ONE chỉ là đề xuất (TUẤN 29/12/2026): ô giám đốc đã nhập thì ONE không ghi đè; ô mang số ONE vẫn sửa được trong app
+  (nhãn "ONE đề xuất", kpi.one_suggested), sửa rồi thì ONE thôi cập nhật ô đó. Hoa hồng, lương vẫn tính ở app từ số thực của app.
 - Số giống số đang có thì không ghi lại (không tăng phiên bản, không ghi nhật ký).
 - Tắt: thiếu TD_ONE_URL / TD_ONE_OUTBOX_KEY, hoặc TD_ONE_CHI_TIEU=false.
 """
@@ -78,8 +78,8 @@ def apply(session, month, items, now=None) -> int:
         row = rows.get(uid)
         if row is None and value == 0:
             continue  # ONE rút người chưa từng có ô: không tạo ô 0
-        if row is not None and row.target == value and row.set_by == actor.id:
-            continue
+        if row is not None and (row.set_by != actor.id or row.target == value):
+            continue  # ô người nhập: không ghi đè; ô ONE cùng số: không ghi lại
         before = {'target': str(row.target), 'version': row.version} if row else None
         if row is None:
             row = KpiTarget(month=month, user_id=uid, metric_key=METRIC)

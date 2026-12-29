@@ -6,7 +6,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from .. import zalo_bot as bot
-from .. import zalo_cong
+from .. import one_outbox, zalo_cong
 from ..config import get_settings
 from ..errors import BusinessError
 from .. import zalo_hop_thu as svc
@@ -49,7 +49,7 @@ def page(request: Request, q: str = '', loc: str = 'tat-ca', chat: str = '', tra
                   chats=chats, p=p, current=current, messages=messages, pm=pm, side=side, when=_when, gui=gui,
                   waiting=svc.waiting(session, [c.id for c in shown]), names=svc.customers(session, shown),
                   send_states=STATUS, kind_labels=bot.KIND_LABELS, max_text=bot.MAX_TEXT, director=svc.is_director(user), draft=draft, ai=ai,
-                  files=files, file_url=bot.file_url, gate=gate, gate_log=gate_log, tasks=zalo_cong.TASKS, decisions=zalo_cong.DECISIONS)
+                  files=files, file_url=bot.file_url, one_ids=one_outbox.given_ids(session, [m.id for m in messages]), gate=gate, gate_log=gate_log, tasks=zalo_cong.TASKS, decisions=zalo_cong.DECISIONS)
 
 
 @router.post(PATH + '/{chat_pk}/tra-loi')

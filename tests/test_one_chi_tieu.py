@@ -2,7 +2,6 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-import pytest
 from sqlalchemy import select
 
 from app import kpi as svc
@@ -40,21 +39,21 @@ def test_ghi_chi_tieu_one_dung_nguoi_bo_dong_sai(db, p):
     assert len(logs) == 2 and all(log.after['source'] == 'ONE' for log in logs)
 
 
-def test_thang_co_so_one_thi_khoa_o_doanh_thu_rieng(db, p):
+def test_giam_doc_sua_duoc_o_one_va_one_khong_ghi_de(db, p):
+    """TUẤN 29/12/2026: ô luôn sửa được trong app; ô người nhập thì ONE không ghi đè."""
     gd, sales = p['director'], p['sales'].id
-    # Chưa có số ONE: sửa tay như cũ.
-    assert not svc.one_locked(db, MONTH)
-    svc.save_targets(db, gd, MONTH, [change('kd_doanh_thu', 1_000_000, sales)])
-    assert not svc.one_locked(db, MONTH)  # ô giám đốc đặt không khóa tháng (chỉ ô đứng tên Nhân viên AI)
     oc.apply(db, MONTH, [item(sales, 6_250_000)])
-    assert svc.one_locked(db, MONTH) and not svc.one_locked(db, date(2026, 10, 1))
+    assert svc.one_suggested(db, MONTH) == {sales} and svc.one_suggested(db, date(2026, 10, 1)) == set()
     row = target(db, sales)
-    err('ONE_TARGET', svc.save_targets, db, gd, MONTH, [change('kd_doanh_thu', 5, sales, row.version)])
-    # Form gửi lại ô khóa với số cũ: bỏ qua; mục tiêu chung và chỉ số khác vẫn lưu.
-    svc.save_targets(db, gd, MONTH, [change('kd_doanh_thu', 6_250_000, sales, row.version),
-                                    change('kd_doanh_thu', 2_000_000), change('kd_tien_thu', 3_000_000, sales)])
-    assert target(db, sales).target == Decimal(6_250_000)
-    assert target(db, None).target == Decimal(2_000_000) and target(db, sales, 'kd_tien_thu').target == 3_000_000
+    # Lưu cả bảng mà không đổi số ONE: vẫn là số ONE, ONE còn cập nhật được.
+    svc.save_targets(db, gd, MONTH, [change('kd_doanh_thu', 6_250_000, sales, row.version), change('kd_tien_thu', 3_000_000, sales)])
+    assert svc.one_suggested(db, MONTH) == {sales} and target(db, sales, 'kd_tien_thu').target == 3_000_000
+    assert oc.apply(db, MONTH, [item(sales, 7_000_000)]) == 1
+    db.refresh(row)
+    svc.save_targets(db, gd, MONTH, [change('kd_doanh_thu', 5_000_000, sales, row.version)])
+    assert svc.one_suggested(db, MONTH) == set()
+    assert oc.apply(db, MONTH, [item(sales, 9_000_000)]) == 0 and target(db, sales).target == 5_000_000
+    assert oc.apply(db, MONTH, [item(sales, 0)]) == 0 and target(db, sales).target == 5_000_000
 
 
 def test_one_rut_nguoi_chi_tieu_0_thi_khong_tinh_dat(db, p):
@@ -62,19 +61,10 @@ def test_one_rut_nguoi_chi_tieu_0_thi_khong_tinh_dat(db, p):
     assert oc.apply(db, MONTH, [item(sales, 0)]) == 0 and target(db, sales) is None  # chưa có ô: không tạo ô 0
     svc.save_targets(db, gd, MONTH, [change('kd_doanh_thu', 2_000_000)])  # mục tiêu chung
     oc.apply(db, MONTH, [item(sales, 6_250_000)])
-    assert oc.apply(db, MONTH, [item(sales, 0)]) == 1 and target(db, sales).target == 0  # rút: ô về 0, vẫn khóa
+    assert oc.apply(db, MONTH, [item(sales, 0)]) == 1 and target(db, sales).target == 0  # rút: ô về 0
     goals = svc.targets(db, MONTH)
     assert svc.target_for(goals, sales, 'kd_doanh_thu') is None  # không "đạt 200%", không lấy mục tiêu chung
     assert svc.target_for(goals, p['director'].id, 'kd_doanh_thu') == Decimal(2_000_000)
-
-
-def test_chep_thang_truoc_khong_de_o_one(db, p):
-    gd, sales = p['director'], p['sales'].id
-    prev = date(2026, 10, 1)
-    svc.save_targets(db, gd, prev, [change('kd_doanh_thu', 9, sales), change('kd_tien_thu', 8, sales)])
-    oc.apply(db, MONTH, [item(sales, 6_250_000)])
-    svc.save_targets(db, gd, MONTH, [], copy=True)
-    assert target(db, sales).target == Decimal(6_250_000) and target(db, sales, 'kd_tien_thu').target == 8
 
 
 def test_run_once_hoi_thang_nay_va_thang_sau_khoa_thieu_quyen_cho_1_gio(db, p, monkeypatch):
@@ -102,9 +92,18 @@ def test_run_once_hoi_thang_nay_va_thang_sau_khoa_thieu_quyen_cho_1_gio(db, p, m
     assert not oc.enabled() and oc.run_once(db, now) == 0
 
 
-def test_trang_muc_tieu_hien_o_one_khong_sua(client, db, p):
-    oc.apply(db, MONTH, [item(p['sales'].id, 6_250_000)])
+def test_chep_thang_truoc_giu_o_da_co(db, p):
+    gd, sales = p['director'], p['sales'].id
+    svc.save_targets(db, gd, date(2026, 10, 1), [change('kd_doanh_thu', 9, sales), change('kd_tien_thu', 8, sales)])
+    oc.apply(db, MONTH, [item(sales, 6_250_000)])
+    svc.save_targets(db, gd, MONTH, [], copy=True)
+    assert target(db, sales).target == Decimal(6_250_000) and target(db, sales, 'kd_tien_thu').target == 8
+
+
+def test_trang_muc_tieu_o_one_sua_duoc_va_co_nhan(client, db, p):
     web_login(client, p['director'])
+    assert 'ONE đề xuất' not in client.get('/kpi/muc-tieu?thang=2026-11').text
+    oc.apply(db, MONTH, [item(p['sales'].id, 6_250_000)])
     html = client.get('/kpi/muc-tieu?thang=2026-11').text
-    assert 'data-kpi-one' in html and f"target:{p['sales'].id}:kd_doanh_thu" not in html
-    assert f"target:{p['sales'].id}:kd_tien_thu" in html and 'target:common:kd_doanh_thu' in html
+    assert 'data-kpi-one' in html and html.count('<small class="kt-sub">ONE đề xuất</small>') == 1
+    assert f"name=\"target:{p['sales'].id}:kd_doanh_thu\"" in html

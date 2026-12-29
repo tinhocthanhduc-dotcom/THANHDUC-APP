@@ -64,7 +64,7 @@ công tắc, mặc định tắt; chỉ gửi việc xảy ra **sau** lúc bật
   (`batch_id` trống, `kind`, `order_id`/`ticket_id`, chỉ mục duy nhất mỗi việc một tin mỗi loại). Không móc vào luồng chốt đơn hay
   phiếu, nên Zalo lỗi không chặn gì.
 - Khách thử / ngừng dùng / không có di động / số chặn / "ngừng nhận" → tin **Bỏ qua** kèm lý do. Hỏi thăm giữ luật 1 tin/7 ngày
-  (tính cả đợt duyệt tay và tin ONE) và công tắc Tin gửi đi của ONE.
+  (tính cả đợt duyệt tay và tin ONE).
 - Gửi 8:00–20:00; giới hạn tin/ngày (mặc định 50, quá thì nhắn giám đốc một lần/ngày). Tin chờ quá 3 ngày thì bỏ.
 - Lỗi token / ví / mẫu → dừng tự gửi (`auto_paused`), nhắn giám đốc qua Zalo Bot một lần; giám đốc bấm **Gửi tiếp** (kết nối lại
   OA cũng tự gửi tiếp). Tắt công tắc thì tin đang chờ của mẫu đó thành Bỏ qua.
@@ -74,28 +74,13 @@ công tắc, mặc định tắt; chỉ gửi việc xảy ra **sau** lúc bật
 
 Quay lại: `alembic downgrade 0128` (xóa nhật ký tin tự gửi, bỏ cột mới; tin đã gửi vẫn ở phía Zalo).
 
-## Nối Office AI ONE (TUẤN 16/12/2026, migration 0130)
+## Office AI ONE (từ 29/12/2026)
+App tự chọn khách, tự gửi, không hỏi ONE. Đã nối ONE thì app chỉ **báo số** qua `sent-log` (loại tin, mã khách, đã gửi/lỗi/bị chặn).
+- Hỏi thăm sau sửa: phiếu hoàn thành 2–3 ngày trước (tự gửi) hoặc 2–7 ngày (đợt duyệt tay), **mỗi khách tối đa 1 lần/90 ngày**
+  (`FOLLOWUP_DAYS`; trước 29/12 ONE giữ luật này).
+- Muốn dừng một loại tin: tắt ở Zalo OA › Tin tự gửi. Tắt ở ONE không còn tác dụng với app.
+- Cột `zns_messages.one_ref`, `one_reported_at` (0130) giữ lại để báo nốt các lượt ONE giao trước 29/12.
 
-Chỉ có hiệu lực khi app đã nối ONE và ONE quyết (`one_outbox.one_decides()`: `TD_ONE_QUYET_NHAC=true` + `TD_ONE_URL` + khóa).
-Chưa nối thì mọi thứ như mục trên.
-
-- **Hỏi thăm sau sửa: ONE chọn khách.** ONE (ONE-164, `review_asks` kênh zns) giữ luật: phiếu hoàn thành 2–7 ngày, mỗi khách
-  tối đa 1 lần/90 ngày, ≤30/ngày, không trùng khách nhân viên vừa xin đánh giá Google. App gọi `POST /ext/v1/followups/take`
-  (trong giờ gửi, khi công tắc Hỏi thăm ở app đang bật; đợt duyệt tay cũng lấy từ đây), lưu mã lượt vào `zns_messages.one_ref`,
-  gửi như thường, rồi báo `POST /ext/v1/followups/{id}/result`: `sent` / `failed` / `blocked` / `no_phone` / `dropped`.
-  Khách app không gửi được (không có di động, số chặn, đã có tin 7 ngày, phiếu không có) báo ONE ngay. ONE giao lại lượt đã xếp
-  thì app không gửi lần hai. Báo lỗi mạng thì vòng nền báo lại (`one_reported_at` trống). Tin trong đợt chờ duyệt chỉ báo khi
-  đợt xong hoặc bị bỏ.
-- **Công tắc Tin gửi đi của ONE cho cả 3 mẫu**: Xác nhận đơn = `zns_order_confirm`, Báo sửa xong = `zns_repair_done`, Hỏi thăm =
-  `zns_followup`. Tắt ở ONE → tin giữ Chờ (quá 3 ngày tự bỏ); không hỏi được ONE → không gửi tin cho khách. Gửi xong / lỗi báo
-  ONE qua `sent-log`.
-- Cần ONE bản có migration 089 (ONE-164) trước, nếu không ONE không biết `zns_order_confirm` → xác nhận đơn bị giữ.
-
-Quay lại: `alembic downgrade 0129` (bỏ `one_ref`, `one_reported_at`; lượt ONE chưa báo tự hết hạn bên ONE).
-
-## Tin kẹt khi không hỏi được ONE (TUẤN 24/12/2026)
-- Ngày 24/12, từ khoảng 10:59 đến 18:00 app không hỏi được ONE, nên tin xác nhận đơn và hỏi thăm bị giữ lại rồi gửi dồn. Nay:
-- **Xác nhận đơn** (`zns_order_confirm`, tin giao dịch) vẫn gửi khi không hỏi được ONE. Tin này chỉ bị giữ khi anh chủ động tắt công
-  tắc ở ONE. Báo sửa xong và hỏi thăm vẫn giữ lại như cũ.
-- Tin tự gửi nằm Chờ quá **30 phút** trong giờ gửi thì app nhắn giám đốc qua Zalo Bot, mỗi lần kẹt chỉ nhắn một lần (mốc theo tin
-  kẹt lâu nhất), kèm lý do ghi ở tin.
+## Tin kẹt quá 30 phút (TUẤN 24/12/2026)
+Tin tự gửi nằm Chờ quá **30 phút** trong giờ gửi thì app nhắn giám đốc qua Zalo Bot, mỗi lần kẹt chỉ nhắn một lần (mốc theo tin kẹt
+lâu nhất), kèm lý do ghi ở tin.
