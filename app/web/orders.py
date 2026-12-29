@@ -163,7 +163,7 @@ def _form(request,session,data=None,order=None,error=None,code='',status=200,act
                   exp=_expense_ctx(session,request.state.user,order,action_form if action=='expense' else None,error if action=='expense' else None,code) if viewing else None,
                   order_summary=svc.summaries(session,[order]).get(order.id) if order else None,deliveries=shipments,delivery_state=delivery_state,
                   can_void_delivery=has_role(request.state.user,'director'),
-                  can_close=bool(order and (has_role(request.state.user,'director') or (has_role(request.state.user,'sales') and order.created_by==request.state.user.id))),o=order,d=data,statuses=STATUSES,vat_rates=VAT_RATES,
+                  can_close=bool(order and (has_role(request.state.user,'director') or (has_role(request.state.user,'sales') and request.state.user.id in (order.created_by,order.seller_id)))),o=order,d=data,statuses=STATUSES,vat_rates=VAT_RATES,
                   line_errors=picked.line_errors(data['lines'],error,code,stock_values=stock_values if order is None or order.status=='NHAP' else None), customer_card=card, customer_name=customer.name if customer else '',source=source,
                   reservations=reservations,
                   stock_values=stock_values,
@@ -187,6 +187,13 @@ def _quick_sale_ctx(request,session,order,data,customer,stock_values,warehouses,
     live=order is None or order.status=='NHAP'
     done=request.query_params.get('xong','')
     # Khách lẻ chung + nguồn khách tự điền (TUẤN duyệt 29/12/2026).
+    # Người bán trên đơn (TUẤN duyệt 29/12/2026).
+    me=request.state.user.id
+    out['sellers']=svc.sellers(session)
+    picked_seller=str(data.get('seller_id') or '')
+    out['seller_current']=int(picked_seller) if picked_seller.isdigit() and int(picked_seller)>0 else (svc.seller_of(order) if order is not None else me)
+    seller_user=session.get(User,svc.seller_of(order)) if order is not None else None
+    out['seller_name']=seller_user.full_name if seller_user else ''
     out['walk_in']=bool(customer is not None and customer.is_walk_in)
     out['returning']=bool(live and customer is not None and not customer.is_walk_in and svc.returning_customer(session,customer.code,order.id if order is not None else None))
     if live and customer is not None and not customer.is_walk_in:
@@ -199,7 +206,8 @@ def _quick_sale_ctx(request,session,order,data,customer,stock_values,warehouses,
         found={l.get('product_code'):session.get(Product,l.get('product_code')) for l in data['lines'] if l.get('kind','HANG')=='HANG' and l.get('product_code')}
         found={code:p for code,p in found.items() if p is not None}
         last=picked.last_prices(session,data.get('customer_code'),list(found.values()))
-        out['review_hints']={i:dict(sale=int(found[l['product_code']].sale_price or 0),last_price=last.get(l['product_code'],{}).get('price'),last_qty=last.get(l['product_code'],{}).get('qty'))
+        _,ws=picked.wholesale_prices(session,data.get('customer_code'),list(found.values()))  # khách sỉ: bảng soát so với giá sỉ
+        out['review_hints']={i:dict(sale=ws.get(l['product_code'],int(found[l['product_code']].sale_price or 0)),last_price=last.get(l['product_code'],{}).get('price'),last_qty=last.get(l['product_code'],{}).get('qty'))
                              for i,l in enumerate(data['lines']) if l.get('product_code') in found}
     if order is not None and order.status=='NHAP' and not error:
         src=svc.reorder_source(session,order)
@@ -268,7 +276,7 @@ def _raw(form):
         line.update(kind=str(form.get(f'kind_{i}','HANG')),warehouse_code=str(form.get(f'warehouse_{i}','')),is_gift=form.get(f'gift_{i}')=='1',
                     vat_rate=str(form.get(f'vat_{i}',str(vat_now()))))
         lines.append(line)
-    return dict(customer_code=str(form.get('customer_code','')),contact_name=str(form.get('contact_name','')),
+    return dict(customer_code=str(form.get('customer_code','')),contact_name=str(form.get('contact_name','')),seller_id=str(form.get('seller_id','')),
                 delivery_address=str(form.get('delivery_address','')),note=str(form.get('note','')),promised_date=str(form.get('promised_date','')),
                 version=str(form.get('version','')),lines=lines,fulfillment=str(form.get('fulfillment','TAI_QUAY')),
                 payment_term=str(form.get('payment_term','TRA_NGAY')),due_days=str(form.get('due_days','30')),deposit_amount=str(form.get('deposit_amount','')),**_pricing_raw(form),**lead.raw(form,order=True),**_ship_raw(form))
@@ -287,7 +295,8 @@ def _body(data):
         if line.get('kind','HANG')=='HANG' and line['product_code'].strip() and not re.fullmatch(r'[0-9]+',line['qty'].strip()):
             raise BusinessError('BAD_QTY',f'Số lượng dòng {i} phải là số nguyên.')
         lines.append({**{k:v for k,v in line.items() if k!='counter_serials'},'serials':parse_serials(line.get('counter_serials','')) if line.get('kind','HANG')=='HANG' else [],'qty':line['qty'].replace(',','.'),'unit_price':int(price.replace('.','')) if price else None,'vat_rate':vat})
-    return dict(contact_name=data['contact_name'],delivery_address=data['delivery_address'],note=data['note'],lines=lines,
+    seller=str(data.get('seller_id') or '')
+    return dict(contact_name=data['contact_name'],delivery_address=data['delivery_address'],note=data['note'],lines=lines,**({'seller_id':int(seller)} if seller.isdigit() and int(seller)>0 else {}),
                 promised_date=data.get('promised_date') or None,fulfillment=data.get('fulfillment','TAI_QUAY'),
                 payment_term=data.get('payment_term','TRA_NGAY'),due_days=data.get('due_days','30'),
                 deposit_amount=_deposit(data.get('deposit_amount','')),**_pricing_body(data),
@@ -357,7 +366,7 @@ def listing(request: Request,q: str='',status: str='',phan: int=0,
         error,code,http_status=_error(exc)
     nguoi = int(nguoi) if nguoi.isdigit() else 0  # ô "Mọi người lập" gửi nguoi= rỗng
     if nguoi:  # Lọc hiển thị theo người lập; chỉ đọc.
-        rows=[r for r in rows if r.created_by==nguoi]
+        rows=[r for r in rows if svc.seller_of(r)==nguoi or r.created_by==nguoi]
     # Phân trang: tổng tiền tính trên toàn bộ đơn đã lọc, chỉ tra cứu phụ cho các đơn của trang đang xem.
     query=dict(q=q,status=status,fulfillment=fulfillment,nguoi=nguoi or '',overdue='1' if overdue else '',holding='1' if holding else '',
                **{'from':from_date,'to':to_date})
@@ -370,7 +379,7 @@ def listing(request: Request,q: str='',status: str='',phan: int=0,
     for ccode,phone in session.execute(select(CustomerPhone.customer_code,CustomerPhone.phone).where(CustomerPhone.customer_code.in_(codes))
                                        .order_by(CustomerPhone.is_contact,CustomerPhone.phone)):
         phones.setdefault(ccode,phone)
-    makers=dict(session.execute(select(User.id,User.full_name).where(User.id.in_({r.created_by for r in rows}))).all())
+    makers=dict(session.execute(select(User.id,User.full_name).where(User.id.in_({r.created_by for r in rows}|{svc.seller_of(r) for r in rows}))).all())
     quote_numbers=dict(session.execute(select(Quote.id,Quote.number).where(Quote.id.in_({r.quote_id for r in rows if r.quote_id})))
                        .all())
     extra=dict(phones=phones,makers=makers,quote_numbers=quote_numbers,vn=ZoneInfo('Asia/Ho_Chi_Minh'),nguoi=nguoi,page=page,sums=sums)
@@ -383,7 +392,7 @@ def listing(request: Request,q: str='',status: str='',phan: int=0,
                                                        SalesOrder.promised_date<svc._today()))
         month=session.execute(select(func.count(),func.coalesce(func.sum(SalesOrder.total),0)).where(SalesOrder.status!='DA_HUY',
             SalesOrder.created_at>=func.date_trunc('month',func.timezone('Asia/Ho_Chi_Minh',func.now())).op('AT TIME ZONE')('Asia/Ho_Chi_Minh'))).one()
-        staff=session.execute(select(User.id,User.full_name).where(User.id.in_(select(SalesOrder.created_by).distinct()))
+        staff=session.execute(select(User.id,User.full_name).where(User.id.in_(select(func.coalesce(SalesOrder.seller_id,SalesOrder.created_by)).distinct()))
                               .order_by(User.full_name)).all()
         extra.update(stats=dict(counts=counts,total=sum(counts.values()),waiting=waiting[0],waiting_sum=waiting[1],late=late,
                                 month=month[0],month_sum=month[1]),staff=staff)
@@ -408,7 +417,8 @@ def ship_to_box(request: Request,customer_code: str='',user: User=Depends(order_
 @router.get('/don-ban/tim-hang')
 def pick_product(request: Request,q: str='',customer_code: str='',warehouse: str='',user: User=Depends(order_user),session: Session=Depends(get_session)):
     rows=products.search(session,q[:200],active_only=True,limit=20)
-    return render(request,'don_ban_chon.jinja',kind='product',rows=rows,liquidation_warehouses=pending_liquidation.choices(session,[p.code for p in rows]),last_prices=picked.last_prices(session,customer_code,rows),warehouse=warehouse,availability=stock_reservations.picker(session,rows,warehouse))
+    return render(request,'don_ban_chon.jinja',kind='product',rows=rows,liquidation_warehouses=pending_liquidation.choices(session,[p.code for p in rows]),last_prices=picked.last_prices(session,customer_code,rows),warehouse=warehouse,availability=stock_reservations.picker(session,rows,warehouse),
+                  **dict(zip(('ws_customer','ws'),picked.wholesale_prices(session,customer_code[:16],rows))))
 
 
 @router.get('/don-ban/san-pham')
@@ -417,6 +427,7 @@ def browse_products(request: Request,q: str='',nhom: str='',customer_code: str='
     rows=products.search(session,q[:200],active_only=True,limit=40,group=nhom[:100])
     warehouse=warehouse[:50]
     return render(request,'don_ban_san_pham.jinja',rows=rows,last_prices=picked.last_prices(session,customer_code[:50],rows),
+                  **dict(zip(('ws_customer','ws'),picked.wholesale_prices(session,customer_code[:16],rows))),
                   availability=stock_reservations.picker(session,rows,warehouse),warehouse=warehouse,liquidation_warehouses=pending_liquidation.choices(session,[p.code for p in rows]))
 
 
@@ -727,6 +738,9 @@ def action(request: Request,order_id: int,action: str,form=Depends(checked_form)
             if not date_first and promised!=order.promised_date:
                 order=svc.set_promised_date(session,user,order_id,promised,order.version)
             svc.change_delivery_info(session,user,order_id,order.version,str(form.get('contact_name','')),str(form.get('delivery_address','')),str(form.get('note','')),_ship_to(form))
+        elif action=='seller':
+            raw_seller=str(form.get('seller_id',''))
+            svc.set_seller(session,user,order_id,version,int(raw_seller) if raw_seller.isdigit() else None)
         elif action=='lead':
             svc.change_lead(session,user,order_id,version,OrderLeadIn(**lead.raw(form,order=True)))
         elif action=='reopen':

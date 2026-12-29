@@ -6519,3 +6519,6 @@ form[data-walk-in] label:has(> input[name="payment_term"]:not([value="TRA_NGAY"]
 .q-reject{flex:1 1 220px}.q-reject[open]{flex-basis:100%}.q-reject>summary{display:inline-flex;list-style:none;color:var(--bad,#b91c1c);border-color:var(--bad,#b91c1c)}
 .q-reject>summary::-webkit-details-marker{display:none}.q-reject form{margin-top:8px}
 .qr-box{margin:12px 0}.qr-box.qr-bad{border-color:var(--bad,#b91c1c)}
+
+/* Đợt 5 Bán hàng (TUẤN duyệt 29/12/2026): ô Người bán trên đơn */
+.seller-pick{margin-top:10px}.seller-seg{flex-wrap:wrap}.seller-seg label{flex:1 1 120px}.seller-seg span{padding:8px 10px}

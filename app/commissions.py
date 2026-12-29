@@ -170,7 +170,9 @@ def _draft_query(month):
          join service_tickets t on t.id=x.ticket_id
          window w as (partition by x.source,x.user_id,t.customer_code,(x.at at time zone 'Asia/Ho_Chi_Minh')::date)),
     sources as (
-      select 'DON_BAN'::text source,'KINH_DOANH'::text target,o.created_by user_id,o.id order_id,null::bigint ticket_id,null::bigint production_id,null::bigint delivery_id,1::integer units,
+      -- TUẤN duyệt 29/12/2026: hoa hồng kinh doanh tính cho Người bán trên đơn (lập hộ) với đơn lập từ 01/01/2027; đơn trước đó giữ theo người lập.
+      select 'DON_BAN'::text source,'KINH_DOANH'::text target,
+        case when o.created_at>=timestamptz '2027-01-01 00:00:00+07' then coalesce(o.seller_id,o.created_by) else o.created_by end user_id,o.id order_id,null::bigint ticket_id,null::bigint production_id,null::bigint delivery_id,1::integer units,
         o.number,(o.created_at at time zone 'Asia/Ho_Chi_Minh')::date source_day,null::text service_kind,
         coalesce(m.base,0) base,coalesce(m.receivable,0) receivable,coalesce(paid.paid,0) paid,false free,
         (o.status='DA_HUY' or exists(select 1 from pending_dispositions x join sales_deliveries g on g.id=x.delivery_id

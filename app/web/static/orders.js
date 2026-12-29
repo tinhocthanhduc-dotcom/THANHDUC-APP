@@ -110,8 +110,11 @@
       var price=row.querySelector('[name=unit_price]');
       // Giá niêm yết / lần trước là giá chưa VAT; gia-vat.js cộng VAT khi đơn chọn "Đã gồm VAT".
       var shown=function(raw){ return window.tdShownPrice ? window.tdShownPrice(row,raw) : String(raw||'').replace(/\B(?=(\d{3})+(?!\d))/g,'.'); };
-      if (!price.dataset.userTyped) price.value=shown(button.dataset.lastPrice || button.dataset.price);
-      row.querySelector('[data-last-price-hint]').textContent=button.dataset.lastPrice ? 'Giá lần trước '+button.dataset.lastDate+': '+shown(button.dataset.lastPrice) : '';
+      // Khách sỉ (TUẤN duyệt 29/12/2026): mã có giá sỉ thì điền giá sỉ, ưu tiên hơn giá lần trước; mã chưa có thì dùng như cũ và nhắc.
+      var wholesale=button.dataset.wholesale==='1';
+      if (!price.dataset.userTyped) price.value=shown(wholesale ? button.dataset.price : (button.dataset.lastPrice || button.dataset.price));
+      var last=button.dataset.lastPrice ? 'Giá lần trước '+button.dataset.lastDate+': '+shown(button.dataset.lastPrice) : '';
+      row.querySelector('[data-last-price-hint]').textContent=wholesale ? 'Giá sỉ · giá lẻ '+shown(button.dataset.retail)+(last ? ' · '+last : '') : (button.dataset.noWholesale==='1' ? 'Chưa có giá sỉ, dùng giá lẻ'+(last ? ' · '+last : '') : last);
   }
 
   // Bản 2: VAT từng dòng chỉ hiện mức đang chọn, bấm để đổi vòng; SĐT khách tự điền khi chọn khách.

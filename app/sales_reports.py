@@ -62,12 +62,14 @@ def _money_rows(rows):
 
 
 def _events(user,start,end):
+    # Người bán trên đơn (TUẤN duyệt 29/12/2026): đơn lập hộ tính cho người bán; cột vẫn tên created_by để các bảng cũ dùng lại.
+    seller=func.coalesce(SalesOrder.seller_id,SalesOrder.created_by)
     sources=[]
     for kind,model,stamp,status,sign in (('GH',SalesDelivery,SalesDelivery.delivered_at,'DA_GIAO',1),('TH',SalesReturn,SalesReturn.returned_at,'DA_NHAN',-1)):
-        sources.append(select(literal(kind).label('kind'),model.id.label('doc_id'),model.order_id,SalesOrder.created_by,SalesOrder.customer_code,
+        sources.append(select(literal(kind).label('kind'),model.id.label('doc_id'),model.order_id,seller.label('created_by'),SalesOrder.customer_code,
             cast(func.timezone('Asia/Ho_Chi_Minh',stamp),Date).label('day'),
             (sign*model.subtotal).label('subtotal'),(sign*model.vat_total).label('vat_total'),(sign*model.total).label('total')).join(
-                SalesOrder,SalesOrder.id==model.order_id).where(model.status==status,_scope(user,SalesOrder.created_by),*_window(stamp,start,end)))
+                SalesOrder,SalesOrder.id==model.order_id).where(model.status==status,_scope(user,seller),*_window(stamp,start,end)))
     return union_all(*sources).subquery()
 
 

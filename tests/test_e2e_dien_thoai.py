@@ -253,3 +253,35 @@ def test_ban_khach_le_va_hoi_nguon_khach_tren_dien_thoai(db, people, phone):  # 
     db.expire_all()
     order = db.query(SalesOrder).one()
     assert order.customer_code == 'KTD-000001' and order.lead_source == 'CUA_HANG'
+
+
+def test_khach_si_tu_dien_gia_si_va_chon_nguoi_ban_tren_dien_thoai(db, people, phone):  # noqa: F811
+    """Đợt 5 (TUẤN duyệt 29/12/2026): giám đốc lập hộ, bấm tên người bán; khách sỉ thì đơn giá tự lấy giá sỉ của mã hàng."""
+    from app import products
+    from app.models import Product, SalesOrder
+    from app.schemas import ProductPatch
+    from test_giam_sua_don_sau_chot import wholesale
+    from test_stock_reservations import stock
+    p = people
+    stock(db, p, 5)
+    item = db.get(Product, 'TD-0001')
+    products.update(db, p['director'], 'TD-0001', ProductPatch(version=item.version, wholesale_price=150000))
+    wholesale(db, p)
+
+    login(phone, p['director'], PASSWORD, '/don-ban/moi?customer_code=KTD-000001')
+    no_side_scroll(phone)
+    # Ô Người bán: mặc định là người đang lập, bấm tên nhân viên để lập hộ.
+    seller = phone.locator(f'[data-seller-pick] label:has(input[value="{p["sales"].id}"])')
+    seller.click()
+    assert phone.locator('[data-seller-pick] input:checked').input_value() == str(p['sales'].id)
+    find = phone.locator('[data-browse-q]')
+    find.fill('TD-0001')
+    phone.wait_for_selector('[data-browse-list] [data-browse-add][data-wholesale="1"]')
+    phone.locator('[data-browse-list] [data-browse-add]').first.click()
+    phone.wait_for_selector('[data-order-lines] [data-order-line]')
+    line = phone.locator('[data-order-lines] [data-order-line]').first
+    assert line.locator('[name=unit_price]').input_value() == '150.000'
+    assert 'Giá sỉ' in line.locator('[data-last-price-hint]').inner_text()
+    no_side_scroll(phone)
+    phone.screenshot(path='/tmp/d5-form.png', full_page=True)
+    assert db.query(SalesOrder).count() == 0

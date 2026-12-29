@@ -796,6 +796,7 @@ def _product_from_form(form) -> dict:
         "group_name": str(form.get("group_name", "")),
         "unit": str(form.get("unit", "")).strip() or "cái",
         "sale_price": _digits(form.get("sale_price")),
+        "wholesale_price": _digits(form.get("wholesale_price")),
         **({"warranty_months": int(str(form.get("warranty_months") or "0")) if re.fullmatch(r"[0-9]+", str(form.get("warranty_months") or "0")) else form.get("warranty_months")} if "warranty_months" in form else {}),
         **({"track_serial": str(form.get("track_serial") or "") == "1"} if "track_serial_shown" in form else {}),
     }
@@ -817,7 +818,7 @@ def product_list(
 def product_new(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
     if not has_role(user, *product_svc.WRITERS):
         raise BusinessError("FORBIDDEN", "Chỉ Kho được tạo mã hàng.", status=403)
-    p = {"code": product_svc.suggest_code(session), "name": "", "group_name": "", "unit": "cái", "sale_price": 0, "active": True, "version": 0}
+    p = {"code": product_svc.suggest_code(session), "name": "", "group_name": "", "unit": "cái", "sale_price": 0, "wholesale_price": 0, "active": True, "version": 0}
     return _product_form(request, user, session, p, is_new=True, error=None)
 
 
@@ -829,6 +830,7 @@ def product_create(request: Request, form=Depends(checked_form), session: Sessio
     data = {"code": str(form.get("code", "")).strip().upper(), **_product_from_form(form)}
     if not has_role(user, "director"):
         data["sale_price"] = 0  # giá bán do giám đốc đặt
+        data["wholesale_price"] = 0
     try:
         p = product_svc.create(session, user, ProductIn(**data))
     except ValidationError as exc:
@@ -852,6 +854,7 @@ def product_update(request: Request, code: str, form=Depends(checked_form), sess
     data = {**_product_from_form(form), "active": form.get("active") == "1"}
     if not has_role(user, "director"):
         data.pop("sale_price")  # ô giá chỉ đọc, giám đốc sửa
+        data.pop("wholesale_price")
     shown = {**product_svc.snapshot(product_svc.load(session, code)), **data, "version": _digits(form.get("version"))}
     try:
         p = product_svc.update(session, user, code, ProductPatch(version=_digits(form.get("version")), **data))

@@ -2,7 +2,7 @@
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 from sqlalchemy import select
-from ..models import SalesOrder, SalesOrderLine
+from ..models import Customer, SalesOrder, SalesOrderLine
 from ..security import has_role
 
 
@@ -23,6 +23,14 @@ def customer_cards(session, user, customers):
         limit=c.credit_limit, can_debt=permitted,
         # Hạn nợ theo khách (TUẤN 11/11/2026): màn đơn bán tự chọn Công nợ N ngày khi chọn khách được nợ.
         term='CONG_NO' if c.allow_debt else 'TRA_NGAY', due_days=c.due_days) for c in customers}
+
+
+def wholesale_prices(session, customer_code, products):
+    """Giá sỉ một mức (TUẤN duyệt 29/12/2026). Trả về (khách có phải khách sỉ, {mã: giá sỉ chưa VAT}); mã chưa có giá sỉ không nằm trong dict."""
+    customer = session.get(Customer, customer_code) if customer_code else None
+    if customer is None or not customer.is_wholesale:
+        return False, {}
+    return True, {p.code: int(p.wholesale_price) for p in products if p is not None and int(p.wholesale_price or 0) > 0}
 
 
 def last_prices(session, customer_code, products):

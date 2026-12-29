@@ -174,6 +174,18 @@ def test_sales_rule_uses_order_creation_day_and_negative_margin_zero(db,people):
     assert len(rows(db))==1
 
 
+def test_sales_commission_goes_to_seller_for_orders_from_2027_not_before(db,people,monkeypatch):
+    """TUẤN duyệt 29/12/2026: đơn lập hộ từ 01/01/2027 tính hoa hồng cho Người bán; đơn lập trước đó giữ theo người lập."""
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(),'commission_start',date(2026,12,1))
+    p=people;rule(db,p,effective_from='2026-12-01')
+    o,g=order(db,p);o.created_by=p['director'].id;o.seller_id=p['sales'].id;db.commit();receipt(db,p,o,2160000)
+    old,g=order(db,p,'OLD',day='2026-12-31T23:50');old.created_by=p['director'].id;old.seller_id=p['sales'].id;db.commit()
+    receipt(db,p,old,2160000)
+    got={r['number']:(r['user_id'],r['amount']) for r in rows(db)}
+    assert got=={'DB1':(p['sales'].id,100000),'OLD':(p['director'].id,100000)}
+
+
 def test_lock_guards_and_adjustments_append_only(db,people):
     p=people;p['clock']['at']=stamp('2027-02-05T08:00')
     err('THANG_CHUA_QUA',svc.lock,db,p['director'],FEB)

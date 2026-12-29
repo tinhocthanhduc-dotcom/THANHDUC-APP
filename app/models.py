@@ -151,6 +151,7 @@ class Product(Base):
         CheckConstraint('warranty_months between 0 and 60', name='ck_products_warranty_months'),
         CheckConstraint("code ~ '^TD-[0-9]{4,}$' or code = 'MAY-CU-CARE'", name="ck_products_code"),
         CheckConstraint("sale_price >= 0", name="ck_products_price"),
+        CheckConstraint("wholesale_price >= 0", name="ck_products_wholesale_price"),
         Index("ix_products_search", "search_text", postgresql_using="gin", postgresql_ops={"search_text": "gin_trgm_ops"}),
         Index("ix_products_updated_at", "updated_at", "code"),  # 0126 cổng ONE đọc tăng dần
     )
@@ -163,6 +164,8 @@ class Product(Base):
     # Theo dõi serial từng cái (máy in): bắt serial khi giao/nhận kho sản xuất, mỗi serial một Thiết bị. Hộp mực có bảo hành nhưng không serial.
     track_serial: Mapped[bool] = mapped_column(Boolean, default=False, server_default='false')
     sale_price: Mapped[int] = mapped_column(BigInteger, default=0)
+    # Giá sỉ một mức, chưa VAT (TUẤN duyệt 29/12/2026, migration 0147): 0 = chưa có, khách sỉ mua theo giá lẻ.
+    wholesale_price: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text('0'))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_test: Mapped[bool] = mapped_column(Boolean, default=False)
     search_text: Mapped[str] = mapped_column(Text, default="")
@@ -844,6 +847,8 @@ class SalesOrder(Base):
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     delivered_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    # Người bán (TUẤN duyệt 29/12/2026, migration 0147): lập hộ thì khác người lập; trống = người lập. Hoa hồng, báo cáo tính theo người này.
+    seller_id: Mapped[int | None] = mapped_column(ForeignKey('users.id', name='fk_sales_orders_seller_id'))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # 0106 Nguồn khách cho Growth OS (không bắt buộc) + giờ sửa cuối để Growth OS đọc lại.
     lead_source: Mapped[str | None] = mapped_column(String(16))
