@@ -86,7 +86,8 @@ def test_quick_quote_print_note_follows_rate(client, db, make_user):
     boss = make_user('vat.hgnote', 'director')
     fuser, feed = setup_book(db, boss)
     # Mẫu giám đốc đã lưu có chữ 8% cố định.
-    qq.save_template(db, boss, FormData([('title', 'BÁO GIÁ SỬA MÁY IN'), ('days', '7'), ('term', 'Giá gồm VAT 8%, giảm 8% cho khách quen.'),
+    qq.save_template(db, boss, FormData([('title', 'BÁO GIÁ SỬA MÁY IN'), ('days', '7'), ('subtitle', 'Giá có vat 8%'),
+                                         ('level_1', 'Đã gồm Vat 8%'), ('term', 'Giá gồm VAT 8%, giảm 8% cho khách quen.'),
                                          ('table_note', 'Đơn vị: đồng, đã bao gồm thuế GTGT 8%.')]))
     o = qq.parse_options(FormData([('cap_sid', str(fuser.id)), ('cap', f'{fuser.id}:1')]))
     kw = dict(model_name='Canon LBP 2900', symptoms=['Kẹt giấy'], place='CUA_HANG', options=o)
@@ -96,4 +97,5 @@ def test_quick_quote_print_note_follows_rate(client, db, make_user):
     assert 'thuế GTGT 8%' in qq.row_template(old)['table_note']  # đã gửi: giữ thuế lúc gửi
     new = qq.row_template(qq.create(db, boss, **kw))
     assert new['table_note'] == 'Đơn vị: đồng, đã bao gồm thuế GTGT 10%.'
+    assert new['subtitle'] == 'Giá có vat 10%' and new['levels']['1'] == 'Đã gồm Vat 10%'
     assert new['terms'] == ['Giá gồm VAT 10%, giảm 8% cho khách quen.']  # chỉ đổi số đi liền chữ thuế

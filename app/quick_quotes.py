@@ -778,7 +778,7 @@ def _merge_template(data: dict | None, legacy: bool = False) -> dict:
 
 def _with_rate(text: str, rate: int) -> str:
     """Số % ngay sau chữ GTGT/VAT trong mẫu đã lưu theo thuế suất hiện tại ("thuế GTGT 8%" → "thuế GTGT 10%")."""
-    return re.sub(r'\b(GTGT|VAT)(\s*:?\s*)\d+\s*%', rf'\g<1>\g<2>{rate}%', text)
+    return re.sub(r'\b(GTGT|VAT)(\s*:?\s*)\d+\s*%', rf'\g<1>\g<2>{rate}%', text, flags=re.I)
 
 
 def template(session: Session) -> dict:
@@ -792,7 +792,8 @@ def template(session: Session) -> dict:
         data = {}
     t = _merge_template(data if isinstance(data, dict) else {})
     rate = vat_now(session)
-    return dict(t, table_note=_with_rate(t['table_note'], rate), terms=[_with_rate(x, rate) for x in t['terms']])
+    return dict(t, subtitle=_with_rate(t['subtitle'], rate), table_note=_with_rate(t['table_note'], rate),
+                terms=[_with_rate(x, rate) for x in t['terms']], levels={k: _with_rate(v, rate) for k, v in t['levels'].items()})
 
 
 def row_template(row: QuickQuote) -> dict:
