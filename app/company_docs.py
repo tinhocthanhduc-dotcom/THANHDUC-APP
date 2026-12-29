@@ -170,7 +170,7 @@ def expiry_state(doc: CompanyDocument, today: date) -> str:
 
 def documents_stmt(user: User, *, folder_code: str | None = None, q: str = '', status: str = 'DANG_DUNG',
                    year: int | None = None, expiry: str = '', today: date | None = None):
-    """Câu chọn hồ sơ theo quyền và bộ lọc. expiry: 'sap_het' | 'het_han' | '' (cần today)."""
+    """Câu chọn hồ sơ theo quyền và bộ lọc. expiry: 'sap_het' | 'het_han' | 'can_gia_han' | '' (cần today)."""
     stmt = select(CompanyDocument).join(CompanyDocFolder).where(_visible(user), CompanyDocument.is_test.is_(False))
     if folder_code:
         stmt = stmt.where(CompanyDocFolder.code == str(folder_code))
@@ -182,6 +182,8 @@ def documents_stmt(user: User, *, folder_code: str | None = None, q: str = '', s
         stmt = stmt.where(CompanyDocument.status == 'DANG_DUNG', CompanyDocument.expiry_date.is_not(None))
         if expiry == 'het_han':
             stmt = stmt.where(CompanyDocument.expiry_date < today)
+        elif expiry == 'can_gia_han':  # đã hết hạn hoặc sắp hết hạn
+            stmt = stmt.where(CompanyDocument.expiry_date - today <= CompanyDocument.remind_before_days)
         elif expiry == 'sap_het':
             stmt = stmt.where(CompanyDocument.expiry_date >= today,
                               CompanyDocument.expiry_date - today <= CompanyDocument.remind_before_days)
@@ -451,3 +453,77 @@ def open_file(session: Session, user: User, file_id: int, *, download: bool = Fa
                  str(f.id), None, {'document_id': f.document_id, 'name': f.original_name})
     session.commit()
     return path, f, inline
+
+
+# ---------- Số đếm cho màn hình (PR 2) ----------
+
+
+def _count(session: Session, stmt) -> int:
+    return session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+
+
+def folder_stats(session: Session, user: User, today: date) -> dict[str, dict]:
+    """{mã tủ: {dang_dung, sap_het, het_han}} trên hồ sơ người dùng được xem."""
+    rows = session.execute(select(CompanyDocFolder.code, CompanyDocument.expiry_date, CompanyDocument.remind_before_days)
+                           .join(CompanyDocFolder).where(_visible(user), CompanyDocument.is_test.is_(False),
+                                                         CompanyDocument.status == 'DANG_DUNG')).all()
+    out: dict[str, dict] = {}
+    for code, expiry, remind in rows:
+        s = out.setdefault(code, dict(dang_dung=0, sap_het=0, het_han=0))
+        s['dang_dung'] += 1
+        if expiry is not None:
+            if expiry < today:
+                s['het_han'] += 1
+            elif (expiry - today).days <= remind:
+                s['sap_het'] += 1
+    return out
+
+
+def expiring(session: Session, user: User, today: date, limit: int = 8) -> tuple[list, int]:
+    """Hồ sơ đã hết hạn hoặc sắp hết hạn, gần hạn nhất trước: (dòng đầu, tổng số)."""
+    stmt = documents_stmt(user, expiry='can_gia_han', today=today)
+    rows = session.execute(stmt.add_columns(CompanyDocFolder).order_by(CompanyDocument.expiry_date, CompanyDocument.id).limit(limit)).all()
+    return list(rows), _count(session, stmt)
+
+
+def tab_counts(session: Session, user: User, folder_code: str | None, today: date, q: str = '', year: int | None = None) -> dict:
+    base = dict(folder_code=folder_code, q=q, year=year, today=today)
+    return dict(dang_dung=_count(session, documents_stmt(user, **base)),
+                sap_het=_count(session, documents_stmt(user, expiry='sap_het', **base)),
+                het_han=_count(session, documents_stmt(user, expiry='het_han', **base)),
+                luu_tru=_count(session, documents_stmt(user, status='LUU_TRU', **base)))
+
+
+def years(session: Session, user: User, folder_code: str | None) -> list[int]:
+    stmt = documents_stmt(user, folder_code=folder_code, status='').subquery()
+    year = func.extract('year', func.coalesce(stmt.c.issued_date, func.date(stmt.c.created_at)))
+    return [int(y) for y in session.scalars(select(year).distinct().order_by(year.desc())) if y is not None]
+
+
+def files_by_doc(session: Session, doc_ids: list[int]) -> dict[int, list[CompanyDocumentFile]]:
+    """Tệp đang dùng của các hồ sơ (đã lọc quyền ở bước chọn hồ sơ), để hiện cột Tệp."""
+    out: dict[int, list] = {i: [] for i in doc_ids}
+    if doc_ids:
+        for f in session.scalars(select(CompanyDocumentFile).where(CompanyDocumentFile.document_id.in_(doc_ids),
+                                                                   CompanyDocumentFile.is_current.is_(True))
+                                 .order_by(CompanyDocumentFile.file_role, CompanyDocumentFile.id)):
+            out[f.document_id].append(f)
+    return out
+
+
+def view_log(session: Session, user: User, doc: CompanyDocument, limit: int = 20) -> list:
+    """Ai đã xem / tải tệp của hồ sơ: chỉ giám đốc thấy."""
+    if not _is_director(user):
+        return []
+    from .models import AuditLog
+    ids = [str(i) for i in session.scalars(select(CompanyDocumentFile.id).where(CompanyDocumentFile.document_id == doc.id))]
+    if not ids:
+        return []
+    return list(session.execute(select(AuditLog, User.full_name).outerjoin(User, User.id == AuditLog.user_id)
+                                .where(AuditLog.entity == 'company_document_file', AuditLog.entity_id.in_(ids),
+                                       AuditLog.action.in_(('company_doc.view', 'company_doc.download')))
+                                .order_by(AuditLog.id.desc()).limit(limit)).all())
+
+
+def can_set_wide(user: User) -> bool:
+    return _is_director(user)
