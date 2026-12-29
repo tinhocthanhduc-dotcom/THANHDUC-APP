@@ -235,7 +235,7 @@ def _specs(user, today, now, session=None):
         add('quotes_accepted','Báo giá đã đồng ý · chưa tạo đơn',accepted.order_by(accepted_at,Quote.id),'quote','/bao-gia')
         add('quotes_open', 'Báo giá chờ kết quả', q.order_by(Quote.created_at, Quote.id), 'quote', '/bao-gia')
         orders = docs(SalesOrder, Customer.name).join(Customer, Customer.code==SalesOrder.customer_code)
-        if not director:orders=orders.where(SalesOrder.created_by==user.id)
+        if not director:orders=orders.where(func.coalesce(SalesOrder.seller_id,SalesOrder.created_by)==user.id)
         add('orders_cancel_requested', 'Thợ đề nghị hủy đơn', orders.where(SalesOrder.status=='DA_CHOT',last_fail=='DE_NGHI_HUY')
             .order_by(SalesOrder.id), 'order', '/don-ban')
         add('orders_draft', 'Đơn nháp chưa chốt', orders.where(SalesOrder.status=='NHAP').order_by(SalesOrder.created_at, SalesOrder.id), 'order', '/don-ban')
@@ -244,7 +244,7 @@ def _specs(user, today, now, session=None):
         deposit_gap=func.least(SalesOrder.deposit_amount,SalesOrder.total-sales_orders.returned_total_sql())-(func.coalesce(SalesOrder.receivable,0)-_available(SalesOrder))
         deposits=docs(SalesOrder,Customer.name,deposit_gap).join(Customer,Customer.code==SalesOrder.customer_code).where(
             SalesOrder.payment_term=='DAT_COC',SalesOrder.status.in_(('DA_CHOT','GIAO_MOT_PHAN','DA_GIAO')),deposit_gap>0)
-        if not director:deposits=deposits.where(SalesOrder.created_by==user.id)
+        if not director:deposits=deposits.where(func.coalesce(SalesOrder.seller_id,SalesOrder.created_by)==user.id)
         add('orders_deposit','Chưa thu cọc',deposits.order_by(SalesOrder.confirmed_at,SalesOrder.id),'order','/don-ban')
         rejected = select(SalesReceipt.id, SalesReceipt.number, SalesReceipt.status, Customer.name.label('customer'),
             SalesReceipt.amount, literal(False).label('overdue'), SalesReceipt.order_id, SalesReceipt.ticket_id,
@@ -262,8 +262,8 @@ def _specs(user, today, now, session=None):
         # Đơn chỉ có dòng không lấy hàng kho vẫn hiện cho mọi thủ kho.
         in_kho=or_(line_kho(SalesOrderLine.warehouse_code.in_(kho)),~line_kho())
         waiting = docs(SalesOrder, Customer.name).join(Customer, Customer.code==SalesOrder.customer_code).where(SalesOrder.status.in_(('DA_CHOT','GIAO_MOT_PHAN')))
-        if not director and not has_role(user, 'warehouse'):waiting=waiting.where(SalesOrder.created_by==user.id)
-        if kho:waiting=waiting.where(or_(SalesOrder.created_by==user.id,in_kho))
+        if not director and not has_role(user, 'warehouse'):waiting=waiting.where(func.coalesce(SalesOrder.seller_id,SalesOrder.created_by)==user.id)
+        if kho:waiting=waiting.where(or_(func.coalesce(SalesOrder.seller_id,SalesOrder.created_by)==user.id,in_kho))
         # Đợt 6: thủ kho thấy đơn hẹn sớm nhất trước.
         waiting = waiting.order_by(SalesOrder.promised_date.asc().nulls_last(), SalesOrder.confirmed_at, SalesOrder.id) if has_role(user, 'warehouse') else waiting.order_by(SalesOrder.confirmed_at, SalesOrder.id)
         add('orders_waiting', 'Đơn đã chốt · chờ giao hàng', waiting, 'warehouse_order' if has_role(user,'warehouse') else 'order', '/don-ban')
@@ -271,8 +271,8 @@ def _specs(user, today, now, session=None):
             SalesOrder.fulfillment=='KHACH_LAY_SAU',SalesOrder.status.in_(('DA_CHOT','GIAO_MOT_PHAN')),
             # Đơn cũ trống ngày hẹn: nhắc khi đã chốt quá PICKUP_NO_DATE_DAYS ngày (TUẤN 10/12/2026).
             or_(SalesOrder.promised_date<today,and_(SalesOrder.promised_date.is_(None),SalesOrder.confirmed_at<now-timedelta(days=PICKUP_NO_DATE_DAYS))))
-        if not director and not has_role(user,'warehouse'):pickups=pickups.where(SalesOrder.created_by==user.id)
-        if kho:pickups=pickups.where(or_(SalesOrder.created_by==user.id,in_kho))
+        if not director and not has_role(user,'warehouse'):pickups=pickups.where(func.coalesce(SalesOrder.seller_id,SalesOrder.created_by)==user.id)
+        if kho:pickups=pickups.where(or_(func.coalesce(SalesOrder.seller_id,SalesOrder.created_by)==user.id,in_kho))
         add('orders_pickup_late','Khách hẹn lấy quá ngày',pickups.order_by(SalesOrder.promised_date.asc().nulls_first(),SalesOrder.id),'order','/don-ban')
     if has_role(user, 'warehouse'):
         requests = select(PartRequest.id, PartRequest.number, PartRequest.status, func.coalesce(Customer.name, 'Thợ xin mang theo').label('customer'),

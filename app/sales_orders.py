@@ -231,6 +231,48 @@ def _ship_to(session, user, order, body):
         order.delivery_site_id = body.delivery_site_id
 
 
+def sellers(session):
+    """Người có thể đứng tên Người bán: tài khoản chính đang dùng có vai trò kinh doanh hoặc giám đốc."""
+    from .models import User
+    from .nhan_vien_ao import SYSTEM_USERNAME
+    rows = session.scalars(select(User).where(User.active.is_(True), User.main_user_id.is_(None), User.username != SYSTEM_USERNAME)
+                           .order_by(User.full_name, User.id)).all()
+    return [u for u in rows if {'sales', 'director'} & set(u.roles or [])]
+
+
+def _seller(session, seller_id, fallback):
+    if seller_id is None or seller_id == fallback:
+        return fallback
+    if seller_id not in {u.id for u in sellers(session)}:
+        raise BusinessError('BAD_SELLER', 'Người bán phải là nhân viên kinh doanh hoặc giám đốc đang làm việc.')
+    return seller_id
+
+
+def seller_of(order):
+    return order.seller_id or order.created_by
+
+
+def set_seller(session: Session, user, order_id, version, seller_id):
+    """Đổi người bán sau khi chốt (TUẤN duyệt 29/12/2026): chỉ giám đốc, có nhật ký. Đơn nháp thì đổi ngay trên form."""
+    if not has_role(user, 'director'):
+        raise BusinessError('FORBIDDEN', 'Chỉ giám đốc được đổi người bán trên đơn đã chốt.', status=403)
+    with _transaction(session):
+        order = _load(session, order_id, lock=True)
+        _version(order, version)
+        if order.status == 'DA_HUY':
+            raise BusinessError('BAD_STATUS', 'Đơn đã hủy, không đổi người bán.', status=409)
+        new = _seller(session, seller_id, order.created_by)
+        if new == seller_of(order):
+            return order
+        from .models import User
+        before = snapshot(order)
+        old_name, new_name = (session.get(User, i).full_name for i in (seller_of(order), new))
+        order.seller_id = new
+        order.version += 1
+        _record(session, user, order, 'seller', before, f'Đổi người bán: {old_name} → {new_name}')
+    return order
+
+
 def _new(session, user, body, quote_id=None, action='create'):
     from .pending_liquidation import check_fulfillment
     check_fulfillment(session,body)
@@ -245,7 +287,8 @@ def _new(session, user, body, quote_id=None, action='create'):
     order = SalesOrder(number=next_number(session, 'DB', _today()), customer_code=body.customer_code,
                        quote_id=quote_id, contact_name=body.contact_name, promised_date=body.promised_date,
                        delivery_address=customer.address if body.delivery_address is None else body.delivery_address,
-                       note=body.note, status='NHAP', cancel_reason='', created_by=user.id, lines=lines,
+                       note=body.note, status='NHAP', cancel_reason='', created_by=user.id,
+                       seller_id=_seller(session, getattr(body, 'seller_id', None), user.id), lines=lines,
                        price_includes_vat=body.price_includes_vat,discount_amount=body.discount_amount,
                        **quotes.lead_values(body, ORDER_LEAD_FIELDS))
     quotes._totals(order)
@@ -324,6 +367,8 @@ def update_in_tx(session: Session, user, order_id, body: SalesOrderUpdate):
             setattr(order, field, value)
     if 'promised_date' in body.model_fields_set:
         order.promised_date = body.promised_date
+    if body.seller_id is not None:
+        order.seller_id = _seller(session, body.seller_id, order.created_by)
     _ship_to(session, user, order, body)
     quotes.apply_lead(order, body, ORDER_LEAD_FIELDS)
     order.version += 1
@@ -633,7 +678,7 @@ def deliver_in_tx(session, user, order_id, version, lines=None, receiver_name=''
 def close_remaining(session, user, order_id, reason, version):
     with _transaction(session):
         order = _load(session,order_id,lock=True)
-        if not (has_role(user,'director') or (has_role(user,'sales') and order.created_by==user.id)):
+        if not (has_role(user,'director') or (has_role(user,'sales') and user.id in (order.created_by,order.seller_id))):
             raise BusinessError('FORBIDDEN','Chỉ người lập đơn hoặc giám đốc được đóng phần còn lại.',status=403)
         _version(order,version)
         _status(order,('GIAO_MOT_PHAN',))

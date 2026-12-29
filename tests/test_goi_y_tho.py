@@ -75,8 +75,14 @@ def test_director_and_director_side_account_never_suggested(db, people, make_use
     assert boss.id not in ids and side.id not in ids and {p['phong'].id, p['a'].id} <= ids
 
 
-def test_previous_repairer_and_distance_count(db, people):
+def test_previous_repairer_and_distance_count(db, people, monkeypatch):
     p = people
+    # Đóng băng giờ lúc 10:00 Việt Nam hôm nay: chuyến "20 phút trước" phải cùng ngày, nếu không test đỏ khi chạy quanh 0 giờ.
+    from datetime import datetime, time
+    from zoneinfo import ZoneInfo
+    vn = ZoneInfo('Asia/Ho_Chi_Minh')
+    fixed = datetime.combine(service_tickets._now().astimezone(vn).date(), time(10, 0), vn)
+    monkeypatch.setattr(service_tickets, '_now', lambda: fixed)
     old = new_ticket(db, p)
     service_tickets.assign(db, p['dispatcher'], old.id, p['phong'].id, old.version)
     db.execute(text("UPDATE service_tickets SET status='HOAN_THANH', repaired_by=:u WHERE id=:id"), dict(u=p['phong'].id, id=old.id))

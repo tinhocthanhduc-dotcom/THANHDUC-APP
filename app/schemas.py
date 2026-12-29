@@ -218,6 +218,7 @@ class ProductIn(BaseModel):
     warranty_months: int = Field(default=0, ge=0, le=60, strict=True)
     track_serial: bool = False
     sale_price: int = Field(default=0, ge=0)
+    wholesale_price: int = Field(default=0, ge=0)
     is_test: bool = False
 
 
@@ -231,6 +232,7 @@ class ProductPatch(BaseModel):
     warranty_months: int | None = Field(default=None, ge=0, le=60, strict=True)
     track_serial: bool | None = None
     sale_price: int | None = Field(default=None, ge=0)
+    wholesale_price: int | None = Field(default=None, ge=0)
     active: bool | None = None
 
     @field_validator('warranty_months')
@@ -251,6 +253,7 @@ class ProductOut(BaseModel):
     warranty_months: int = 0
     track_serial: bool = False
     sale_price: int
+    wholesale_price: int = 0
     active: bool
     is_test: bool
     version: int
@@ -971,6 +974,8 @@ class SalesOrderIn(OrderLeadIn, SalesOrderTerms, OrderPricing, SalesOrderShipTo)
     lines: list[SalesOrderLineIn] = Field(default_factory=list, max_length=200)
     # Kèm hàng bán từ phiếu dịch vụ: nối sẵn đơn với phiếu cùng chuyến.
     service_ticket_id: int | None = Field(default=None, gt=0)
+    # Người bán khi lập hộ (TUẤN duyệt 29/12/2026); trống = người lập.
+    seller_id: int | None = Field(default=None, gt=0)
 
 
 class SalesOrderVersion(QuoteVersion):
@@ -1014,6 +1019,7 @@ class SalesOrderUpdate(OrderLeadIn, SalesOrderOptions, OrderPricing, SalesOrderS
     delivery_address: str | None = Field(default=None, max_length=2000)
     note: str | None = Field(default=None, max_length=4000)
     lines: list[SalesOrderLineIn] = Field(max_length=200)
+    seller_id: int | None = Field(default=None, gt=0)
 
 
 class SalesOrderLineOut(SalesOrderLineIn):
@@ -1032,6 +1038,7 @@ class SalesOrderOut(OrderLeadIn, SalesOrderTerms, OrderPricing):
     service_ticket_id: int | None = None
     credit_override_by: int | None
     credit_override_reason: str
+    seller_id: int | None = None
     model_config = ConfigDict(from_attributes=True)
     id: int
     number: str
