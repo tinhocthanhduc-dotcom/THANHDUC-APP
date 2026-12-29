@@ -158,6 +158,10 @@ ACCOUNT_GROUPS = (
         {'label': 'Ngày lễ', 'href': '/cham-cong/ngay-le', 'prefixes': ('/cham-cong/ngay-le',), 'roles': ('director',)},
         {'label': 'Tài khoản nhân viên', 'href': '/tai-khoan', 'prefixes': ('/tai-khoan',), 'roles': ('admin',)},
         {'label': 'Hạn mức duyệt', 'href': '/han-muc-duyet', 'prefixes': ('/han-muc-duyet',), 'roles': ('director',)},
+        # Tủ hồ sơ công ty (TUẤN duyệt thiết kế 29/12/2026): mọi vai vào được, quyền từng tủ/hồ sơ ở app/company_docs.py.
+        # PR 1 chỉ có cửa xem/tải tệp nên mục còn ẩn; PR 2 đưa lên menu quantri.
+        {'label': 'Tủ hồ sơ', 'href': '/ho-so-cong-ty', 'prefixes': ('/ho-so-cong-ty',),
+         'roles': ('sales','reception','dispatcher','warehouse','technician','finance','director','admin'), 'hidden': True},
         # C2 Sổ quy tắc (TUẤN duyệt mẫu 09/12/2026): giám đốc xem mọi luật đang chạy; nhân viên xem Quy tắc của tôi.
         {'label': 'Sổ quy tắc', 'href': '/so-quy-tac', 'prefixes': ('/so-quy-tac',), 'roles': ('director',)},
         {'label': 'Đội AI', 'href': '/doi-ai', 'prefixes': ('/doi-ai',), 'roles': ('director',)},

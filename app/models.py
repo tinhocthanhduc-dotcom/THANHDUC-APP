@@ -3278,3 +3278,82 @@ class InvoiceRequest(Base):
     is_test: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
     __mapper_args__ = {'version_id_col': version}
+
+
+class CompanyDocFolder(Base):
+    """0144 Tủ hồ sơ công ty (TUẤN duyệt thiết kế 29/12/2026): 9 tủ gốc 01–09 khớp thư mục HỒ SƠ CÔNG TY.
+    Quyền theo tủ nằm ở app/company_docs.py (FOLDER_RULES); default_access chỉ để hiển thị mức mặc định."""
+    __tablename__ = 'company_doc_folders'
+    __table_args__ = (
+        CheckConstraint("default_access in ('gd_only','gd_kt','all_staff')", name='ck_company_doc_folders_access'),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(8), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey('company_doc_folders.id'))
+    default_access: Mapped[str] = mapped_column(String(12), default='gd_kt', server_default='gd_kt')
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default='0')
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text('true'))
+
+
+class CompanyDocument(Base):
+    """Một hồ sơ trong tủ (giấy phép, hợp đồng, tờ khai...). Không xóa: chỉ chuyển Lưu trữ kèm lý do.
+    "Hết hạn" tính từ expiry_date so với hôm nay, không lưu thành trạng thái."""
+    __tablename__ = 'company_documents'
+    __table_args__ = (
+        CheckConstraint("status in ('DANG_DUNG','LUU_TRU')", name='ck_company_documents_status'),
+        CheckConstraint("access_override in ('inherit','gd_only','gd_kt','all_staff')", name='ck_company_documents_access'),
+        CheckConstraint('remind_before_days between 0 and 365', name='ck_company_documents_remind'),
+        CheckConstraint("status <> 'LUU_TRU' or (archived_at is not null and archive_reason <> '')", name='ck_company_documents_archived'),
+        Index('ix_company_documents_folder', 'folder_id', 'status'),
+        Index('ix_company_documents_expiry', 'expiry_date'),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    folder_id: Mapped[int] = mapped_column(ForeignKey('company_doc_folders.id'))
+    doc_code: Mapped[str] = mapped_column(String(64), default='', server_default='')
+    title: Mapped[str] = mapped_column(String(255))
+    partner_name: Mapped[str] = mapped_column(String(255), default='', server_default='')
+    issued_date: Mapped[date | None] = mapped_column(Date)
+    expiry_date: Mapped[date | None] = mapped_column(Date)
+    remind_before_days: Mapped[int] = mapped_column(Integer, default=30, server_default='30')
+    access_override: Mapped[str] = mapped_column(String(12), default='inherit', server_default='inherit')
+    tags: Mapped[str] = mapped_column(Text, default='', server_default='')
+    note: Mapped[str] = mapped_column(Text, default='', server_default='')
+    search_text: Mapped[str] = mapped_column(Text, default='', server_default='')
+    status: Mapped[str] = mapped_column(String(12), default='DANG_DUNG', server_default='DANG_DUNG')
+    is_test: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
+    archive_reason: Mapped[str] = mapped_column(Text, default='', server_default='')
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+    __mapper_args__ = {'version_id_col': version}
+
+
+class CompanyDocumentFile(Base):
+    """Tệp của một hồ sơ. Tệp nằm ở files_dir/ho-so-cong-ty/ (tên UUID), bảng chỉ giữ đường dẫn.
+    Không sửa, không xóa: tải bản mới thì bản cũ is_current=false, vẫn xem lại được."""
+    __tablename__ = 'company_document_files'
+    __table_args__ = (
+        CheckConstraint("file_role in ('preview_pdf','source_doc','attachment')", name='ck_company_document_files_role'),
+        CheckConstraint('size_bytes > 0', name='ck_company_document_files_size'),
+        CheckConstraint('file_version >= 1', name='ck_company_document_files_version'),
+        Index('ix_company_document_files_doc', 'document_id', 'file_role', 'is_current'),
+        # Mỗi hồ sơ chỉ một bản PDF xem và một bản gốc đang dùng; tệp kèm thì nhiều.
+        Index('uq_company_document_files_current', 'document_id', 'file_role', unique=True,
+              postgresql_where=text("is_current and file_role <> 'attachment'")),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey('company_documents.id'))
+    file_role: Mapped[str] = mapped_column(String(16))
+    file_version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+    original_name: Mapped[str] = mapped_column(String(255))
+    storage_rel_path: Mapped[str] = mapped_column(String(255), unique=True)
+    mime_type: Mapped[str] = mapped_column(String(100))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(String(64))
+    is_current: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text('true'))
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
