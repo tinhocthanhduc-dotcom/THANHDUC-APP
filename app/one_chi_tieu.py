@@ -10,7 +10,7 @@ Mục tiêu KPI, đứng tên tài khoản hệ thống "Nhân viên AI".
 - Số ONE chỉ là đề xuất (TUẤN 29/12/2026): ô giám đốc đã nhập thì ONE không ghi đè; ô mang số ONE vẫn sửa được trong app
   (nhãn "ONE đề xuất", kpi.one_suggested), sửa rồi thì ONE thôi cập nhật ô đó. Hoa hồng, lương vẫn tính ở app từ số thực của app.
 - Số giống số đang có thì không ghi lại (không tăng phiên bản, không ghi nhật ký).
-- Tắt: thiếu TD_ONE_URL / TD_ONE_OUTBOX_KEY, hoặc TD_ONE_CHI_TIEU=false.
+- Tắt: công tắc ở trang Việc ONE giao (viec_one_giao), thiếu TD_ONE_URL / TD_ONE_OUTBOX_KEY, hoặc TD_ONE_CHI_TIEU=false.
 """
 import logging
 import re
@@ -19,7 +19,7 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
-from . import audit, kpi, one_outbox
+from . import audit, kpi, one_outbox, viec_one_giao
 from .config import get_settings
 from .models import KpiTarget
 
@@ -102,6 +102,9 @@ def run_once(session, now=None) -> int:
     if _state['next_at'] and now < _state['next_at']:
         return 0
     _state['next_at'] = now + EVERY - timedelta(seconds=5)
+    if not viec_one_giao.takes(viec_one_giao.config(session), 'targets'):
+        session.commit()
+        return 0
     changed = 0
     for month in _months(now):
         try:

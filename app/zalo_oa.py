@@ -479,7 +479,7 @@ def create_batch(session: Session, user: User, kind: str, today: date | None = N
 
 
 # Loại tin ZNS của app → tên loại tin trong nhật ký gửi báo ONE (one_switches.report). Chỉ để ONE biết, không hỏi ONE được gửi không.
-ONE_KIND = {'HOI_THAM': 'zns_followup', 'DON_HANG': 'zns_order_confirm', 'SUA_XONG': 'zns_repair_done'}
+ONE_KIND = {'HOI_THAM': 'zns_followup', 'NHAC_MUC': 'repurchase', 'DON_HANG': 'zns_order_confirm', 'SUA_XONG': 'zns_repair_done'}
 
 # ---------- lượt hỏi thăm ONE đã giao trước 29/12/2026 (0130) ----------
 # Từ 29/12/2026 (TUẤN: "2 app chạy độc lập tất cả chức năng") app tự chọn khách hỏi thăm, không lấy danh sách của ONE nữa.

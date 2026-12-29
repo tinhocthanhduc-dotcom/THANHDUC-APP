@@ -29,6 +29,7 @@ KEEP = {
     "zalo_chats", "zalo_messages", "zalo_tro_ly", "production_boms", "production_bom_lines", "virtual_agents",
     "pl_settings",  # 0089: lương giám đốc mục tiêu là cấu hình
     "quote_terms",  # 0110: điều kiện bảo hành trên báo giá là cấu hình
+    "one_lane",  # 0147: công tắc nhận và trần tin của việc ONE giao là cấu hình
     "awai_user_links",  # 0119: mã gắn nhân viên AWAI là cấu hình (như ai_keys)
     "zalo_oa_config", "zns_blocks",  # 0125: kết nối Zalo OA là cấu hình; số khách không nhận ZNS đi theo danh bạ khách
     "customer_not_duplicates",  # 0123: cặp khách đã xếp "không trùng" (B7 Dọn khách) đi theo danh bạ khách

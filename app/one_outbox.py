@@ -7,8 +7,10 @@ rồi báo lại ONE (POST /ext/v1/outbox/{id}/result: sent | no_chat | failed).
 
 - Mỗi id ONE chỉ gửi MỘT lần: ghi dòng one_outbox trước khi gửi; ONE trả lại tin cũ thì chỉ báo lại kết quả đã có.
 - Khách chưa gắn chat Zalo riêng với bot, hoặc đã nhắn ngừng nhận tin → không gửi, báo no_chat (tin quay lại anh ở ONE).
-- App (hoặc nhân viên) đã gửi khách một tin chăm sóc trong 7 ngày → không gửi, báo no_chat, lý do ghi ở one_outbox.error:
-  việc của app đi trước, khách không nhận hai tin (zalo_oa.care_sent).
+- App (hoặc nhân viên) đã gửi khách một tin chăm sóc trong 7 ngày → không gửi: việc của app đi trước, khách không nhận hai tin
+  (zalo_oa.care_sent). App tắt nhận loại tin đó, hoặc đã đủ trần tin ONE giao trong ngày (viec_one_giao) → cũng không gửi.
+  Ba trường hợp này báo ONE "skipped" kèm mã lý do; ONE bản cũ chưa nhận (422) thì báo no_chat. Đủ trần thì lượt sau không lấy tin
+  nữa, tin nằm chờ bên ONE tới hôm sau.
 - Zalo lỗi → báo failed, không tự gửi lại (người nhận có thể đã nhận). Anh tự gửi hoặc bấm gửi lại ở ONE.
 - Báo ONE lỗi mạng → giữ dòng chưa báo, lượt sau báo lại. Không ghi nội dung tin hay khóa vào log.
 - Khách trả lời tin ONE bằng lời phàn nàn hoặc xin ngừng nhận tin → báo ONE (mã tin + loại, không gửi chữ hay tên khách)
@@ -24,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from . import zalo_bot, zalo_cong, zalo_oa
+from . import viec_one_giao, zalo_bot, zalo_cong, zalo_oa
 from .config import get_settings
 from .models import OneOutbox, ZaloChat, ZaloMessage
 from .tin_gui_khach import linked_chat
@@ -39,7 +41,6 @@ WRONG = ('nhan nham', 'gui nham', 'nham nguoi', 'nham khach', 'sai so tien', 'sa
          'tra roi ma', 'thanh toan roi ma', 'chuyen khoan roi ma', 'dung nhac')
 ID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 CODE = re.compile(r'^[A-Za-z0-9._-]{1,32}$')
-APP_SENT = 'App đã nhắn khách này trong 7 ngày'  # ONE bản hiện tại chỉ nhận sent|no_chat|failed nên báo no_chat
 _state = dict(next_at=None)
 
 
@@ -80,19 +81,33 @@ def _request(method: str, path: str, body: dict | None = None, timeout: int = 15
         raise OneError('ONE trả dữ liệu không đọc được') from None
 
 
-def fetch() -> list[dict]:
-    data = _request('POST', '/ext/v1/outbox/take', {})
+def fetch(limit: int = MAX_ITEMS) -> list[dict]:
+    data = _request('POST', '/ext/v1/outbox/take', {'limit': limit})  # ONE bản cũ bỏ qua limit
     items = data.get('items') if isinstance(data, dict) else None
     if not isinstance(items, list):
         raise OneError('ONE trả dữ liệu sai dạng')
     return items[:MAX_ITEMS]
 
 
-def report(one_id: str, result: str, app_ref: str | None = None) -> None:
+def report(one_id: str, result: str, app_ref: str | None = None, reason: str | None = None) -> None:
     body = {'result': result}
+    if reason:
+        body['reason'] = reason
     if app_ref:
         body['app_ref'] = app_ref[:60]
     _request('POST', f'/ext/v1/outbox/{one_id}/result', body)
+
+
+def _report_row(row: OneOutbox) -> None:
+    ref = str(row.zalo_message_id) if row.zalo_message_id else None
+    if row.reason:
+        try:
+            report(row.one_id, 'skipped', ref, row.reason)
+            return
+        except OneError as exc:
+            if exc.status != 422:  # 422 = ONE bản cũ chưa biết "skipped"
+                raise
+    report(row.one_id, row.result, ref)
 
 
 def reaction_kind(text: str) -> str:
@@ -156,11 +171,19 @@ def _valid(item) -> tuple[str, str, str, str] | None:
     return one_id, code, text, kind[:40]
 
 
+def _skip(session, row, reason) -> OneOutbox:
+    row.result, row.reason, row.error = 'no_chat', reason, viec_one_giao.WHY[reason]
+    session.commit()
+    return row
+
+
 def _send(session, one_id, code, text, kind) -> OneOutbox:
     """Gửi một tin. Dòng one_outbox được ghi (commit) trước khi gọi Zalo."""
     row = OneOutbox(one_id=one_id, customer_code=code, kind=kind)
     session.add(row)
     session.commit()
+    if not viec_one_giao.takes(viec_one_giao.config(session), viec_one_giao.group(kind)):
+        return _skip(session, row, viec_one_giao.APP_OFF)
     chat: ZaloChat | None = linked_chat(session, code)
     if chat is None or chat.opt_out_at is not None:
         row.result = 'no_chat'
@@ -168,9 +191,9 @@ def _send(session, one_id, code, text, kind) -> OneOutbox:
         session.commit()
         return row
     if zalo_oa.care_sent(session, code, datetime.now(timezone.utc)):
-        row.result, row.error = 'no_chat', APP_SENT
-        session.commit()
-        return row
+        return _skip(session, row, viec_one_giao.APP_SENT)
+    if viec_one_giao.room(session) <= 0:
+        return _skip(session, row, viec_one_giao.OVER_CAP)
     row.chat_pk = chat.id
     session.commit()
     try:
@@ -199,7 +222,7 @@ def _report_pending(session, now) -> int:
     done = 0
     for row in rows:
         try:
-            report(row.one_id, row.result, str(row.zalo_message_id) if row.zalo_message_id else None)
+            _report_row(row)
         except OneError as exc:
             log.warning('one outbox report %s: %s', row.one_id, exc)
             if not exc.final:
@@ -222,7 +245,9 @@ def run_once(session, now=None, sender=None) -> int:
     try:
         # Báo trước, lấy tin sau: báo chưa tới ONE thì không lấy tin mới, kẻo quy tắc tự gửi chạy tiếp sau lời phàn nàn.
         report_reactions(reactions(session, now))
-        items = fetch()
+        room = viec_one_giao.room(session)
+        session.commit()
+        items = fetch(min(room, MAX_ITEMS)) if room else []
     except OneError as exc:
         log.warning('one outbox fetch: %s', exc)
         return 0
@@ -242,7 +267,7 @@ def run_once(session, now=None, sender=None) -> int:
             row.result, row.error = 'failed', 'Lượt trước dừng giữa chừng, không gửi lại'
             session.commit()
         try:
-            report(one_id, row.result, str(row.zalo_message_id) if row.zalo_message_id else None)
+            _report_row(row)
         except OneError as exc:
             log.warning('one outbox report %s: %s', one_id, exc)
             if not exc.final:
