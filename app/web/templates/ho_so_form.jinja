@@ -1,0 +1,32 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}{{ 'Sửa hồ sơ' if doc else 'Thêm hồ sơ' }}{% endblock %}
+{% block main %}<div class="page-wide hs-page">
+{# Thêm / sửa hồ sơ (TUẤN duyệt mẫu 29/12/2026). Tệp kiểm loại theo nội dung, tối đa {{ max_mb }} MB/tệp. #}
+{% set back = ('/ho-so-cong-ty/ho-so/' ~ doc.id) if doc else ('/ho-so-cong-ty/' ~ folder.code) %}
+<nav class="hs-crumb" aria-label="Vị trí"><a href="/ho-so-cong-ty">Tủ hồ sơ</a> › <a href="/ho-so-cong-ty/{{ folder.code }}">{{ folder.code }} {{ folder.name }}</a> › {% if doc %}<a href="{{ back }}">{{ doc.title }}</a> › Sửa{% else %}Thêm hồ sơ{% endif %}</nav>
+{% call ui.page_head(('Sửa hồ sơ · ' ~ doc.title) if doc else ('Thêm hồ sơ vào tủ ' ~ folder.code ~ ' · ' ~ folder.name), back=back) %}{% endcall %}
+{% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}">{{ error }}</p>{% endif %}
+<form class="form card hs-form" method="post" action="{{ ('/ho-so-cong-ty/ho-so/' ~ doc.id ~ '/sua') if doc else ('/ho-so-cong-ty/' ~ folder.code ~ '/them') }}"{% if not doc %} enctype="multipart/form-data"{% endif %}>
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">{% if doc %}<input type="hidden" name="version" value="{{ doc.version }}">{% endif %}
+<div class="hs-form-grid">
+<label class="hs-wide"><b>Tên hồ sơ *</b><input name="title" value="{{ v.title }}" required maxlength="255" placeholder="Vd: HĐ thuê mặt bằng 58 Mã Lò"></label>
+<label><b>Số hiệu</b><input name="doc_code" value="{{ v.doc_code }}" maxlength="64"></label>
+<label><b>Đối tác</b><input name="partner_name" value="{{ v.partner_name }}" maxlength="255"></label>
+<label><b>Ngày ký / ban hành</b><input type="date" name="issued_date" value="{{ v.issued_date }}"></label>
+<label><b>Ngày hết hạn</b><input type="date" name="expiry_date" value="{{ v.expiry_date }}"></label>
+<label><b>Nhắc trước (ngày)</b><input name="remind_before_days" value="{{ v.remind_before_days or '30' }}" inputmode="numeric" pattern="[0-9]*" maxlength="3"></label>
+<label><b>Tag</b><input name="tags" value="{{ v.tags }}" maxlength="1000" placeholder="Vd: mặt bằng, 58 Mã Lò"></label>
+<label class="hs-wide"><b>Ghi chú</b><textarea name="note" rows="3" maxlength="4000">{{ v.note }}</textarea></label>
+</div>
+<fieldset class="hs-access"><legend><b>Ai được xem</b></legend><div class="seg stock-seg">
+{% for key, label in overrides.items() if wide or key in ('inherit', 'gd_only') or key == v.access_override %}<label><input type="radio" name="access_override" value="{{ key }}"{% if (v.access_override or 'inherit') == key %} checked{% endif %}><span>{{ label }}{% if key == 'inherit' %} ({{ who }}){% endif %}</span></label>{% endfor %}
+</div>{% if not wide %}<span class="hint">Mở cho mọi nhân viên hoặc cho kế toán ở tủ chỉ giám đốc: giám đốc chọn.</span>{% endif %}</fieldset>
+{% if not doc %}<fieldset class="hs-upload"><legend><b>Tệp</b></legend>
+<label>Bản PDF để xem<span class="hint">PDF hoặc ảnh, điện thoại chụp được</span><input type="file" name="preview_pdf" accept=".pdf,.jpg,.jpeg,.png,.webp,image/*,application/pdf"></label>
+<label>Bản gốc Word/Excel (không bắt buộc)<input type="file" name="source_doc" accept=".docx,.xlsx,.doc,.xls"></label>
+<label>Tệp kèm (không bắt buộc)<input type="file" name="attachment" accept="{{ accept }}" multiple></label>
+<span class="hint">PDF, Word, Excel, ảnh JPG/PNG/WEBP hoặc ZIP · tối đa {{ max_mb }} MB/tệp</span>
+</fieldset>{% endif %}
+<div class="action-bar"><a class="btn btn-ghost" href="{{ back }}">Quay lại</a><button class="btn btn-ok">{{ 'Lưu thông tin' if doc else 'Lưu hồ sơ' }}</button></div>
+</form>
+</div>{% endblock %}

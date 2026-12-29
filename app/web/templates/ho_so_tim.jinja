@@ -1,0 +1,9 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}{{ 'Hồ sơ cần gia hạn' if han else 'Tìm hồ sơ' }}{% endblock %}
+{% block main %}<div class="page-wide hs-page">
+{% call ui.page_head('Hồ sơ cần gia hạn' if han else 'Tìm hồ sơ ở mọi tủ', sub='Đã hết hạn hoặc sắp tới ngày nhắc, gần hạn nhất trước' if han else 'Chỉ hiện hồ sơ bạn được xem', back='/ho-so-cong-ty') %}{% endcall %}
+{% if not han %}<form class="hs-search" method="get" action="/ho-so-cong-ty" role="search"><input type="search" name="q" value="{{ q }}" placeholder="Tìm tên, số hiệu, đối tác, tag (không dấu)…" aria-label="Tìm hồ sơ" autocomplete="off"><button class="btn btn-ghost">Tìm</button></form>{% endif %}
+{% if rows %}{% with show_folder=true %}{% include 'ho_so_bang.jinja' %}{% endwith %}
+{% else %}{{ ui.empty('Không có hồ sơ nào cần gia hạn.' if han else 'Không có hồ sơ nào khớp “' ~ q ~ '”.', '/ho-so-cong-ty', 'Về Tủ hồ sơ') }}{% endif %}
+{% call ui.list_foot(p, 'hồ sơ') %}{% endcall %}
+</div>{% endblock %}

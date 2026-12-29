@@ -159,7 +159,7 @@ ACCOUNT_GROUPS = (
         {'label': 'Tài khoản nhân viên', 'href': '/tai-khoan', 'prefixes': ('/tai-khoan',), 'roles': ('admin',)},
         {'label': 'Hạn mức duyệt', 'href': '/han-muc-duyet', 'prefixes': ('/han-muc-duyet',), 'roles': ('director',)},
         # Tủ hồ sơ công ty (TUẤN duyệt thiết kế 29/12/2026): mọi vai vào được, quyền từng tủ/hồ sơ ở app/company_docs.py.
-        # PR 1 chỉ có cửa xem/tải tệp nên mục còn ẩn; PR 2 đưa lên menu quantri.
+        # Menu nằm ở quantri (nhóm Hồ sơ, app/web/sites.py); trang chính chỉ có lối tắt tủ 09 ở Cá nhân (PERSONAL).
         {'label': 'Tủ hồ sơ', 'href': '/ho-so-cong-ty', 'prefixes': ('/ho-so-cong-ty',),
          'roles': ('sales','reception','dispatcher','warehouse','technician','finance','director','admin'), 'hidden': True},
         # C2 Sổ quy tắc (TUẤN duyệt mẫu 09/12/2026): giám đốc xem mọi luật đang chạy; nhân viên xem Quy tắc của tôi.
@@ -233,7 +233,8 @@ PERSONAL = (('/cham-cong','Chấm công','Vào ca, ra ca, xin nghỉ hoặc bổ
             ('/tam-ung','Tạm ứng','Xin tạm ứng và xem khoản đã chi.'),
             ('/kpi','KPI của tôi','Chỉ số tháng này, tạm tính.'),
             ('/hoa-hong','Hoa hồng của tôi','Hoa hồng theo quy tắc của vị trí.'),
-            ('/quy-tac-cua-toi','Quy tắc của tôi','Luật đang áp dụng cho công việc của bạn.'))
+            ('/quy-tac-cua-toi','Quy tắc của tôi','Luật đang áp dụng cho công việc của bạn.'),
+            ('/ho-so-cong-ty/09','Thông báo – Biểu mẫu','Quy định, thông báo và biểu mẫu chung của công ty.'))
 
 
 def allowed(user, path, query=None):

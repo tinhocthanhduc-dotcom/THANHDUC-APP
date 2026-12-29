@@ -1,0 +1,14 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}Tủ hồ sơ công ty{% endblock %}
+{% block main %}<div class="page-wide hs-page">
+{# Tủ hồ sơ công ty (TUẤN duyệt mẫu 29/12/2026): 9 tủ, hộp hồ sơ cần gia hạn, ô tìm mọi tủ (không dấu). #}
+{% call ui.page_head('Tủ hồ sơ công ty', sub=tus|length ~ ' tủ · ' ~ total ~ ' hồ sơ đang dùng') %}{% endcall %}
+<form class="hs-search" method="get" action="/ho-so-cong-ty" role="search"><input type="search" name="q" placeholder="Tìm hồ sơ ở mọi tủ: tên, số hiệu, đối tác, tag…" aria-label="Tìm hồ sơ" autocomplete="off"><button class="btn btn-ghost">Tìm</button></form>
+{% if soon_total %}<section class="hs-alert{{ ' hs-alert-bad' if bad_n }}" aria-label="Hồ sơ cần gia hạn" data-hs-alert>
+<div class="hs-alert-head"><b>{{ soon_total }} hồ sơ cần gia hạn{% if bad_n %}: {{ bad_n }} đã hết hạn{% endif %}</b><a href="/ho-so-cong-ty?han=1">Xem tất cả</a></div>
+<ul class="hs-alert-list">{% for r in soon %}<li><span class="badge b-{{ r.note[1] }}">{{ r.note[0] }}</span><a href="/ho-so-cong-ty/ho-so/{{ r.doc.id }}">{{ r.folder.code }} · {{ r.doc.title }}</a></li>{% endfor %}</ul>
+</section>{% endif %}
+{% if tus %}<div class="hs-grid">{% for t in tus %}<a class="card hs-tu" href="/ho-so-cong-ty/{{ t.f.code }}" data-tu="{{ t.f.code }}">
+<span class="hs-code">{{ t.f.code }}</span><span class="hs-tu-text"><b>{{ t.f.name }}</b><span class="lt-sub">{{ t.n }} hồ sơ</span>{% if t.warn %}<span class="hs-warn{{ ' bad' if t.bad }}">{{ t.warn }}</span>{% endif %}<span class="hs-who">{{ t.who }}</span></span>
+</a>{% endfor %}</div>{% else %}{{ ui.empty('Bạn chưa được mở tủ hồ sơ nào.') }}{% endif %}
+</div>{% endblock %}
