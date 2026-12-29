@@ -34,7 +34,7 @@ def quote(user, q, linked):
     base=f'/bao-gia/{q.id}'
     if q.status=='NHAP':return block(dict(form('Lưu và gửi', 'quote-edit', base), then='send'))
     # Đợt 5 (TUẤN duyệt 18/11/2026): một chạm ghi khách đồng ý và mở trang tạo đơn điền sẵn; "Chỉ ghi khách đồng ý" + "Tạo bản sửa" ở Việc khác.
-    if q.status=='DA_GUI':return block(dict(form('Khách đồng ý → tạo đơn', 'quote-accept', base+'/accept'), then='order'),[form('Khách từ chối','quote-reject',base+'/reject')])
+    if q.status=='DA_GUI':return block(dict(form('Khách đồng ý → tạo đơn', 'quote-accept', base+'/accept'), then='order'),[form('Gia hạn 7 ngày','quote-extend',base+'/extend'),form('Khách từ chối','quote-reject',base+'/reject')])
     if q.status=='CHAP_NHAN':
         return block(link('Xem đơn bán '+linked.number if linked else 'Tạo đơn bán',
             f'/don-ban/{linked.id}' if linked else f'/don-ban/tu-bao-gia/{q.id}'))

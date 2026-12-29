@@ -222,7 +222,8 @@ def _specs(user, today, now, session=None):
     if has_role(user,'warehouse'):
         add('delivery_handover','Đơn chờ bàn giao cho thợ',sales_deliveries.where(SalesOrder.delivery_assignee_id.is_not(None),select(StockReservation.id).join(Warehouse).where(StockReservation.order_id==SalesOrder.id,StockReservation.status=='GIU',Warehouse.kind=='KHO',*([StockReservation.warehouse_code.in_(kho)] if kho else [])).exists()).order_by(SalesOrder.id),'delivery','/viec-cua-toi?nhom=delivery_handover')
     if has_role(user, 'sales'):
-        q = docs(Quote, Customer.name).join(Customer, Customer.code==Quote.customer_code).where(Quote.status.in_(('NHAP','DA_GUI')))
+        # Báo giá đã gửi mà quá hạn hiện đỏ để người lập gọi lại khách (TUẤN duyệt 29/12/2026).
+        q = docs(Quote, Customer.name, overdue=(Quote.status=='DA_GUI') & (Quote.valid_until < today)).join(Customer, Customer.code==Quote.customer_code).where(Quote.status.in_(('NHAP','DA_GUI')))
         if not director:q=q.where(Quote.created_by==user.id)
         # Khách đã đồng ý nhưng chưa có đơn còn hiệu lực: báo giá không được rời hàng đợi.
         accepted_at=func.coalesce(select(func.max(AuditLog.at)).where(AuditLog.entity=='quote',AuditLog.action=='quote.accept',

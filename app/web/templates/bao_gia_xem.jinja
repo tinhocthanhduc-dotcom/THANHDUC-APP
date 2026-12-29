@@ -1,6 +1,7 @@
 {% extends "base.jinja" %}
 {# Đợt 1b: báo giá từ Đã gửi trở đi, cùng khung 2 cột chỉ đọc với đơn bán. #}
 {% macro token(action='') %}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ action_form.get('version',q.version) if failed_action == action else q.version }}">{% endmacro %}
+{% import '_ly_do.jinja' as ld %}
 {% import '_ui.jinja' as ui %}
 {% import 'viec_khac.jinja' as other %}
 {% import '_gia_von.jinja' as gv %}
@@ -12,7 +13,7 @@
 {% set workflow_page=true %}{% set wf_part='steps' %}{% include 'thanh_buoc.jinja' %}
 {% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}">{{ error }}</p>{% endif %}
 {% if toast_message %}<p class="alert ok doc-toast" role="status" data-doc-toast>✓ {{ toast_message }}</p>{% endif %}
-{% if q.cancel_reason %}<p class="alert warn">Lý do hủy: {{ q.cancel_reason }}</p>{% endif %}
+{% if q.cancel_reason %}<p class="alert warn">{{ 'Lý do khách từ chối' if q.status=='TU_CHOI' else 'Lý do hủy' }}: {{ q.cancel_reason }}</p>{% endif %}
 {% if replaced %}<p><a class="btn" href="/bao-gia/{{ replaced.id }}">Bản sửa: {{ replaced.number }}</a></p>{% endif %}
 
 <div class="doc-grid">
@@ -42,7 +43,8 @@
 {% for b in next_step.secondary %}<button class="btn-ghost" type="submit" form="{{ b.form }}">{{ b.label }}</button>{% endfor %}{% endif %}
 </section>
 {% if can_write %}
-{% if q.status == 'DA_GUI' %}{% for action,label in [('accept','Khách đồng ý'),('reject','Khách từ chối'),('revise','Tạo bản sửa')] %}<form id="quote-{{ action }}" method="post" action="/bao-gia/{{ q.id }}/{{ action }}">{{ token(action) }}</form>{% endfor %}{% endif %}
+{% if q.status == 'DA_GUI' %}{% for action,label in [('accept','Khách đồng ý'),('reject','Khách từ chối'),('extend','Gia hạn'),('revise','Tạo bản sửa')] %}<form id="quote-{{ action }}" method="post" action="/bao-gia/{{ q.id }}/{{ action }}">{{ token(action) }}</form>{% endfor %}
+<section class="card qr-box{{ ' qr-bad' if error_code=='REASON_REQUIRED' and failed_action=='reject' }}" data-reject-box data-reason-box><h2 class="doc-h">Nếu khách từ chối: vì sao?</h2><p class="hint">Bấm một lý do rồi bấm "Khách từ chối". Dùng để biết mất đơn vì giá hay vì chuyện khác.</p>{{ ld.chips('reject') }}<label>Lý do khách từ chối<textarea form="quote-reject" name="reason" maxlength="500" rows="1">{{ action_form.get('reason','') if failed_action=='reject' else '' }}</textarea></label></section>{% endif %}
 {% call other.group(open=failed_action=='cancel') %}{% if q.status == 'DA_GUI' %}<div class="doc-more-acts" data-quote-more><button class="btn-ghost" type="submit" form="quote-accept">Chỉ ghi khách đồng ý (chưa tạo đơn)</button><button class="btn-ghost" type="submit" form="quote-revise">Tạo bản sửa</button></div><form method="post" action="/bao-gia/{{ q.id }}/cancel" class="card form service-action">{{ token('cancel') }}<label>Lý do hủy<textarea name="reason" required maxlength="2000">{{ action_form.get('reason','') if failed_action == 'cancel' else '' }}</textarea></label><button class="btn-danger">Hủy báo giá</button></form>{% endif %}{% if failed_action == 'cancel' and q.status not in ['NHAP','DA_GUI'] %}<label>Lý do vừa nhập (chưa lưu)<textarea readonly>{{ action_form.get('reason','') }}</textarea></label>{% endif %}{% endcall %}
 {% endif %}
 </aside>

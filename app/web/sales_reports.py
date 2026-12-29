@@ -101,6 +101,7 @@ def page(request: Request,user: User=Depends(report_user),session: Session=Depen
         link=paging.linker('/bao-cao/ban-hang',keep)
         aging=svc.aging(session,user)
         conversion=svc.quote_conversion(session,user,start,end)
+        reject_reasons=svc.quote_reject_reasons(session,user,start,end) if tab=='bao-gia' else []
         daily=svc.daily(session,user,start,end) if tab=='ngay' else []
         employees=svc.by_employee(session,user,start,end) if tab=='nhan-vien' else []
         customers=svc.by_customer(session,user,start,end) if tab=='khach-hang' else []
@@ -113,7 +114,7 @@ def page(request: Request,user: User=Depends(report_user),session: Session=Depen
             change=dict(revenue=_change(totals['subtotal'],before['subtotal']),profit=_change(totals.get('profit'),before.get('profit'))),
             employees=employees,customers=customers,sources=sources,products=shown,summary=summary,expenses=products['expenses'],
             view=view,sort=sort,sorts=SORTS,q=search,page=pager,link=link,listed=len(listed),
-            aging=aging,conversion=conversion,
+            aging=aging,conversion=conversion,reject_reasons=reject_reasons,
             detail=detail,bucket=bucket,buckets=svc.BUCKETS,query=_links(start,end),as_of=today.isoformat(),error=None,
             presets=[('Hôm nay','today',start==today and end==today),
                      ('Tháng này','month',start==today.replace(day=1) and end==today.replace(day=monthrange(today.year,today.month)[1])),
