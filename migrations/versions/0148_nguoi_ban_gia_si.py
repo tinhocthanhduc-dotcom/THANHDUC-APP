@@ -3,17 +3,17 @@
 - sales_orders.seller_id (trống = người lập đơn): người bán thật khi lập hộ; báo cáo và hoa hồng kinh doanh tính theo người này.
 - products.wholesale_price (mặc định 0 = chưa có giá sỉ, khách sỉ mua theo giá lẻ), giá chưa VAT, số nguyên VNĐ.
 Không sửa dữ liệu cũ, không đụng tiền, kho, công nợ.
-Quay lại: downgrade về 0146. Hai cột bị xóa: đơn lập hộ trở về tính theo người lập, giá sỉ đã nhập mất.
+Quay lại: downgrade về 0147. Hai cột bị xóa: đơn lập hộ trở về tính theo người lập, giá sỉ đã nhập mất.
 
-Revision ID: 0147
-Revises: 0146
+Revision ID: 0148
+Revises: 0147
 """
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = '0147'
-down_revision = '0146'
+revision = '0148'
+down_revision = '0147'
 branch_labels = None
 depends_on = None
 

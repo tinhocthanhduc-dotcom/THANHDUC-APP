@@ -164,7 +164,7 @@ class Product(Base):
     # Theo dõi serial từng cái (máy in): bắt serial khi giao/nhận kho sản xuất, mỗi serial một Thiết bị. Hộp mực có bảo hành nhưng không serial.
     track_serial: Mapped[bool] = mapped_column(Boolean, default=False, server_default='false')
     sale_price: Mapped[int] = mapped_column(BigInteger, default=0)
-    # Giá sỉ một mức, chưa VAT (TUẤN duyệt 29/12/2026, migration 0147): 0 = chưa có, khách sỉ mua theo giá lẻ.
+    # Giá sỉ một mức, chưa VAT (TUẤN duyệt 29/12/2026, migration 0148): 0 = chưa có, khách sỉ mua theo giá lẻ.
     wholesale_price: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text('0'))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_test: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -847,7 +847,7 @@ class SalesOrder(Base):
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     delivered_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
-    # Người bán (TUẤN duyệt 29/12/2026, migration 0147): lập hộ thì khác người lập; trống = người lập. Hoa hồng, báo cáo tính theo người này.
+    # Người bán (TUẤN duyệt 29/12/2026, migration 0148): lập hộ thì khác người lập; trống = người lập. Hoa hồng, báo cáo tính theo người này.
     seller_id: Mapped[int | None] = mapped_column(ForeignKey('users.id', name='fk_sales_orders_seller_id'))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # 0106 Nguồn khách cho Growth OS (không bắt buộc) + giờ sửa cuối để Growth OS đọc lại.
