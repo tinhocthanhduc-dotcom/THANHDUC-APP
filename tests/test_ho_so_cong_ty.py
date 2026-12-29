@@ -220,3 +220,178 @@ def test_cua_tep_mo_tren_quantri_khong_mo_tren_care(client, db, people):
     r = client.get(f'/ho-so-cong-ty/file/{f.id}', headers={'host': 'care.testserver', 'sec-fetch-dest': 'document'},
                    follow_redirects=False)
     assert r.status_code != 200
+
+
+# ---------- PR 2: màn hình (TUẤN duyệt mẫu 29/12/2026) ----------
+
+QT = {'host': 'quantri.testserver'}
+
+
+def _form_key(client, url):
+    from web_forms import key_for
+    return key_for(client, url)
+
+
+def _csrf(client, url):
+    import re
+    m = re.search(r'name="csrf" value="([^"]+)"', client.get(url, headers=QT).text)
+    assert m, url
+    return m.group(1)
+
+
+def test_trang_tu_ho_so_dem_va_nhac_han(client, db, people):
+    from app.web.lists import _today
+    gd, today = people['gd'], _today()
+    svc.create(db, gd, '05', {'title': 'Bảo hiểm cháy nổ kho', 'expiry_date': today - timedelta(days=3)})
+    svc.create(db, gd, '02', {'title': 'HĐ thuê mặt bằng', 'expiry_date': today + timedelta(days=9)})
+    svc.create(db, gd, '02', {'title': 'HĐ xa hạn', 'expiry_date': today + timedelta(days=200)})
+    svc.create(db, gd, '04', {'title': 'Bảng lương tháng 12'})
+    _web_login(client, 'gd')
+    r = client.get('/ho-so-cong-ty', headers=QT)
+    assert r.status_code == 200 and 'data-hs-alert' in r.text
+    assert '2 hồ sơ cần gia hạn: 1 đã hết hạn' in r.text and 'Hết hạn 3 ngày' in r.text and 'Còn 9 ngày' in r.text
+    assert r.text.count('data-tu=') == 9 and 'Tủ hồ sơ' in r.text  # menu quantri có mục Tủ hồ sơ
+    han = client.get('/ho-so-cong-ty?han=1', headers=QT).text
+    assert 'Bảo hiểm cháy nổ kho' in han and 'HĐ thuê mặt bằng' in han and 'HĐ xa hạn' not in han
+    # Nhân viên kỹ thuật: chỉ thấy tủ 09, không thấy hồ sơ lương hay nhắc hạn tủ khác.
+    client.cookies.clear()
+    _web_login(client, 'nv')
+    r = client.get('/ho-so-cong-ty', headers=QT)
+    assert r.text.count('data-tu=') == 1 and 'data-tu="09"' in r.text and 'data-hs-alert' not in r.text
+    assert 'Bảng lương' not in client.get('/ho-so-cong-ty?q=bang+luong', headers=QT).text
+    assert client.get('/ho-so-cong-ty/04', headers=QT).status_code == 404
+
+
+def test_mot_tu_tab_tim_khong_dau_phan_trang(client, db, people):
+    gd = people['gd']
+    for i in range(27):
+        svc.create(db, gd, '02', {'title': f'Hợp đồng số {i:02d}', 'partner_name': 'Đối tác A', 'issued_date': date(2026, 1, 1)})
+    svc.create(db, gd, '02', {'title': 'Biên bản bàn giao', 'issued_date': date(2025, 5, 1)})
+    old = svc.create(db, gd, '02', {'title': 'HĐ cũ'})
+    svc.archive(db, gd, old.id, old.version, 'Hết hiệu lực')
+    _web_login(client, 'kt')
+    r = client.get('/ho-so-cong-ty/02', headers=QT)
+    assert r.status_code == 200 and '+ Thêm hồ sơ' in r.text
+    assert 'Đang dùng <span>28</span>' in r.text and 'Lưu trữ <span>1</span>' in r.text
+    assert r.text.count('data-doc=') == 25 and 'Trang 1/2' in r.text
+    r = client.get('/ho-so-cong-ty/02?q=hop+dong+so+0', headers=QT)
+    assert r.text.count('data-doc=') == 12 and 'Biên bản' not in r.text  # 00–09, 10, 20
+    assert client.get('/ho-so-cong-ty/02?nam=2025', headers=QT).text.count('data-doc=') == 1
+    luu = client.get('/ho-so-cong-ty/02?tab=luu-tru', headers=QT).text
+    assert 'HĐ cũ' in luu and 'Hết hiệu lực' in luu
+    # Kế toán chỉ xem tủ 01: không có nút thêm, mở form thêm bị 403.
+    assert '+ Thêm hồ sơ' not in client.get('/ho-so-cong-ty/01', headers=QT).text
+    assert client.get('/ho-so-cong-ty/01/them', headers=QT).status_code == 403
+
+
+def test_them_ho_so_kem_tep_roi_xem(client, db, people):
+    _web_login(client, 'kt')
+    url = '/ho-so-cong-ty/02/them'
+    csrf = _csrf(client, url)
+    r = client.post(url, headers=QT, follow_redirects=False,
+                    data={'csrf': csrf, 'form_key': _form_key(client, url), 'title': 'HĐ thuê kho 145', 'doc_code': '03/2025',
+                          'expiry_date': '2027-02-28', 'remind_before_days': '30', 'access_override': 'inherit'},
+                    files=[('preview_pdf', ('HĐ thuê kho.pdf', PDF, 'application/pdf')),
+                           ('source_doc', ('HĐ thuê kho.docx', DOCX, 'application/octet-stream')),
+                           ('attachment', ('anh.png', _png(), 'image/png'))])
+    assert r.status_code == 303, r.text
+    doc = db.scalar(select(CompanyDocument).where(CompanyDocument.title == 'HĐ thuê kho 145'))
+    assert r.headers['location'] == f'/ho-so-cong-ty/ho-so/{doc.id}?da=them'
+    roles = sorted(db.scalars(select(CompanyDocumentFile.file_role).where(CompanyDocumentFile.document_id == doc.id)))
+    assert roles == ['attachment', 'preview_pdf', 'source_doc']
+    page = client.get(f'/ho-so-cong-ty/ho-so/{doc.id}', headers=QT).text
+    assert '<iframe class="hs-frame"' in page and 'HĐ thuê kho.docx' in page and 'Tải bản mới' in page
+    assert 'Ai đã xem' not in page  # chỉ giám đốc thấy nhật ký xem
+    # Kế toán không được mở rộng người xem: không có lựa chọn "Mọi nhân viên".
+    assert 'value="all_staff"' not in client.get(url, headers=QT).text
+
+
+def test_them_ho_so_tep_sai_khong_tao_gi(client, db, people):
+    _web_login(client, 'kt')
+    url = '/ho-so-cong-ty/03/them'
+    n = db.scalar(select(func.count()).select_from(CompanyDocument))
+    r = client.post(url, headers=QT, data={'csrf': _csrf(client, url), 'form_key': _form_key(client, url), 'title': 'Tờ khai thuế'},
+                    files=[('attachment', ('bang-gia.exe', b'MZ\x90\x00' * 10, 'application/octet-stream'))])
+    assert r.status_code == 400 and 'data-error-code="BAD_FILE_TYPE"' in r.text and 'bang-gia.exe' in r.text
+    assert 'value="Tờ khai thuế"' in r.text  # giữ chữ đã nhập
+    r = client.post(url, headers=QT, data={'csrf': _csrf(client, url), 'form_key': _form_key(client, url), 'title': 'Tờ khai'},
+                    files=[('preview_pdf', ('to-khai.docx', DOCX, 'application/octet-stream'))])
+    assert 'data-error-code="BAD_FILE_TYPE"' in r.text
+    r = client.post(url, headers=QT, data={'csrf': _csrf(client, url), 'form_key': _form_key(client, url), 'title': ''})
+    assert 'data-error-code="TITLE_REQUIRED"' in r.text
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(CompanyDocument)) == n
+
+
+def test_sua_tai_ban_moi_luu_tru_mo_lai(client, db, people):
+    gd = people['gd']
+    doc = svc.create(db, gd, '02', {'title': 'HĐ bảo trì'})
+    svc.add_file(db, gd, doc.id, 'preview_pdf', 'v1.pdf', PDF)
+    _web_login(client, 'kt')
+    edit = f'/ho-so-cong-ty/ho-so/{doc.id}/sua'
+    page = client.get(edit, headers=QT).text
+    version = int(__import__('re').search(r'name="version" value="(\d+)"', page).group(1))
+    r = client.post(edit, headers=QT, follow_redirects=False,
+                    data={'csrf': _csrf(client, edit), 'form_key': _form_key(client, edit), 'version': version,
+                          'title': 'HĐ bảo trì 2027', 'access_override': 'inherit', 'remind_before_days': '15'})
+    assert r.status_code == 303
+    # Form cũ (version cũ) bị chặn, không ghi đè.
+    r = client.post(edit, headers=QT, data={'csrf': _csrf(client, edit), 'form_key': _form_key(client, edit), 'version': version,
+                                            'title': 'Ghi đè', 'access_override': 'inherit'})
+    assert r.status_code == 409 and 'VERSION_CONFLICT' in r.text
+    view = f'/ho-so-cong-ty/ho-so/{doc.id}'
+    r = client.post(view + '/tep', headers=QT, follow_redirects=False,
+                    data={'csrf': _csrf(client, view), 'form_key': _form_key(client, view + '/tep')},
+                    files=[('preview_pdf', ('v2.pdf', PDF, 'application/pdf'))])
+    assert r.status_code == 303
+    page = client.get(view, headers=QT).text
+    assert 'v2.pdf' in page and 'Bản cũ · 1' in page and 'bản 2' in page
+    db.expire_all()
+    cur = db.get(CompanyDocument, doc.id)
+    assert cur.title == 'HĐ bảo trì 2027' and cur.remind_before_days == 15
+    r = client.post(view + '/luu-tru', headers=QT, data={'csrf': _csrf(client, view), 'form_key': _form_key(client, view + '/luu-tru'),
+                                                          'version': cur.version, 'reason': ''})
+    assert 'REASON_REQUIRED' in r.text
+    r = client.post(view + '/luu-tru', headers=QT, follow_redirects=False,
+                    data={'csrf': _csrf(client, view), 'form_key': _form_key(client, view + '/luu-tru'), 'version': cur.version,
+                          'reason': 'Hết hiệu lực'})
+    assert r.status_code == 303
+    page = client.get(view, headers=QT).text
+    assert 'Mở lại hồ sơ' in page and 'Tải bản mới' not in page
+    db.expire_all()
+    cur = db.get(CompanyDocument, doc.id)
+    r = client.post(view + '/mo-lai', headers=QT, follow_redirects=False,
+                    data={'csrf': _csrf(client, view), 'form_key': _form_key(client, view + '/mo-lai'), 'version': cur.version})
+    assert r.status_code == 303
+    db.expire_all()
+    assert db.get(CompanyDocument, doc.id).status == 'DANG_DUNG'
+    actions = db.scalars(select(AuditLog.action).where(AuditLog.entity == 'company_document', AuditLog.entity_id == str(doc.id))
+                         .order_by(AuditLog.id)).all()
+    assert actions == ['company_doc.create', 'company_doc.file_add', 'company_doc.update', 'company_doc.file_add',
+                       'company_doc.archive', 'company_doc.restore']
+
+
+def test_chi_xem_khong_sua_duoc_va_gd_thay_ai_da_xem(client, db, people):
+    gd = people['gd']
+    doc = svc.create(db, gd, '09', {'title': 'Nội quy công ty'})
+    f = svc.add_file(db, gd, doc.id, 'preview_pdf', 'noi-quy.pdf', PDF)
+    _web_login(client, 'nv')
+    view = f'/ho-so-cong-ty/ho-so/{doc.id}'
+    page = client.get(view, headers=QT).text
+    assert 'Nội quy công ty' in page and 'Sửa thông tin' not in page and 'Tải bản mới' not in page
+    assert client.get(view + '/sua', headers=QT).status_code == 403
+    assert client.get(f'/ho-so-cong-ty/file/{f.id}', headers=QT).status_code == 200
+    client.cookies.clear()
+    _web_login(client, 'gd')
+    page = client.get(view, headers=QT).text
+    assert 'Ai đã xem' in page and 'Nv · xem noi-quy.pdf' in page
+
+
+def test_loi_tat_thong_bao_bieu_mau_trang_chinh(client, db, people):
+    from app.web import nav
+    assert ('/ho-so-cong-ty/09', 'Thông báo – Biểu mẫu') in [(h, l) for h, l, _ in nav.PERSONAL]
+    for who in ('nv', 'kd', 'kt'):
+        assert nav.allowed(people[who], '/ho-so-cong-ty/09')
+    _web_login(client, 'kd')
+    assert client.get('/ho-so-cong-ty/09').status_code == 200  # trang chính mở được, chỉ xem
+    assert '+ Thêm hồ sơ' not in client.get('/ho-so-cong-ty/09').text

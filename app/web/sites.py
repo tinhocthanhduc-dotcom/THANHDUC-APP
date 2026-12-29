@@ -43,7 +43,7 @@ SITES = {
     # quantri.quanlythanhduc.com (TUẤN duyệt mẫu 19/11/2026): báo cáo, nhân sự & lương, thiết lập, hệ thống, đăng web.
     # Trang chính chỉ còn vận hành; các trang này vẫn mở được trên tên miền chính bằng link cũ.
     'quantri': dict(
-        name='Thành Đức Quản trị', sub='Báo cáo · Nhân sự · Thiết lập', mark='QT', theme='#6d28d9',
+        name='Thành Đức Quản trị', sub='Báo cáo · Nhân sự · Hồ sơ · Thiết lập', mark='QT', theme='#6d28d9',
         groups=(('Báo cáo', (('/so-lieu', 'Số liệu', ''),
                              ('/bao-cao/lai-rong', 'Lãi ròng', ''),
                              ('/bao-cao/tai-chinh', 'Báo cáo tài chính', ''),
@@ -55,6 +55,7 @@ SITES = {
                                      ('/hoa-hong/thang', 'Hoa hồng tháng', ''),
                                      ('/luong', 'Bảng lương', ''),
                                      ('/luong/chi', 'Chi lương', ''))),
+                ('Hồ sơ', (('/ho-so-cong-ty', 'Tủ hồ sơ', ''),)),
                 ('Thiết lập', (('/nhom-hang', 'Nhóm hàng', ''),
                                ('/kho', 'Danh sách kho', ''),
                                ('/ghep-tai-chinh', 'Thiết lập tài chính', ''),

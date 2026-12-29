@@ -1,0 +1,12 @@
+{# Bảng hồ sơ dùng chung cho Một tủ và kết quả tìm. show_folder: hiện cột Tủ. #}
+<div class="table-scroll"><table class="list-table lt-cards hs-table"><thead><tr><th>Hồ sơ</th>{% if show_folder %}<th>Tủ</th>{% endif %}<th>Đối tác</th><th>Ngày ký</th><th>Hết hạn</th><th>Tệp</th><th>Bảo mật</th></tr></thead><tbody>
+{% for r in rows %}<tr data-href="/ho-so-cong-ty/ho-so/{{ r.doc.id }}" data-doc="{{ r.doc.id }}">
+<td data-label="Hồ sơ"><a href="/ho-so-cong-ty/ho-so/{{ r.doc.id }}"><b>{{ r.doc.title }}</b></a>{% if r.doc.doc_code %}<span class="lt-sub">Số {{ r.doc.doc_code }}</span>{% endif %}{% if r.doc.status == 'LUU_TRU' %}<span class="lt-sub">Lưu trữ: {{ r.doc.archive_reason }}</span>{% endif %}</td>
+{% if show_folder %}<td data-label="Tủ">{{ r.folder.code }} · {{ r.folder.name }}</td>{% endif %}
+<td data-label="Đối tác">{{ r.doc.partner_name or '—' }}</td>
+<td data-label="Ngày ký">{{ r.doc.issued_date|vn_date if r.doc.issued_date else '—' }}</td>
+<td data-label="Hết hạn">{{ r.doc.expiry_date|vn_date if r.doc.expiry_date else '—' }}{% if r.note %} <span class="badge b-{{ r.tone }}">{{ r.note }}</span>{% endif %}</td>
+<td data-label="Tệp">{{ r.files }}</td>
+<td data-label="Bảo mật">{{ r.access }}</td>
+</tr>{% endfor %}
+</tbody></table></div>
