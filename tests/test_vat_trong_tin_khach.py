@@ -3,13 +3,17 @@
 Điều kiện xong: báo giá lập lúc 8% vẫn ghi 8% sau khi đổi mặc định; báo giá lập lúc 10% ghi 10%;
 nhiều thuế suất trong một báo giá thì không ghi số %; hai trang có ô "gồm VAT" nhận thuế suất từ máy chủ.
 """
+from starlette.datastructures import FormData
+
 from app import contract_quotes as cq
+from app import quick_quotes as qq
 from app import repair_inspection as ri
 from app import repair_quote_groups as rg
 from app import repair_quotes as rq
 from app import vat
 from test_bang_gia_chung import fuser_package, group
 from test_bao_gia_gop import pair, picks  # noqa: F401
+from test_bao_gia_nhanh import setup_book
 from test_bao_gia_hop_dong import fd, priced  # noqa: F401
 from test_gui_bao_gia_sua import quoted  # noqa: F401
 from test_mv1_workshop import onsite, photo  # noqa: F401
@@ -76,3 +80,20 @@ def test_package_pages_carry_default_rate(client, db, make_user):
     for url in (f'/bang-gia/nhom/{a4.id}/goi/{sid}', f'/bang-gia/dich-vu/{sid}'):
         page = client.get(url).text
         assert 'data-vat-rate="10"' in page and 'data-vat-src' in page and 'bang-gia-goi.js' in page
+
+
+def test_quick_quote_print_note_follows_rate(client, db, make_user):
+    boss = make_user('vat.hgnote', 'director')
+    fuser, feed = setup_book(db, boss)
+    # Mẫu giám đốc đã lưu có chữ 8% cố định.
+    qq.save_template(db, boss, FormData([('title', 'BÁO GIÁ SỬA MÁY IN'), ('days', '7'), ('term', 'Giá gồm VAT 8%, giảm 8% cho khách quen.'),
+                                         ('table_note', 'Đơn vị: đồng, đã bao gồm thuế GTGT 8%.')]))
+    o = qq.parse_options(FormData([('cap_sid', str(fuser.id)), ('cap', f'{fuser.id}:1')]))
+    kw = dict(model_name='Canon LBP 2900', symptoms=['Kẹt giấy'], place='CUA_HANG', options=o)
+    old = qq.create(db, boss, **kw)
+    vat.save(db, boss, 10)
+    db.refresh(old)
+    assert 'thuế GTGT 8%' in qq.row_template(old)['table_note']  # đã gửi: giữ thuế lúc gửi
+    new = qq.row_template(qq.create(db, boss, **kw))
+    assert new['table_note'] == 'Đơn vị: đồng, đã bao gồm thuế GTGT 10%.'
+    assert new['terms'] == ['Giá gồm VAT 10%, giảm 8% cho khách quen.']  # chỉ đổi số đi liền chữ thuế
