@@ -28,6 +28,8 @@ log = logging.getLogger(__name__)
 LOCK_ID = 7_301_026  # pg advisory lock: 2 worker uvicorn chỉ một worker gửi.
 EVERY = 20
 MAX_PER_ROUND = 3
+# Tin nhắc việc (không phải việc mới tới): giờ nghỉ trưa / ngoài giờ không báo, đợi đầu ca kế tiếp (TUẤN 29/12/2026).
+HOLD = ('appointment_soon:', 'appointment_risk:', 'ai_remind:')
 SUBJECT = 'https://quanlythanhduc.com'
 
 
@@ -128,6 +130,9 @@ def run_once(session, sender=send) -> int:
     if not subs:
         return 0
     key_row, sent, cache = keys(session), 0, {}
+    from .dispatch_alerts import working_now
+    from .service_tickets import _now
+    hold = not working_now(session, _now())   # ngoài giờ làm, giờ nghỉ trưa: giữ tin nhắc việc, báo đầu ca kế tiếp
     for sub in subs:
         user = session.get(User, sub.user_id)
         if user is None or not user.active:
@@ -141,6 +146,8 @@ def run_once(session, sender=send) -> int:
             continue
         known = set(json.loads(sub.seen))
         fresh = [item for item in items if item['id'] not in known and not item['read']]
+        held = {item['id'] for item in fresh if item['id'].startswith(HOLD)} if hold else set()
+        fresh = [item for item in fresh if item['id'] not in held]
         gone = False
         for item in fresh[:MAX_PER_ROUND]:
             status = sender(sub, key_row, dict(title=item['title'], body=item['text'], url=item['link'], tag=item['id']))
@@ -153,7 +160,7 @@ def run_once(session, sender=send) -> int:
             continue
         if len(fresh) > MAX_PER_ROUND:
             sender(sub, key_row, dict(title='Thành Đức', body=f'Và {len(fresh) - MAX_PER_ROUND} việc mới khác', url='/', tag='more'))
-        sub.seen = json.dumps(ids)
+        sub.seen = json.dumps([i for i in ids if i not in held])
     session.commit()
     return sent
 
