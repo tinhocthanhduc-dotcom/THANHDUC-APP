@@ -96,3 +96,7 @@ Lý do bỏ gửi về ONE: `POST /ext/v1/outbox/{id}/result` với `{"result": 
 | `over_cap` | Đã đủ số tin ONE giao trong ngày |
 
 ONE bản cũ chưa biết `skipped` (trả 422) thì app tự báo lại `no_chat`. App gửi kèm `{"limit": n}` khi lấy tin; ONE bản cũ bỏ qua số này.
+
+## Nhắc giám đốc khi ONE có kế hoạch chờ duyệt (`app/one_ke_hoach_cho.py`)
+Mỗi 10 phút, 7:00–21:00, app hỏi `GET /ext/v1/plan-alert` (quyền "Đọc bản tin sáng"). Mỗi kế hoạch nhắn giám đốc một lần, thêm một
+lần vào ngày hết hạn. Duyệt ở ONE, app không duyệt thay. Tắt: `TD_ONE_KE_HOACH=false`. ONE bản cũ (404) thì bỏ qua.

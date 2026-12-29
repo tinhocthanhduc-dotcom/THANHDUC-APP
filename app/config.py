@@ -103,6 +103,8 @@ class Settings(BaseSettings):
     one_chi_tieu: bool = True
     # Nhắn Zalo giám đốc khi ONE hỏng (TUẤN 25/12/2026, app/one_bao_hong.py): cùng khóa ONE, quyền "Đọc bản tin sáng".
     one_bao_hong: bool = True
+    # Nhắn Zalo giám đốc khi ONE có kế hoạch chờ duyệt (TUẤN 29/12/2026, app/one_ke_hoach_cho.py): cùng khóa, cùng quyền.
+    one_ke_hoach: bool = True
     # Giám đốc hỏi ONE qua Zalo (TUẤN 26/12/2026, app/one_hoi.py): cùng khóa ONE, quyền "Hỏi ONE thay giám đốc".
     one_hoi: bool = True
 
