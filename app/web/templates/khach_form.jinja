@@ -68,6 +68,8 @@
       <p class="hint">Đơn bán mới của khách này tự điền "Công nợ {{ c.get('due_days', 30) }} ngày"; vẫn đổi được trên từng đơn. Quá hạn = ngày giao + số ngày nợ.</p>
       {{ ui.field_error(fe,'due_days') }}
     </div>
+    {% if can_wholesale %}<label class="kh-si"><input type="checkbox" name="is_wholesale" value="1" data-kh-wholesale {% if c.is_wholesale %}checked{% endif %}><span><b>Khách sỉ</b><small class="hint">Chỉ giám đốc tích. Đơn của khách này bán dưới giá vốn tự ghi lý do "Khách sỉ", nhân viên không phải gõ.</small></span></label>
+    {% elif c.is_wholesale %}<p class="hint">Khách sỉ (giám đốc đánh dấu).</p>{% endif %}
     {% if c.code %}
     <label>Trạng thái
       <select name="status">

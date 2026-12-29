@@ -6477,3 +6477,21 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
 .kx-again li > span { display: grid; min-width: 0; }
 .kx-again form { margin: 0; flex: none; }
 .kx-again .btn { min-height: 40px; padding: 0 12px; }
+/* Đợt 2 giảm sửa đơn sau chốt (TUẤN duyệt 29/12/2026): bảng soát, nút chọn lý do, Khách sỉ, Tặng kèm. */
+.rv-dialog { width: min(520px, calc(100vw - 32px)); }
+.rv-body { display: grid; gap: 12px; padding: 18px; overflow-y: auto; }
+.rv-body h2 { margin: 0; font-size: 1.15rem; }
+.rv-list { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.rv-list dt, .rv-list dd { overflow-wrap: anywhere; }
+.rv-flag { display: inline-block; margin-left: 2px; padding: 0 6px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: .8rem; font-weight: 700; white-space: nowrap; }
+.rv-actions { display: grid; gap: 8px; }
+.rv-actions button { min-height: 46px; }
+.reason-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.reason-chips .chip { min-height: 40px; font-weight: 600; }
+.tag-si, .tag-gift { display: inline-block; padding: 0 7px; border-radius: 6px; font-size: .8rem; font-weight: 700; background: var(--info-bg); color: var(--info-solid); }
+.tag-gift { background: var(--ok-bg); color: var(--ok); }
+.qline-gift, .kh-si { display: flex; gap: 8px; align-items: center; min-height: 40px; font-weight: 600; }
+.kh-si { align-items: flex-start; }
+.kh-si span { display: grid; }
+.qline-gift input, .kh-si input { width: 20px; height: 20px; flex: none; }
+.line-gift [name=unit_price] { background: var(--ok-bg); }

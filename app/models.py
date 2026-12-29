@@ -75,6 +75,8 @@ class Customer(Base):
     address: Mapped[str] = mapped_column(Text, default="")
     note: Mapped[str] = mapped_column(Text, default="")
     allow_debt: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Khách sỉ (TUẤN duyệt 29/12/2026): chỉ giám đốc tích; đơn dưới giá vốn tự ghi lý do "Khách sỉ".
+    is_wholesale: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     credit_limit: Mapped[int] = mapped_column(BigInteger, default=0)
     # Số ngày nợ mặc định khi khách được nợ (TUẤN 11/11/2026): đơn bán tự điền, hạn phiếu dịch vụ / nợ đầu kỳ theo số này.
     due_days: Mapped[int] = mapped_column(Integer, default=30, server_default=text('30'))
@@ -880,6 +882,8 @@ class SalesOrderLine(Base):
     vat_rate: Mapped[int] = mapped_column(Integer, default=0)
     amount: Mapped[int] = mapped_column(BigInteger)
     vat_amount: Mapped[int] = mapped_column(BigInteger)
+    # Dòng tặng kèm / gắn kèm (TUẤN duyệt 29/12/2026): giá 0, vẫn xuất kho, không hỏi lý do dưới giá vốn.
+    is_gift: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     stock_doc_id: Mapped[int | None] = mapped_column(ForeignKey('stock_docs.id'))
     # Serial máy ghi sẵn trên đơn (lúc lập đơn hoặc kho bàn giao cho thợ); lúc giao app tự điền, chỉ hỏi máy còn thiếu (TUẤN 17/12/2026).
     serials: Mapped[list[str]] = mapped_column(ARRAY(String(64)), default=list, server_default='{}')

@@ -153,7 +153,28 @@ def test_mua_lai_roi_chot_va_giao_luon_tren_dien_thoai(db, people, phone):  # no
     assert phone.locator('[data-reorder-stock]').count() == 0
     assert phone.locator('[data-debt-after]').inner_text().startswith('1.100.000')
     no_side_scroll(phone)
-    button(phone, 'Chốt và giao luôn')
+    # Đợt 2: bấm chốt hiện bảng soát trước; sửa số lượng lệch nhiều thì bảng tô điểm khác thường.
+    phone.get_by_role('button', name='Chốt và giao luôn').locator('visible=true').first.click()
+    sheet = phone.locator('[data-review]')
+    assert sheet.is_visible() and 'K145' in sheet.inner_text() and '600.000' in sheet.inner_text()
+    assert phone.locator('[data-review-flags]').is_hidden()
+    no_side_scroll(phone)
+    tap(phone, 'Quay lại sửa')
+    assert not sheet.is_visible() and 'deliver-now' not in phone.url
+    phone.locator('[data-order-lines] [name=qty]').first.fill('6')
+    phone.locator('[data-order-lines] [name=qty]').first.blur()
+    phone.wait_for_timeout(700)  # chờ kiểm tra điều kiện chạy lại rồi nút chính bật lên
+    phone.wait_for_selector('[data-next-primary]:not([disabled])')
+    phone.get_by_role('button', name='Chốt và giao luôn').locator('visible=true').first.click()
+    assert 'lần trước mua 2' in sheet.inner_text() and phone.locator('[data-review-flags]').is_visible()
+    tap(phone, 'Quay lại sửa')
+    phone.locator('[data-order-lines] [name=qty]').first.fill('2')
+    phone.locator('[data-order-lines] [name=qty]').first.blur()
+    phone.wait_for_timeout(700)  # chờ kiểm tra điều kiện chạy lại rồi nút chính bật lên
+    phone.wait_for_selector('[data-next-primary]:not([disabled])')
+    phone.get_by_role('button', name='Chốt và giao luôn').locator('visible=true').first.click()
+    phone.locator('[data-review-ok]').click()
+    phone.wait_for_load_state()
     assert 'xong=deliver-now' in phone.url
     assert phone.locator('[data-print-first]').is_visible()
     no_side_scroll(phone)

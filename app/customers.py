@@ -28,6 +28,7 @@ def to_out(c: Customer) -> CustomerOut:
         note=c.note,
         contacts=[{"name": x.name, "phones": list(x.phones), "note": x.note} for x in c.contacts],
         allow_debt=c.allow_debt,
+        is_wholesale=c.is_wholesale,
         credit_limit=c.credit_limit,
         due_days=c.due_days,
         status=c.status,
@@ -120,6 +121,8 @@ def create(session: Session, user: User, body: CustomerCreate, *, commit: bool =
     data = body.customer
     if (data.allow_debt or data.credit_limit or data.due_days != 30) and not has_role(user, *CREDIT_ROLES):
         raise BusinessError("FIELD_FORBIDDEN", "Chỉ kế toán hoặc giám đốc được đặt công nợ.", status=403)
+    if data.is_wholesale and not has_role(user, "director"):
+        raise BusinessError("FIELD_FORBIDDEN", "Chỉ giám đốc được đánh dấu Khách sỉ.", status=403)
     own = phones(data.phones)
     contacts = [x.model_copy(update={"phones": phones(x.phones)}) for x in data.contacts]
     tax = tax_code(data.tax_code)
@@ -168,6 +171,10 @@ def update(session: Session, user: User, code: str, body: CustomerPatch, *, comm
     changes = body.model_dump(exclude_unset=True, exclude={"version", "confirmation", "reason"})
     if {"allow_debt", "credit_limit", "due_days", "status"} & changes.keys() and not has_role(user, *CREDIT_ROLES):
         raise BusinessError("FIELD_FORBIDDEN", "Chỉ kế toán hoặc giám đốc được sửa công nợ hoặc ngừng khách.", status=403)
+    if changes.get("is_wholesale") is None:
+        changes.pop("is_wholesale", None)
+    elif changes["is_wholesale"] != c.is_wholesale and not has_role(user, "director"):
+        raise BusinessError("FIELD_FORBIDDEN", "Chỉ giám đốc được đánh dấu Khách sỉ.", status=403)
     before = snapshot(c)
 
     kind = changes.get("kind", c.kind)
@@ -186,7 +193,7 @@ def update(session: Session, user: User, code: str, body: CustomerPatch, *, comm
         session, kind, tax if tax != c.tax_code else "", new_phones, changes.get("name"), c.code, body.confirmation
     )
 
-    for field in ("kind", "email", "address", "note", "allow_debt", "credit_limit", "due_days", "status"):
+    for field in ("kind", "email", "address", "note", "allow_debt", "is_wholesale", "credit_limit", "due_days", "status"):
         if field in changes:
             v = changes[field]
             setattr(c, field, v.strip() if isinstance(v, str) else v)
