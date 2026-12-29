@@ -6459,7 +6459,11 @@ a.bctc-hb:hover .bctc-hb-n, a.bctc-hb:focus-visible .bctc-hb-n { color: var(--ac
   .hs-preview { order: -1; }
   .hs-frame { height: 60vh; min-height: 320px; }
   .hs-form-grid { grid-template-columns: 1fr; }
-  .hs-alert-list { grid-template-columns: 1fr; }
+  .hs-alert-list { grid-template-columns: 1fr; gap: 0; }
+  /* Điện thoại: nhãn hạn ở trên, tên hồ sơ ở dưới, vạch ngăn giữa các dòng (TUẤN duyệt 29/12/2026). */
+  .hs-alert-list li { display: grid; justify-items: start; gap: 2px; padding: 6px 0; border-top: 1px solid rgba(0, 0, 0, .08); }
+  .hs-alert-list li:first-child { border-top: 0; }
+  .hs-alert-head a { margin-left: 0; }
 }
 /* Bán nhanh cho khách quen (TUẤN duyệt 29/12/2026): khung Công nợ của khách, cảnh báo Mua lại, Đơn gần đây. */
 .qf-debt { display: grid; gap: 8px; margin: 0; padding: 12px 14px; }
