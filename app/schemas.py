@@ -135,6 +135,7 @@ class CustomerIn(BaseModel):
     note: str = Field(default="", max_length=2000)
     contacts: list[ContactIn] = Field(default_factory=list, max_length=50)
     allow_debt: bool = False
+    is_wholesale: bool = False
     credit_limit: int = Field(default=0, ge=0)
     due_days: int = Field(default=30, ge=0, le=180)
     is_test: bool = False
@@ -160,6 +161,7 @@ class CustomerPatch(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
     contacts: list[ContactIn] | None = Field(default=None, max_length=50)
     allow_debt: bool | None = None
+    is_wholesale: bool | None = None
     credit_limit: int | None = Field(default=None, ge=0)
     due_days: int | None = Field(default=None, ge=0, le=180)
     status: Literal["DANG_DUNG", "NGUNG"] | None = None
@@ -186,6 +188,7 @@ class CustomerOut(BaseModel):
     note: str
     contacts: list[ContactOut]
     allow_debt: bool
+    is_wholesale: bool = False
     credit_limit: int
     due_days: int = 30
     status: str
@@ -933,6 +936,8 @@ class SalesOrderLineIn(QuoteLineIn):
     warehouse_code: str | None = Field(default=None, max_length=16)
     # Serial máy ghi sẵn (mã có theo dõi serial); lúc giao tự điền.
     serials: list[str] = Field(default_factory=list, max_length=200)
+    # Tặng kèm / gắn kèm: chỉ cho dòng hàng, đơn giá luôn 0.
+    is_gift: bool = False
 
     @field_validator('warehouse_code', mode='before')
     @classmethod

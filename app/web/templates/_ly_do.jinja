@@ -1,0 +1,5 @@
+{# Lý do bấm một chạm (TUẤN duyệt 29/12/2026): bấm nút là điền ô lý do, khỏi gõ; "Khác" thì tự gõ. Khung bao phải có data-reason-box và một textarea. #}
+{% set REOPEN=['Nhầm giá','Nhầm số lượng','Nhầm kho','Đổi cách giao','Sai VAT, MST','Khách đặt thêm'] %}
+{% set CANCEL=['Khách đổi ý','Trùng đơn','Hết hàng','Lập nhầm khách'] %}
+{% set BELOW=['Khách sỉ','Tặng kèm, gắn kèm máy','Xả hàng cũ','Bảo hành, đổi trả'] %}
+{% macro chips(kind) %}<span class="reason-chips" data-reason-chips role="group" aria-label="Chọn nhanh lý do">{% for text in {'reopen':REOPEN,'cancel':CANCEL,'below':BELOW}[kind] %}<button type="button" class="chip" data-reason="{{ text }}">{{ text }}</button>{% endfor %}<button type="button" class="chip" data-reason="">Khác…</button></span>{% endmacro %}

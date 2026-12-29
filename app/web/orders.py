@@ -183,7 +183,7 @@ def _form(request,session,data=None,order=None,error=None,code='',status=200,act
 
 def _quick_sale_ctx(request,session,order,data,customer,stock_values,warehouses,frame,shipments,saved,error):
     """Bán nhanh cho khách quen (TUẤN duyệt 29/12/2026): khung Công nợ của khách, cảnh báo Mua lại, bước in phiếu sau Chốt và giao luôn."""
-    out=dict(debt_box=None,reorder_info=None,just_delivered=False)
+    out=dict(debt_box=None,reorder_info=None,just_delivered=False,wholesale=bool(customer is not None and customer.is_wholesale))
     live=order is None or order.status=='NHAP'
     done=request.query_params.get('xong','')
     if live and customer is not None:
@@ -191,6 +191,13 @@ def _quick_sale_ctx(request,session,order,data,customer,stock_values,warehouses,
         state=svc.credit_state(session,customer,total,exclude_order_id=order.id if order is not None else None)
         out['debt_box']=dict(debt=int(state['actual_debt']),committed=int(state['committed']),limit=int(customer.credit_limit or 0),
                              allow=bool(customer.allow_debt),after=int(state['remaining']+total))
+    if live:
+        # Bảng soát trước khi chốt (TUẤN duyệt 29/12/2026): giá bán và lần mua trước của từng dòng đã có trên form.
+        found={l.get('product_code'):session.get(Product,l.get('product_code')) for l in data['lines'] if l.get('kind','HANG')=='HANG' and l.get('product_code')}
+        found={code:p for code,p in found.items() if p is not None}
+        last=picked.last_prices(session,data.get('customer_code'),list(found.values()))
+        out['review_hints']={i:dict(sale=int(found[l['product_code']].sale_price or 0),last_price=last.get(l['product_code'],{}).get('price'),last_qty=last.get(l['product_code'],{}).get('qty'))
+                             for i,l in enumerate(data['lines']) if l.get('product_code') in found}
     if order is not None and order.status=='NHAP' and not error:
         src=svc.reorder_source(session,order)
         if src is not None:
@@ -255,7 +262,7 @@ def _raw(form):
     for i in range(max((len(v) for v in fields.values()),default=0)):
         line={key:str(values[i]) if i<len(values) else '' for key,values in fields.items()}
         line['counter_serials']=str(form.getlist('counter_serials')[i]) if i<len(form.getlist('counter_serials')) else ''
-        line.update(kind=str(form.get(f'kind_{i}','HANG')),warehouse_code=str(form.get(f'warehouse_{i}','')),
+        line.update(kind=str(form.get(f'kind_{i}','HANG')),warehouse_code=str(form.get(f'warehouse_{i}','')),is_gift=form.get(f'gift_{i}')=='1',
                     vat_rate=str(form.get(f'vat_{i}',str(vat_now()))))
         lines.append(line)
     return dict(customer_code=str(form.get('customer_code','')),contact_name=str(form.get('contact_name','')),
@@ -734,7 +741,7 @@ def print_delivery(request: Request,order_id: int,delivery_id: int,user: User=De
         raise BusinessError('NOT_FOUND','Không tìm thấy lần giao của đơn.',status=404)
     original={l.line_no:l for l in order.lines}
     lines=[dict(line_no=l.order_line_no,product_code=original[l.order_line_no].product_code,
-        description=original[l.order_line_no].description,qty=l.qty,unit=original[l.order_line_no].unit,
+        description=original[l.order_line_no].description+(' (Tặng kèm)' if original[l.order_line_no].is_gift else ''),qty=l.qty,unit=original[l.order_line_no].unit,
         unit_price=original[l.order_line_no].unit_price,vat_rate=original[l.order_line_no].vat_rate,
         amount=l.amount) for l in gh.lines]
     discount=svc.delivery_discount(session,order,gh)

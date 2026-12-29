@@ -81,6 +81,7 @@ def order_checks(session,user,data,stock_values,customer):
             price=str(line.get('unit_price') or '').replace('.','')
             product=session.get(Product,line.get('product_code')) if line.get('product_code') else None
             price=Decimal(price) if price else Decimal(product.sale_price if product else 0)
+            if line.get('is_gift') and line.get('kind')=='HANG':price=Decimal(0)  # dòng tặng kèm luôn giá 0
             if qty<=0 or price<0 or int(line.get('vat_rate',8)) not in (0,5,8,10):
                 raise ValueError
             if line.get('kind')=='HANG':
@@ -95,7 +96,7 @@ def order_checks(session,user,data,stock_values,customer):
                 if not liquidation:
                     from .. import below_cost
                     cost=below_cost.cost_of(session,line.get('warehouse_code'),line.get('product_code'))
-                    if cost:normal_costs.append((len(values),i,product,qty,price,cost))
+                    if cost and not line.get('is_gift'):normal_costs.append((len(values),i,product,qty,price,cost))
             elif not line.get('description','').strip():checks.append(check('description-'+str(i),f'Dòng {i}: cần mô tả',False))
             values.append(quotes.proportion(price,qty,Decimal(1)));rates.append(int(line.get('vat_rate',8)))
             if line.get('kind')=='HANG' and line.get('warehouse_code') and line.get('product_code'):
@@ -112,14 +113,15 @@ def order_checks(session,user,data,stock_values,customer):
                 if below and not has_role(user,'director'):checks.append(check('CAN_GIAM_DOC_DUYET_GIA','Giá thanh lý dưới giá vốn, cần giám đốc chốt đơn.',False))
             # Bán dưới giá vốn (TUẤN 11/11/2026): nhân viên không thấy số vốn, phải ghi lý do; giám đốc thấy lãi gộp.
             director=has_role(user,'director');reason=bool(str(data.get('below_cost_reason','')).strip())
+            wholesale=bool(customer is not None and customer.is_wholesale)  # khách sỉ: tự ghi lý do khi chốt
             net_all=cost_all=0
             for index,no,product,qty,price,cost in normal_costs:
                 net=priced[index][0] if pricing['price_includes_vat'] or pricing['discount_amount'] else price*qty
                 net_all+=net;cost_all+=cost*qty
                 if net<cost*qty:
                     name=product.name if product else ''
-                    label=f'Dòng {no} ({name}) bán dưới giá vốn'+(f' · lỗ {_money(cost*qty-net)} đ' if director else ' · ghi lý do để chốt')
-                    checks.append(check(f'below-cost-{no}',label,director or reason))
+                    label=f'Dòng {no} ({name}) bán dưới giá vốn'+(f' · lỗ {_money(cost*qty-net)} đ' if director else ' · khách sỉ, tự ghi lý do' if wholesale else ' · ghi lý do để chốt')
+                    checks.append(check(f'wholesale-below-{no}' if wholesale and not director else f'below-cost-{no}',label,director or reason or wholesale))
             if director and normal_costs and net_all:
                 margin=net_all-cost_all
                 checks.append(check('margin',f'Lãi gộp dự kiến: {"+" if margin>=0 else "−"} {_money(abs(margin))} đ · {round(margin*100/net_all,1)}% (chỉ giám đốc thấy)',margin>=0,False))

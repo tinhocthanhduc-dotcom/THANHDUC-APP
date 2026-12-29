@@ -620,3 +620,16 @@
   document.addEventListener('input', function (event) { var fold = event.target.closest && event.target.closest('[data-report-fold]'); if (fold) reportSummary(fold); });
   window.addEventListener('load', allSummaries);  // sau khi nháp thợ được khôi phục
 })();
+
+// Lý do bấm một chạm (TUẤN duyệt 29/12/2026): nút trong [data-reason-chips] điền ô lý do của khung [data-reason-box]; "Khác…" để trống cho người dùng gõ.
+document.addEventListener('click', function (event) {
+  var chip = event.target.closest && event.target.closest('[data-reason-chips] [data-reason]');
+  if (!chip) return;
+  event.preventDefault();
+  var box = chip.closest('[data-reason-box]'), area = box && box.querySelector('textarea');
+  if (!area) return;
+  area.value = chip.dataset.reason;
+  area.dispatchEvent(new Event('input', { bubbles: true }));
+  chip.parentNode.querySelectorAll('.chip').forEach(function (b) { b.classList.toggle('on', b === chip); });
+  if (!chip.dataset.reason) area.focus();
+});

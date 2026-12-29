@@ -139,6 +139,10 @@ def _lines(session, lines, require_warehouse=False, *, price_includes_vat=False,
                 raise BusinessError('WAREHOUSE_REQUIRED', 'Dòng hàng phải chọn kho xuất.', {'line_no': i})
         elif line.product_code or line.warehouse_code:
             raise BusinessError('BAD_LINE', 'Dòng khác không có mã hàng hoặc kho.', {'line_no': i})
+        elif line.is_gift:
+            raise BusinessError('BAD_LINE', 'Tặng kèm chỉ dùng cho dòng hàng có mã.', {'line_no': i})
+    # Dòng tặng kèm luôn giá 0, dù form gửi số nào.
+    lines = [line.model_copy(update={'unit_price': 0}) if line.is_gift else line for line in lines]
     codes = sorted({line.warehouse_code for line in lines if line.kind == 'HANG' and line.warehouse_code})
     from .pending_liquidation import supply_query
     pool=supply_query().subquery()
@@ -151,9 +155,9 @@ def _lines(session, lines, require_warehouse=False, *, price_includes_vat=False,
             if not session.scalar(select(pool.c.qty).where(pool.c.warehouse_code==line.warehouse_code,pool.c.product_code==line.product_code,pool.c.qty>0)):
                 raise BusinessError('BAD_WAREHOUSE','Mã hàng không có hồ sơ Thanh lý còn chờ ở kho đã chọn.')
     # Dùng nguyên phần tính dòng B1 (_round/_money_limit, VAT, giá bán và kiểm mã hàng).
-    priced = quotes._lines(session, [QuoteLineIn(**line.model_dump(exclude={'kind', 'warehouse_code', 'serials'})) for line in lines],price_includes_vat,discount_amount)
+    priced = quotes._lines(session, [QuoteLineIn(**line.model_dump(exclude={'kind', 'warehouse_code', 'serials', 'is_gift'})) for line in lines],price_includes_vat,discount_amount)
     serials = _line_serials(session, lines)
-    return [SalesOrderLine(kind=source.kind, warehouse_code=source.warehouse_code, serials=serials[i],
+    return [SalesOrderLine(kind=source.kind, warehouse_code=source.warehouse_code, serials=serials[i], is_gift=source.is_gift,
                           **{field: getattr(line, field) for field in ('line_no', 'product_code', 'description', 'qty',
                              'unit', 'unit_price', 'vat_rate', 'amount', 'vat_amount')})
             for i, (source, line) in enumerate(zip(lines, priced))]

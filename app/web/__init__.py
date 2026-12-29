@@ -569,6 +569,7 @@ def _customer_form(request: Request, user: User, c: dict, session=None, **ctx) -
         can_site_write=has_role(user, *site_svc.WRITERS),
         can_write=has_role(user, *CUSTOMER_WRITERS),
         can_credit=has_role(user, *customer_svc.CREDIT_ROLES),
+        can_wholesale=has_role(user, "director"),
         return_labels=RETURN_LABELS,
         **{"field_errors": {}, **ctx},
     )
@@ -594,7 +595,7 @@ def _customer_where(exc) -> dict:
 def _blank_customer() -> dict:
     return {
         "code": "", "kind": "CA_NHAN", "name": "", "tax_code": "", "phones": [], "email": "", "address": "", "note": "",
-        "contacts": [], "allow_debt": False, "credit_limit": 0, "due_days": 30, "status": "DANG_DUNG", "old_codes": [], "is_test": False, "version": 0,
+        "contacts": [], "allow_debt": False, "is_wholesale": False, "credit_limit": 0, "due_days": 30, "status": "DANG_DUNG", "old_codes": [], "is_test": False, "version": 0,
     }
 
 
@@ -618,6 +619,7 @@ def _customer_from_form(form) -> dict:
         "note": str(form.get("note", "")),
         "contacts": contacts,
         "allow_debt": form.get("allow_debt") == "1",
+        "is_wholesale": form.get("is_wholesale") == "1",
         "credit_limit": _digits(form.get("credit_limit")),
         "due_days": _digits(form.get("due_days")) if str(form.get("due_days", "")).strip() else 30,
         "status": str(form.get("status", "DANG_DUNG")),
@@ -707,6 +709,8 @@ def customer_create(request: Request, form=Depends(checked_form), session: Sessi
     shown = {**_blank_customer(), **data}
     if not has_role(user, *customer_svc.CREDIT_ROLES):
         data.pop("allow_debt"), data.pop("credit_limit"), data.pop("due_days")
+    if not has_role(user, "director"):
+        data.pop("is_wholesale")  # ô Khách sỉ chỉ giám đốc thấy và gửi
     data.pop("status")
     try:
         body = CustomerCreate(customer=CustomerIn(**data), confirmation=_confirmation(form))
@@ -763,6 +767,9 @@ def customer_update(request: Request, code: str, form=Depends(checked_form), ses
     # Người không có quyền công nợ không gửi các trường đó, để không bị chặn khi chỉ sửa tên hay số điện thoại.
     if not has_role(user, *customer_svc.CREDIT_ROLES):
         data.pop("allow_debt"), data.pop("credit_limit"), data.pop("due_days"), data.pop("status")
+    if not has_role(user, "director"):
+        data.pop("is_wholesale")  # người khác lưu khách không đổi dấu Khách sỉ
+        shown["is_wholesale"] = customer_svc.load(session, code, resolve_merged=False).is_wholesale
     try:
         body = CustomerPatch(version=_digits(form.get("version")), confirmation=_confirmation(form), **data)
         c, warnings = customer_svc.update(session, user, code, body)
