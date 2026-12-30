@@ -79,7 +79,7 @@ def test_cac_phan_cua_app():
     ]))
     vd, tom = cm.kiem_phan(rows, ['db', 'api', 'dang-web-may', 'cloudflared'], 'running')
     assert {v['ma'] for v in vd} == {'phan-dang-web-may', 'phan-cloudflared'}
-    assert 'docker compose' in vd[0]['chi_tiet']
+    assert 'scripts/_compose.sh' in vd[0]['chi_tiet']
     assert tom == '3/5 phần đang chạy'
     assert cm.doc_compose_ps('[{"Service": "db", "State": "running"}]')[0]['Service'] == 'db'
 
