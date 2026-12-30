@@ -864,7 +864,7 @@ body.tho-app { --bg: #fff; --surface: #f1f3f6; --surface2: #e2e6ec; --text: #0b0
 .tho-icb { width: 44px; height: 44px; flex: none; border-radius: 12px; border: 2px solid var(--line); background: var(--surface); color: var(--text); display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; list-style: none; }
 .tho-icb::-webkit-details-marker { display: none; }
 .tho-account { position: relative; }
-.tho-account-menu { position: absolute; right: 0; top: 52px; width: min(320px, calc(100vw - 24px)); max-height: calc(100vh - 140px); overflow-y: auto; display: grid; gap: 10px; padding: 12px; margin: 0; background: var(--bg); border: 2px solid var(--line); border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+.tho-account-menu { position: absolute; right: 0; top: 52px; width: min(320px, calc(100vw - 24px)); max-height: calc(100vh - 140px); max-height: calc(100dvh - 148px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; display: grid; gap: 10px; padding: 12px; margin: 0; background: var(--bg); border: 2px solid var(--line); border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
 .tho-account-menu .identity { display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .tho-account-menu .identity small { color: var(--muted); }
 .tho-account-menu .me-list { border: 2px solid var(--line); border-radius: 12px; overflow: hidden; }
@@ -873,6 +873,8 @@ body.tho-app { --bg: #fff; --surface: #f1f3f6; --surface2: #e2e6ec; --text: #0b0
 .tho-back { min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 6px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface); color: var(--text); font-weight: 800; font-size: 16px; text-decoration: none; flex: none; }
 /* Bàn phím iPhone đang mở thì ẩn thanh menu dưới, tránh thanh nhảy lên đè ô đang nhập. */
 body.kb-open .tho-tabs, body.kb-open .phone-tabs, body.kb-open .menu-toggle, body.kb-open .tho-hang-actions { display: none !important; }
+/* TUẤN 30/12: iPhone mở bàn phím thì thanh nút cố định dưới (Nhận đơn, vuốt…) bị đẩy lên giữa trang → ẩn khi đang gõ, gõ xong hiện lại. */
+@media (max-width: 600px) { body.kb-open .workflow-action, body.kb-open .warehouse-bottom, body.kb-open .tho-bottom-action { display: none !important; } }
 .tho-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); background: var(--bg); border-top: 2px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 .tho-tabs a { min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0 2px; color: var(--muted); font-size: 12px; line-height: 1.2; font-weight: 700; text-decoration: none; text-align: center; }
 .tho-tabs a.on { color: var(--text); box-shadow: inset 0 4px 0 var(--ok-solid); }
