@@ -321,3 +321,23 @@ def test_concurrent_technician_deliveries_only_one_posts(db,engine,setup):
     assert sorted(results)==['OK','VERSION_CONFLICT']
     assert db.query(SalesDelivery).count()==1 and db.query(Attachment).filter_by(entity='sales_delivery').count()==1
     assert qty(db,'K501')==0
+
+
+def test_handover_form_skips_service_lines(db,setup,client):
+    # TUẤN 30/12/2026: dòng dịch vụ (KHAC) không phải hàng tồn kho, không hiện ở khung Bàn giao cho thợ.
+    p=setup
+    o=order(db,p,lines=[dict(kind='HANG',product_code='TD-0001',warehouse_code='K58',qty=2,unit_price=200,vat_rate=0),
+        dict(kind='KHAC',description='Dịch vụ nạp mực máy in',qty=1,unit_price=100,vat_rate=0)])
+    sales_orders.change_options(db,p['sales'],o.id,SalesOrderOptions(version=o.version,fulfillment='THO_GIAO'))
+    svc.assign(db,p['dispatcher'],o.id,SalesDeliveryAssign(version=o.version,assignee_id=p['technician'].id))
+    service_login(client,p['warehouse'])
+    page=client.get(f'/giao-don/{o.id}');assert page.status_code==200
+    assert 'Dịch vụ nạp mực máy in' in page.text  # vẫn hiện trong bảng hàng cần giao
+    form=next(f for f in Forms(page.text,page.url).forms if f['path'].endswith('/transfer'))['fields']
+    assert form.get('qty_1')=='2' and 'qty_2' not in form
+    assert client.post(f'/giao-don/{o.id}/transfer',data=form,follow_redirects=False).status_code==303
+    assert qty(db,'K501')==2
+    page=client.get(f'/giao-don/{o.id}')
+    for f in Forms(page.text,page.url).forms:
+        if f['path'].endswith(('/transfer','/use','/return')):
+            assert 'qty_2' not in f['fields']
