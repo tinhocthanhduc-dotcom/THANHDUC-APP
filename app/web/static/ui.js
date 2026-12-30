@@ -286,6 +286,14 @@
       var t = event.changedTouches[0];
       if (!t || box.contains(event.target) || (drag && drag.id === 't' + t.identifier)) return;
       if (!box.offsetParent) return;  // thanh đang ẩn (vd. trong mục đóng)
+      // Lỗi TUẤN 30/12 (DV-26-00297, iPhone): ô "Mua gì / chi cho việc gì" trong khung Việc khác › Chi phí phát sinh
+      // chạm vào không gõ được. Khung Việc khác phủ kín màn hình, che thanh vuốt; khi bàn phím đang mở (vừa gõ Số tiền),
+      // Safari tính chỗ của thanh vuốt (khung cố định) lệch lên giữa màn hình, trùng ô Mua gì, nên đoạn trên chặn mất
+      // cú chạm: ô không nhận con trỏ, bấm Lưu thì báo thiếu "Mua gì". Nay không giành chạm khi ngón đặt trong khung
+      // phủ (Việc khác, hộp thoại) hoặc khi đang gõ phím: lúc đó thanh vuốt bị che/nằm dưới bàn phím, không vuốt được.
+      if (event.target.closest && event.target.closest('.tho-other[open], dialog[open]')) return;
+      var focused = document.activeElement;
+      if (focused && (focused.isContentEditable || (focused.matches && focused.matches('textarea, input:not([type=radio]):not([type=checkbox]):not([type=file]):not([type=button]):not([type=submit]):not([type=hidden])')))) return;
       var r = box.getBoundingClientRect();
       if (t.clientX < r.left || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom) return;
       if (event.cancelable) event.preventDefault();  // không để phần tử phía sau nhận bấm
