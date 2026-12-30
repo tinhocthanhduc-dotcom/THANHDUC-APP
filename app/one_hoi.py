@@ -1,4 +1,6 @@
-"""Giám đốc hỏi ONE qua Zalo (TUẤN 26/12/2026 "làm theo thứ tự", đợt 4 kế hoạch nâng cấp ONE; ONE-228).
+"""Giám đốc hỏi thêm ONE qua Zalo. Từ 30/12/2026 câu tổng hợp thường ngày app tự trả lời (app/hoi_tong_hop.py), ONE tắt không ảnh hưởng.
+
+Hỏi ONE (TUẤN 26/12/2026 "làm theo thứ tự", đợt 4 kế hoạch nâng cấp ONE; ONE-228).
 
 Trợ lý Zalo có thêm công cụ hoi_one, chỉ khi người hỏi là giám đốc và app đã nối ONE. ONE có sẵn danh mục câu hỏi, tự tính
 số từ dữ liệu app gửi sang (POST /ext/v1/ask, cùng khóa TD_ONE_OUTBOX_KEY, quyền "Hỏi ONE thay giám đốc").
@@ -13,11 +15,10 @@ from .config import get_settings
 
 MAX_QUESTION, MAX_TEXT, MAX_CALLS = 200, 1900, 3
 DONE = 'XONG'
-KIND, SEEN = 'hoi_one', '[ONE đã trả lời]'
+KIND, SEEN = 'hoi_one', '[Đã trả lời bằng số liệu]'  # chung cho câu của app (hoi_tong_hop) và của ONE
 MORE = '\n… (còn nữa, mở ONE để xem hết)'
-ABILITY = 'hỏi ONE (ai nợ nhiều nhất, khách nào lâu không mua, cần nhập hàng gì, hàng tồn lâu, việc quá hạn...)'
-RULE = f"""- Câu hỏi tổng hợp cả công ty (ai nợ nhiều nhất, nợ quá hạn, khách mua nhiều nhất, khách lâu không mua, hàng bán chạy, hàng tồn lâu,
-  cần nhập gì, nợ nhà cung cấp, báo giá sửa chưa trả lời, máy chưa lấy, sắp hết bảo hành, việc quá hạn) thì dùng hoi_one.
+ABILITY = 'hỏi thêm ONE câu tổng hợp ngoài danh mục của app'
+RULE = f"""- Câu tổng hợp không thuộc chủ đề nào của tong_hop và công cụ khác cũng không trả lời được, hoặc người hỏi nói rõ "hỏi ONE", thì dùng hoi_one.
   Kết quả của ONE được app gửi nguyên văn cho người hỏi: bạn không chép lại, không nói số. Không còn gì khác để trả lời thì viết đúng một chữ {DONE}.
 """
 TOOL = dict(type='function', function=dict(
@@ -66,7 +67,7 @@ def handler(send, errors: list[str]):
         if text not in sent:
             sent.append(text)
             send(text if len(text) <= MAX_TEXT else text[:MAX_TEXT - len(MORE)].rstrip() + MORE)
-        return dict(da_gui_nguyen_van=True)
+        return dict(da_gui_nguyen_van='ONE')
     return ask
 
 

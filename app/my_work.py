@@ -10,7 +10,7 @@ from .errors import BusinessError
 from .models import AuditLog, PendingDisposition, PendingItem, StockBalance, StockMinLevel, Product, Attachment, Equipment, EquipmentCustody, Customer, CustomerOpeningDebt, PartRequest, PurchaseOrder, PurchaseOrderLine, PurchaseReceipt, Quote, SalesDeliveryAttempt, SalesOrder, SalesOrderLine, SalesReceipt, SalesRefund, ServiceTicket, ServiceExpense, ServiceRecoveredPart, StockReservation, Warehouse, Supplier, SupplierOpeningDebt, TechnicianReturn, TechnicianReturnLine, ServiceStep, User
 from sqlalchemy import String
 from . import production
-from .models import CustomerMessage, EquipmentReport, ProductionOrder, StockDoc, ZaloMessage, ZaloTicketDraft, ZaloTriage
+from .models import CustomerMessage, EquipmentReport, ProductionOrder, StockDoc, ZaloMessage, ZaloTicketDraft, ZaloTriage, WebRequest
 from .security import has_role
 
 LIMIT = 20
@@ -375,6 +375,13 @@ def _specs(user, today, now, session=None):
             zm,zm.id==zt.message_id).outerjoin(Customer,Customer.code==zt.customer_code).where(
             zt.owner_id==user.id,zt.done_at.is_(None),zt.status.in_(('XONG','LOI'))).order_by(zt.due_at,zt.id)
         add('zalo_inbox','Tin Zalo cần trả lời',inbox,'zalo_inbox','/tin-zalo')
+    if has_role(user, 'sales', 'director'):  # khách gửi form trên website (TUẤN 30/12/2026, app/khach_web.py)
+        w=WebRequest
+        web=select(w.id,literal('Web ').concat(w.ext_id).label('number'),literal('CHO').label('status'),
+            func.coalesce(Customer.name,func.nullif(w.name,''),'Khách web').label('customer'),literal(0).label('amount'),
+            (w.due_at<now).label('overdue'),w.due_at.label('due_at'),w.received_at,w.product.label('reason')).outerjoin(
+            Customer,Customer.code==w.customer_code).where(w.owner_id==user.id,w.done_at.is_(None)).order_by(w.due_at,w.id)
+        add('web_requests','Khách web cần trả lời',web,'web_request','/khach-web')
     # Đợt 4 rà soát (TUẤN duyệt 16/11/2026): việc chờ duyệt của giám đốc ở trang Chờ anh duyệt, không lặp ở đây.
     if 'director' in user.roles and 'finance' not in user.roles:
         for key in DIRECTOR_APPROVALS:
@@ -408,7 +415,7 @@ def _group(session, spec, page=1):
                 # Đợt 4: mở Sắp hết lọc đúng mã để thấy Đang về, Nên đặt rồi bấm Lập đơn mua.
                 link='/ton-kho?'+urlencode({'canh-bao':'1','kho':row['warehouse_code'],'q':row['product_code']}))
         else:
-            prefix = {'production':'/san-xuat', 'supplier_debt':'/cong-no-ncc', 'pending_supplier_return':'/cho-xu-ly/duyet-tra-ncc#xl-', 'pending_disposition':'/cho-xu-ly/duyet-huy#xl-', 'service':'/dich-vu', 'quote':'/bao-gia', 'order':'/don-ban', 'warehouse_order':'/kho/giao', 'purchase':'/don-mua', 'receipt':'/bao-thu', 'part':'/yeu-cau-linh-kien', 'custody':'/giu-may', 'delivery':'/giao-don', 'refund':'/hoan-tien', 'technician_return':'/tho-tra-hang', 'stock_doc':'/phieu-kho', 'expense':'/chi-phi-tho#cp-', 'device_report':'/thiet-bi', 'zalo_draft':'/phieu-nhap-zalo', 'customer_message':'/tin-gui-khach', 'zalo_inbox':'/tin-zalo#tz-', 'invoice':'/hoa-don-can-xuat#hd-'}[kind]
+            prefix = {'production':'/san-xuat', 'supplier_debt':'/cong-no-ncc', 'pending_supplier_return':'/cho-xu-ly/duyet-tra-ncc#xl-', 'pending_disposition':'/cho-xu-ly/duyet-huy#xl-', 'service':'/dich-vu', 'quote':'/bao-gia', 'order':'/don-ban', 'warehouse_order':'/kho/giao', 'purchase':'/don-mua', 'receipt':'/bao-thu', 'part':'/yeu-cau-linh-kien', 'custody':'/giu-may', 'delivery':'/giao-don', 'refund':'/hoan-tien', 'technician_return':'/tho-tra-hang', 'stock_doc':'/phieu-kho', 'expense':'/chi-phi-tho#cp-', 'device_report':'/thiet-bi', 'zalo_draft':'/phieu-nhap-zalo', 'customer_message':'/tin-gui-khach', 'zalo_inbox':'/tin-zalo#tz-', 'web_request':'/khach-web#kw-', 'invoice':'/hoa-don-can-xuat#hd-'}[kind]
             row['link'] = f"{prefix}/{row['id']}"
             if kind=='production': row['link']='/san-xuat/'+row['number']
             if kind=='device_report': row['link']='/thiet-bi/'+quote(row['number'],safe='')+'#bao-sai'
@@ -431,6 +438,7 @@ def _group(session, spec, page=1):
                                '/cong-no-khach-hang/dau-ky/'+quote(row['opening_customer'],safe='')+'#thu-tien' if row.get('opening_customer') else f"/dich-vu/{row['ticket_id']}#thu-tien")
             if kind == 'part':row['link'] = f"/yeu-cau-linh-kien#yc-{row['id']}"
             if kind == 'zalo_inbox':row['link'] = f"/tin-zalo#tz-{row['id']}";row['reason']=str(row.get('reason') or '')[:160]
+            if kind == 'web_request':row['link'] = f"/khach-web#kw-{row['id']}"
             if kind == 'invoice':row['link'] = f"/hoa-don-can-xuat#hd-{row['id']}"
             if kind == 'expense':row['link'] = ('/chi-phi-tho?tab=cho-hoan#cp-' if row['status']=='DA_DUYET' else '/chi-phi-tho#cp-')+str(row['id'])
             row['amount'] = int(row['amount'] or 0)

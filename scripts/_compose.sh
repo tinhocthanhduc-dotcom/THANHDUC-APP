@@ -12,5 +12,14 @@ env_get() {
 DC=(docker compose -f deploy/docker-compose.yml)
 if [ -n "$(env_get TUNNEL_TOKEN)" ]; then DC+=(-f deploy/docker-compose.tunnel.yml); fi
 # Gửi Zalo tin duyệt trong ONE: có khóa thì api vào mạng của ONE (deploy/docker-compose.one.yml).
-if [ -n "$(env_get TD_ONE_OUTBOX_KEY)" ]; then DC+=(-f deploy/docker-compose.one.yml); fi
+# ONE đã gỡ khỏi máy thì mạng này không còn: bỏ qua để app vẫn lên, phần nối ONE tạm nghỉ.
+if [ -n "$(env_get TD_ONE_OUTBOX_KEY)" ]; then
+  if docker network inspect one_inquiry_feed >/dev/null 2>&1; then
+    DC+=(-f deploy/docker-compose.one.yml)
+  elif docker info >/dev/null 2>&1; then
+    echo "LƯU Ý: có TD_ONE_OUTBOX_KEY nhưng máy này không có mạng của ONE (one_inquiry_feed). App chạy không nối ONE." >&2
+  else
+    DC+=(-f deploy/docker-compose.one.yml)
+  fi
+fi
 DC+=(--env-file deploy/.env)

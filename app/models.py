@@ -3270,6 +3270,62 @@ class OneLane(Base):
     version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
 
 
+class WebFormConfig(Base):
+    """0149 (TUẤN 30/12/2026): app tự đọc yêu cầu báo giá, đơn đặt trên website, một dòng (id=1). Khóa cổng web lưu mã hóa.
+    Chỉ giám đốc sửa (app/khach_web.py)."""
+    __tablename__ = 'web_form_config'
+    __table_args__ = (CheckConstraint('id = 1', name='ck_web_form_config_single'),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    feed_url: Mapped[str] = mapped_column(String(300), default='', server_default='')
+    key_enc: Mapped[str] = mapped_column(Text, default='', server_default='')
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # khách gửi trước giờ này không giao việc
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str] = mapped_column(String(20), default='', server_default='')  # mã trong khach_web.ERRORS
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+
+
+WEB_REQUEST_RESULTS = ('', 'DA_TRA_LOI', 'BO', 'TRUOC_NOI')
+
+
+class WebRequest(Base):
+    """0149: khách gửi yêu cầu báo giá hoặc đặt hàng trên website, giao một nhân viên bán hàng trả lời (app/khach_web.py)."""
+    __tablename__ = 'web_requests'
+    __table_args__ = (CheckConstraint("kind in ('quote','order')", name='ck_web_requests_kind'),
+                      CheckConstraint(_in('result', WEB_REQUEST_RESULTS), name='ck_web_requests_result'),
+                      CheckConstraint("(result = '') = (done_at is null)", name='ck_web_requests_done'),
+                      Index('ix_web_requests_open', 'owner_id', 'done_at'), Index('ix_web_requests_received', 'received_at', 'id'))
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    ext_id: Mapped[str] = mapped_column(String(60), unique=True)  # mã của web: q-<số> báo giá, o-<số> đơn
+    kind: Mapped[str] = mapped_column(String(8))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    name: Mapped[str] = mapped_column(String(200), default='', server_default='')
+    phone: Mapped[str] = mapped_column(String(20), default='', server_default='')
+    tax_code: Mapped[str] = mapped_column(String(20), default='', server_default='')
+    product: Mapped[str] = mapped_column(String(200), default='', server_default='')
+    quantity: Mapped[int | None] = mapped_column(Integer)
+    area: Mapped[str] = mapped_column(String(100), default='', server_default='')
+    note: Mapped[str] = mapped_column(Text, default='', server_default='')
+    campaign_code: Mapped[str] = mapped_column(String(40), default='', server_default='')
+    utm_source: Mapped[str] = mapped_column(String(30), default='', server_default='')
+    page: Mapped[str] = mapped_column(String(300), default='', server_default='')
+    order_number: Mapped[str] = mapped_column(String(40), default='', server_default='')
+    order_total: Mapped[int | None] = mapped_column(BigInteger)
+    customer_code: Mapped[str | None] = mapped_column(ForeignKey('customers.code'))  # khách cũ có đúng SĐT này
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result: Mapped[str] = mapped_column(String(12), default='', server_default='')
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    done_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
+    one_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # đã báo ONE giờ trả lời
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+
+
 # 0126 cổng ONE: đọc tăng dần theo (updated_at, khóa).
 Index('ix_suppliers_updated_at', Supplier.updated_at, Supplier.code)
 Index('ix_purchase_orders_updated_at', PurchaseOrder.updated_at, PurchaseOrder.id)

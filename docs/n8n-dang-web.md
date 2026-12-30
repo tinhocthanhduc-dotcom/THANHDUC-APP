@@ -10,8 +10,7 @@ n8n **chỉ đọc**: không duyệt, không đăng. Anh bấm link, xem trướ
 
 1. Cập nhật app trên Z2 như mọi lần:
    ```bash
-   cd ~/THANHDUC-APP && git pull origin main
-   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.tunnel.yml --env-file deploy/.env up -d --build
+   cd ~/THANHDUC-APP && scripts/tu-cap-nhat.sh --ngay
    ```
 2. Mở app bằng tài khoản giám đốc: **Quản trị → Trợ lý AI → Khóa truy cập** → ở dòng **n8n · Nhắn việc chờ duyệt**
    bấm **Tạo khóa**. Khóa chỉ hiện một lần, chép ra chỗ an toàn.

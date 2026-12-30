@@ -150,3 +150,22 @@ def test_file_sua_tay_thi_khong_cap_nhat(may):
     rc, out = _chay(may, '--ngay')
     assert rc == 1 and 'sửa tay' in out
     assert _docker_log(may) == ''
+
+
+@pytest.mark.parametrize(('khoa', 'mang', 'daemon', 'co_one', 'luu_y'), [
+    ('one_app_test', 0, 0, True, False), ('one_app_test', 1, 0, False, True), ('one_app_test', 1, 1, True, False), ('', 0, 0, False, False)])
+def test_go_han_one_app_van_len(tmp_path, khoa, mang, daemon, co_one, luu_y):
+    """Mạng của ONE không còn thì bỏ docker-compose.one.yml; không hỏi được docker thì giữ như cũ."""
+    (tmp_path / 'scripts').mkdir()
+    (tmp_path / 'deploy').mkdir()
+    (tmp_path / 'bin').mkdir()
+    shutil.copy(ROOT / 'scripts' / '_compose.sh', tmp_path / 'scripts')
+    (tmp_path / 'deploy' / '.env').write_text(f'TD_ONE_OUTBOX_KEY={khoa}\n')
+    docker = tmp_path / 'bin' / 'docker'
+    docker.write_text(f'#!/usr/bin/env bash\ncase "$1" in network) exit {mang} ;; info) exit {daemon} ;; esac\n')
+    docker.chmod(0o755)
+    r = subprocess.run(['bash', '-euo', 'pipefail', '-c', '. scripts/_compose.sh; echo "${DC[@]}"'], cwd=tmp_path, capture_output=True, text=True,
+                       env={**os.environ, 'PATH': f"{tmp_path / 'bin'}:{os.environ['PATH']}"})
+    assert r.returncode == 0, r.stderr
+    assert ('docker-compose.one.yml' in r.stdout) is co_one and r.stdout.strip().endswith('--env-file deploy/.env')
+    assert ('LƯU Ý' in r.stderr) is luu_y

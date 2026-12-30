@@ -29,6 +29,7 @@ KEEP = {
     "zalo_chats", "zalo_messages", "zalo_tro_ly", "production_boms", "production_bom_lines", "virtual_agents",
     "pl_settings",  # 0089: lương giám đốc mục tiêu là cấu hình
     "quote_terms",  # 0110: điều kiện bảo hành trên báo giá là cấu hình
+    "web_form_config",  # 0149: kết nối cổng web là cấu hình
     "one_lane",  # 0147: công tắc nhận và trần tin của việc ONE giao là cấu hình
     "awai_user_links",  # 0119: mã gắn nhân viên AWAI là cấu hình (như ai_keys)
     "zalo_oa_config", "zns_blocks",  # 0125: kết nối Zalo OA là cấu hình; số khách không nhận ZNS đi theo danh bạ khách
@@ -42,6 +43,7 @@ KEEP = {
 WIPE = {
     "one_tombstones", "one_rate_hits",  # 0126: cổng ONE (bản ghi đã xóa, bộ đếm tần suất)
     "one_outbox",  # 0127: tin ONE giao gửi Zalo (lịch sử gửi)
+    "web_requests",  # 0149: khách gửi form web đã giao việc
     "awai_requests",  # 0119: lịch sử yêu cầu AWAI
     "invoice_requests",  # 0132: nhắc xuất hóa đơn
     "zns_messages", "zns_batches",  # 0125: đợt tin ZNS
