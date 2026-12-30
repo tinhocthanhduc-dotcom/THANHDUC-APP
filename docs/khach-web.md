@@ -18,6 +18,9 @@ Người bán chỉ thấy khách của mình; giám đốc thấy hết.
 Website không đọc được quá 30 phút thì app nhắn Zalo giám đốc một lần mỗi ngày kèm việc cần làm.
 
 ## Khi ONE đang chạy
+Khóa của app Bán hàng ở ONE › **App kết nối** phải có quyền **"Gửi khách hỏi mới của kênh app nối"**. Thiếu quyền này thì ONE không biết app đã nhận khách
+và sau 10 phút vẫn giao thêm một Việc trùng.
+
 App báo ONE mã yêu cầu và giờ đã trả lời (không gửi tên, số điện thoại) để ONE không giao trùng việc. ONE bản cũ chưa hiểu phần này thì app bỏ qua,
 mọi thứ ở app vẫn chạy.
 

@@ -1,4 +1,5 @@
 """Khách gửi form trên website: app tự đọc, giao người, không cần ONE (app/khach_web.py, TUẤN 30/12/2026)."""
+import http.client
 import io
 import json
 import urllib.error
@@ -167,7 +168,8 @@ def test_goi_web_that(monkeypatch):
     assert seen['url'].endswith('?since=2026-12-28T03%3A00%3A00Z') and seen['auth'] == f'Bearer {KEY}' and seen['handlers'] == (kw._NoRedirect,)
     assert kw._NoRedirect().redirect_request(None, None, 302, '', {}, 'https://x') is None
     for give, code in ((urllib.error.HTTPError(URL, 401, '', {}, None), 'khoa'), (urllib.error.HTTPError(URL, 404, '', {}, None), 'dia_chi'),
-                       (urllib.error.HTTPError(URL, 302, '', {}, None), 'web'), (TimeoutError(), 'mang'), (b'<html>', 'du_lieu'), (b'[]', 'du_lieu')):
+                       (urllib.error.HTTPError(URL, 302, '', {}, None), 'web'), (TimeoutError(), 'mang'), (http.client.IncompleteRead(b'{'), 'mang'),
+                       (http.client.BadStatusLine('x'), 'mang'), (b'<html>', 'du_lieu'), (b'[]', 'du_lieu')):
         seen['give'] = give
         with pytest.raises(kw.FeedError) as exc:
             kw.fetch(URL, KEY, NOW)

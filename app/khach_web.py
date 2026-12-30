@@ -11,6 +11,7 @@ Cổng chỉ đọc nên ONE và app cùng đọc được.
 - Web hỏng quá 30 phút trong giờ làm: nhắn giám đốc, mỗi ngày tối đa một tin.
 - ONE đang nối thì app báo mã và giờ đã trả lời (không gửi tên, SĐT, nội dung) để ONE khỏi mở Việc trùng. ONE tắt thì bỏ qua.
 """
+import http.client
 import ipaddress
 import json
 import logging
@@ -140,7 +141,7 @@ def fetch(url: str, key: str, now) -> list:
             raw = resp.read(MAX_BYTES + 1)
     except urllib.error.HTTPError as exc:
         raise FeedError('khoa' if exc.code in (401, 403) else 'dia_chi' if exc.code == 404 else 'web') from None
-    except OSError:  # gồm URLError, hết giờ chờ
+    except (OSError, http.client.HTTPException):  # gồm URLError, hết giờ chờ, web ngắt giữa chừng (IncompleteRead)
         raise FeedError('mang') from None
     try:
         data = json.loads(raw) if len(raw) <= MAX_BYTES else None
