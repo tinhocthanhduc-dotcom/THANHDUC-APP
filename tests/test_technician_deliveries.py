@@ -341,3 +341,26 @@ def test_handover_form_skips_service_lines(db,setup,client):
     for f in Forms(page.text,page.url).forms:
         if f['path'].endswith(('/transfer','/use','/return')):
             assert 'qty_2' not in f['fields']
+
+
+def test_tho_giao_dong_dich_vu_khong_can_giu(db,setup,client):
+    # TUẤN 30/12/2026: hàng đã giao, còn dòng dịch vụ → màn thợ điền sẵn số giao, không báo "chưa giữ hàng", giao xong đơn.
+    p=setup
+    o=order(db,p,lines=[dict(kind='HANG',product_code='TD-0001',warehouse_code='K58',qty=2,unit_price=200,vat_rate=0),
+        dict(kind='KHAC',description='Dịch vụ nạp mực máy in',qty=1,unit_price=100,vat_rate=0)])
+    sales_orders.change_options(db,p['sales'],o.id,SalesOrderOptions(version=o.version,fulfillment='THO_GIAO'))
+    svc.assign(db,p['dispatcher'],o.id,SalesDeliveryAssign(version=o.version,assignee_id=p['technician'].id))
+    move(db,p,o,2)
+    svc.deliver(db,p['technician'],o.id,TechnicianDeliveryIn(version=o.version,lines=[dict(order_line_no=1,qty=2)]),[('giao.png',d5_image())])
+    db.expire_all();o=db.get(type(o),o.id)
+    assert o.status=='GIAO_MOT_PHAN'
+    assert svc.state(db,p['technician'],o)['label']=='Đang ở thợ'
+    service_login(client,p['technician'])
+    page=client.get(f'/giao-don/{o.id}?return_to=tho');assert page.status_code==200
+    assert 'chưa giữ hàng' not in page.text and 'Dịch vụ, không cần nhận hàng' in page.text
+    form=next(f for f in Forms(page.text,page.url).forms if f['path'].endswith('/deliver'))['fields']
+    assert form.get('qty_2')=='1'
+    form.update(receiver_name='Chị Lan',amount='',received_at='')
+    r=client.post(f'/giao-don/{o.id}/deliver',data=form,files={'photos':('anh.png',d5_image(),'image/png')},follow_redirects=False)
+    assert r.status_code==303, r.text[:500]
+    db.expire_all();assert db.get(type(o),o.id).status=='DA_GIAO'

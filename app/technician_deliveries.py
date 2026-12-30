@@ -227,5 +227,11 @@ def state(session,user,order):
     unsuccessful=last_action=='sales_order.failed_delivery'
     # Thợ đã đề nghị hủy và chưa giao lại: chờ bán hàng hủy, thẻ của thợ đổi sang "Chờ hủy".
     cancel_requested=unsuccessful and order.status=='DA_CHOT' and bool(attempts) and attempts[0].reason=='DE_NGHI_HUY'
-    label='Chờ bán hàng hủy đơn' if cancel_requested else 'Giao không thành' if unsuccessful else 'Chưa có thợ' if not order.delivery_assignee_id else 'Đang ở thợ' if held else 'Có thợ chưa nhận hàng'
+    # Chỉ còn dòng dịch vụ/khác (không theo dõi tồn): thợ không phải nhận hàng (TUẤN 30/12/2026).
+    if not held and order.delivery_assignee_id:
+        left=sales_orders.remaining_lines(session,order)
+        if not any(l.kind=='HANG' and left[l.line_no]['remaining']>0 for l in order.lines):held_label='Đang ở thợ'
+        else:held_label='Có thợ chưa nhận hàng'
+    else:held_label='Đang ở thợ' if held else 'Có thợ chưa nhận hàng'
+    label='Chờ bán hàng hủy đơn' if cancel_requested else 'Giao không thành' if unsuccessful else 'Chưa có thợ' if not order.delivery_assignee_id else held_label
     return dict(held=held,attempts=attempts,label=label,cancel_requested=cancel_requested,assignee=session.get(User,order.delivery_assignee_id) if order.delivery_assignee_id else None)

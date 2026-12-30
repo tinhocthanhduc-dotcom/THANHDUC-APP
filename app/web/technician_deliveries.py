@@ -51,8 +51,10 @@ def tho_lines(order,ctx):
         held=sum((r.qty for r in ctx['held'] if r.order_line_id==line.line_no),Decimal(0))
         if remaining<=0:continue
         gross=(line.amount+line.vat_amount)/line.qty if line.qty else 0
+        # Dòng dịch vụ/khác không phải hàng tồn kho (TUẤN 30/12/2026): thợ không cần giữ, mặc định giao đủ theo đơn.
+        stock=line.kind=='HANG'
         rows.append(dict(line_no=line.line_no,code=line.product_code or '',name=line.description,unit=line.unit,remaining=remaining,held=held,
-            qty=min(remaining,held),unit_gross=float(gross)))
+            stock=stock,limit=held if stock else remaining,qty=min(remaining,held) if stock else remaining,unit_gross=float(gross)))
     return rows
 
 
