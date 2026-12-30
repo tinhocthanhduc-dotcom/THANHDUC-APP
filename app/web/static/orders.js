@@ -117,6 +117,29 @@
       row.querySelector('[data-last-price-hint]').textContent=wholesale ? 'Giá sỉ · giá lẻ '+shown(button.dataset.retail)+(last ? ' · '+last : '') : (button.dataset.noWholesale==='1' ? 'Chưa có giá sỉ, dùng giá lẻ'+(last ? ' · '+last : '') : last);
   }
 
+  // Dòng Khác: gõ/nhấn ô tên hiện dịch vụ một giá của Bảng giá (TUẤN 30/12/2026); chọn là điền tên, ĐVT, giá chưa VAT, vẫn sửa được.
+  var svcTimer, svcSeq=0;
+  function svcRow(el) { var row=el.closest && el.closest('[data-order-line]'); var k=row && row.querySelector('[data-order-kind][value=KHAC]'); return k && k.checked ? row : null; }
+  function svcLoad(input) {
+    var row=svcRow(input); if (!row || !editable) return;
+    var box=row.querySelector('[data-svc-options]'), current=++svcSeq;
+    fetch('/don-ban/tim-dich-vu?'+new URLSearchParams({q:input.value}),{credentials:'same-origin'}).then(function(r){ if (!r.ok) throw new Error(); return r.text(); })
+      .then(function(html){ if (current===svcSeq && document.activeElement===input) box.innerHTML=html; }).catch(function(){ box.replaceChildren(); });
+  }
+  form.addEventListener('input',function(e){ if (!e.target.matches('[name=description]') || !svcRow(e.target)) return; clearTimeout(svcTimer); var t=e.target; svcTimer=setTimeout(function(){ svcLoad(t); },200); });
+  form.addEventListener('focusin',function(e){ if (e.target.matches('[name=description]') && svcRow(e.target)) svcLoad(e.target); });
+  form.addEventListener('focusout',function(e){ if (!e.target.matches('[name=description]')) return; var box=e.target.closest('[data-order-line]').querySelector('[data-svc-options]'); setTimeout(function(){ if (!box.contains(document.activeElement)) box.replaceChildren(); },200); });
+  form.addEventListener('click',function(e){
+    var b=e.target.closest('[data-svc-pick]'); if (!b || !editable) return;
+    var row=b.closest('[data-order-line]'), price=row.querySelector('[name=unit_price]');
+    row.querySelector('[name=description]').value=b.dataset.name;
+    row.querySelector('[name=unit]').value=b.dataset.unit;
+    price.value=window.tdShownPrice ? window.tdShownPrice(row,b.dataset.price) : String(b.dataset.price).replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+    row.querySelector('[data-last-price-hint]').textContent='Giá Bảng giá dịch vụ';
+    b.closest('[data-svc-options]').replaceChildren();
+    price.dispatchEvent(new Event('input',{bubbles:true})); changed();
+  });
+
   // Bản 2: VAT từng dòng chỉ hiện mức đang chọn, bấm để đổi vòng; SĐT khách tự điền khi chọn khách.
   form.addEventListener('click',function(e){
     var label=e.target.closest('.qline-vat label, .qline-wh label');
