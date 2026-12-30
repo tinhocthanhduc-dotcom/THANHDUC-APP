@@ -421,6 +421,22 @@ def pick_product(request: Request,q: str='',customer_code: str='',warehouse: str
                   **dict(zip(('ws_customer','ws'),picked.wholesale_prices(session,customer_code[:16],rows))))
 
 
+@router.get('/don-ban/tim-dich-vu')
+def pick_service(request: Request,q: str='',user: User=Depends(order_user),session: Session=Depends(get_session)):
+    """Dòng Khác trên đơn bán gợi ý dịch vụ/phụ phí MỘT GIÁ của Bảng giá (TUẤN chọn 30/12/2026); giá chưa VAT, vẫn sửa được."""
+    from .. import price_book
+    from ..text import fold
+    words=fold(q[:200]).split()
+    rows=[]
+    for s in price_book.services(session,'PHI',active_only=True):
+        if s.by_model:continue
+        name=price_book.customer_name(s)
+        hay=fold(f'{s.name} {name}')
+        if all(w in hay for w in words):rows.append(dict(name=name,unit=s.unit or 'lần',price=s.price))
+        if len(rows)>=15:break
+    return render(request,'don_ban_chon_dich_vu.jinja',rows=rows)
+
+
 @router.get('/don-ban/san-pham')
 def browse_products(request: Request,q: str='',nhom: str='',customer_code: str='',warehouse: str='',user: User=Depends(order_user),session: Session=Depends(get_session)):
     """Cột "Tra giá · tồn kho" của màn tạo đơn bán: chỉ đọc danh mục đang bán và tồn khả dụng."""
