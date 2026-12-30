@@ -41,5 +41,16 @@ def from_one(params) -> dict:
             'campaign_code': campaign if ONE_CAMPAIGN.fullmatch(campaign) else ''}
 
 
+def from_web(session, user, params) -> dict:
+    """Mở từ Khách web (app/khach_web.py): điền nguồn Web, mã chiến dịch và mã yêu cầu. Chỉ yêu cầu người này được xem."""
+    from .. import khach_web
+    from ..models import WebRequest
+    raw = str(params.get('khach_web', '') or '')
+    row = session.get(WebRequest, int(raw)) if raw.isascii() and raw.isdigit() and len(raw) < 16 else None
+    if row is None or (row.owner_id != user.id and not khach_web.can_all(user)):
+        return {}
+    return {'lead_ref': f'WEB-{row.ext_id}'[:40], 'lead_source': 'WEB', 'campaign_code': row.campaign_code}
+
+
 def label(code) -> str:
     return LABELS.get(code or '', '')

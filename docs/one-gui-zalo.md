@@ -33,9 +33,9 @@ lượt đó không lấy tin mới. Nhận ra lời phàn nàn bằng từ khó
    TD_ONE_OUTBOX_KEY=<khóa one_app_…>
    ```
 3. Cập nhật app. Có `TD_ONE_OUTBOX_KEY` thì `scripts/_compose.sh` (tự cập nhật) thêm `deploy/docker-compose.one.yml`
-   để api vào mạng `one_inquiry_feed` của ONE. Lệnh tay:
+   để api vào mạng `one_inquiry_feed` của ONE. ONE đã gỡ khỏi máy (không còn mạng này) thì script bỏ qua tệp đó và app vẫn lên. Lệnh tay:
    ```
-   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.tunnel.yml -f deploy/docker-compose.one.yml --env-file deploy/.env up -d --build
+   cd ~/THANHDUC-APP && scripts/tu-cap-nhat.sh --ngay
    ```
 
 Tắt: xóa hai dòng trên (hoặc thu hồi khóa ở ONE) rồi cập nhật lại. Quay lại code: downgrade alembic về 0126.
@@ -52,6 +52,11 @@ Tắt: xóa hai dòng trên (hoặc thu hồi khóa ở ONE) rồi cập nhật 
 | ZNS tự gửi (đơn hàng, sửa xong, hỏi thăm) | bật/tắt ở app (Zalo OA › Tin tự gửi); **công tắc "Tin gửi đi" của ONE không còn chặn app** |
 | Báo cáo sáng cho giám đốc | bản của app, 07:30 |
 | Chỉ tiêu doanh thu từng người | giám đốc nhập ở app; số ONE hiện "ONE đề xuất", sửa được, ONE không ghi đè ô người nhập |
+| Khách gửi form trên website (30/12) | app tự đọc website, giao kinh doanh, nhắc Zalo (`docs/khach-web.md`) |
+| Giám đốc hỏi câu tổng hợp qua Zalo (30/12) | app tự tính 10 chủ đề (`app/hoi_tong_hop.py`) |
+
+**ONE tắt hoặc treo không làm chậm app** (30/12): phần nối ONE và phần đọc website chạy vòng nền riêng (`dispatch_alerts.LOOPS`), không chung với
+tin nhắc điều phối. ONE treo thì app chờ một lần rồi nghỉ gọi 3 phút (`one_outbox._hang`).
 
 Tin ONE giao là làn riêng (mục Luồng ở trên), hiện nhãn **ONE giao** trong hộp thư Zalo. Chống trùng, app giữ cả hai chiều:
 - Khách vừa nhận (hoặc đang được gửi) tin ONE trong 7 ngày thì không lên đợt ZNS nào, tin ZNS chăm sóc đang chờ của khách đó bị bỏ.
@@ -59,8 +64,10 @@ Tin ONE giao là làn riêng (mục Luồng ở trên), hiện nhãn **ONE giao*
   báo ONE là app bỏ (xem dưới), lý do "App đã nhắn khách này trong 7 ngày" ghi ở `one_outbox.error`. Tin giao dịch (đơn hàng, sửa xong,
   báo giá) không tính.
 
-**Giám đốc hỏi ONE qua Zalo** (`app/one_hoi.py`, ONE-228): giám đốc nhắn trợ lý Zalo câu tổng hợp như "tháng này ai nợ nhiều nhất",
-trợ lý gọi `POST /ext/v1/ask` và app gửi **nguyên văn** câu trả lời của ONE; AI không thấy số, tên khách. Không có lãi, giá vốn.
+**Giám đốc hỏi câu tổng hợp qua Zalo**: các câu thường ngày (ai nợ nhiều nhất, nợ quá hạn, nợ nhà cung cấp, khách lâu không mua, cần nhập gì,
+hàng tồn lâu, báo giá sửa chưa trả lời, máy chờ trả, sắp hết bảo hành, việc quá hạn) app **tự tính và gửi nguyên văn**, không cần ONE.
+Câu ngoài danh mục, hoặc anh nói rõ "hỏi ONE", thì trợ lý mới hỏi ONE (`app/one_hoi.py`, `POST /ext/v1/ask`), cũng gửi nguyên văn.
+Cả hai: AI không thấy số, tên khách; không có lãi, giá vốn; chỉ giám đốc có. Phần hỏi ONE:
 Cần ONE bản có §152 và quyền **Hỏi ONE thay giám đốc qua Zalo** (`answers.read`) ở ONE › App kết nối › app Bán hàng › Đổi quyền.
 Chưa tích thì trợ lý nói cần tích quyền, các câu khác vẫn như cũ. Tắt hẳn: `TD_ONE_HOI=false`.
 

@@ -20,6 +20,7 @@ rồi báo lại ONE (POST /ext/v1/outbox/{id}/result: sent | no_chat | failed).
 import json
 import logging
 import re
+import time as clock
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -42,6 +43,9 @@ WRONG = ('nhan nham', 'gui nham', 'nham nguoi', 'nham khach', 'sai so tien', 'sa
 ID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 CODE = re.compile(r'^[A-Za-z0-9._-]{1,32}$')
 _state = dict(next_at=None)
+SLOW = 5                         # giây: chờ lâu hơn mà vẫn hỏng thì coi như ONE treo
+REST = timedelta(minutes=3)
+_hang = dict(until=None)
 
 
 class OneError(Exception):
@@ -63,7 +67,11 @@ def configured() -> bool:
 
 
 def _request(method: str, path: str, body: dict | None = None, timeout: int = 15):
+    """ONE treo (không trả lời) thì mỗi lời gọi chờ đủ 15 giây: gặp một lần là nghỉ gọi REST phút, việc của app không phải chờ theo."""
+    if _hang['until'] and datetime.now(timezone.utc) < _hang['until']:
+        raise OneError('ONE đang treo, tạm chưa gọi')
     cfg = get_settings()
+    started = clock.monotonic()
     req = urllib.request.Request(cfg.one_url.strip().rstrip('/') + path, method=method,
                                  data=json.dumps(body).encode() if body is not None else None,
                                  headers={'Authorization': f'Bearer {cfg.one_outbox_key.strip()}',
@@ -74,6 +82,8 @@ def _request(method: str, path: str, body: dict | None = None, timeout: int = 15
     except urllib.error.HTTPError as exc:
         raise OneError(f'ONE trả {exc.code}', exc.code) from None
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        if clock.monotonic() - started >= min(SLOW, timeout):
+            _hang['until'] = datetime.now(timezone.utc) + REST
         raise OneError(f'Không gọi được ONE: {type(exc).__name__}') from None
     try:
         return json.loads(raw or b'{}')

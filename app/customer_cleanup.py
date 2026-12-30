@@ -246,7 +246,7 @@ def preview(session: Session, source_code: str, target_code: str) -> dict:
 LABELS = {'sales_orders': 'Đơn bán', 'service_tickets': 'Phiếu dịch vụ', 'quotes': 'Báo giá', 'equipment': 'Thiết bị',
           'customer_sites': 'Địa điểm', 'cash_docs': 'Phiếu thu chi', 'stock_docs': 'Phiếu kho', 'zalo_chats': 'Hộp Zalo',
           'customer_ink_calls': 'Lịch gọi mực', 'customer_messages': 'Tin gửi khách', 'customer_opening_debts': 'Nợ đầu kỳ',
-          'quick_quotes': 'Báo giá nhanh', 'repair_quote_groups': 'Báo giá gộp', 'contract_quotes': 'Báo giá hợp đồng',
+          'web_requests': 'Khách web', 'quick_quotes': 'Báo giá nhanh', 'repair_quote_groups': 'Báo giá gộp', 'contract_quotes': 'Báo giá hợp đồng',
           'zalo_ticket_drafts': 'Phiếu nháp Zalo', 'zalo_triage': 'Tin Zalo đã phân loại', 'zalo_agent_logs': 'Nhật ký trợ lý Zalo'}
 
 

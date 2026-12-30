@@ -83,8 +83,7 @@ Giám đốc hoặc Kinh doanh mở menu **Bán hàng → Đăng web** trên đi
 Màn này cần **máy đăng web** (container `dang-web-may`) chạy nền trên Z2. Từ 02/11/2026 máy nằm trong `deploy/docker-compose.yml`, nên lệnh cập nhật app thường lệ tự dựng lại và bật nó:
 
 ```bash
-cd ~/THANHDUC-APP && git pull origin main
-docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.tunnel.yml --env-file deploy/.env up -d --build
+cd ~/THANHDUC-APP && scripts/tu-cap-nhat.sh --ngay
 ```
 
 Máy mới cài lần đầu thì chạy `scripts/dang-web.sh bat-may` một lần trước lệnh cập nhật để tạo thư mục `~/THANHDUC-WEB` đúng quyền. Xem nhật ký: `scripts/dang-web.sh nhat-ky`. Tắt tạm: `scripts/dang-web.sh tat-may` (lần cập nhật sau sẽ bật lại).

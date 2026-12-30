@@ -1,0 +1,51 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}Khách web{% endblock %}
+{% block main %}<div class="page-wide list-page kw-page">
+{# Khách gửi form trên website (TUẤN 30/12/2026): app tự đọc web, giao kinh doanh trả lời trong 5 phút giờ làm. #}
+{% set ok_now = cfg.enabled and cfg.ok_at and not cfg.error %}
+{% call ui.page_head('Khách web', sub='Khách xin báo giá hoặc đặt hàng trên website. Gọi hoặc nhắn khách xong thì bấm Đã trả lời.', badge_label='Đọc tốt' if ok_now else 'Web đang lỗi' if cfg.error else 'Chờ đọc lần đầu' if cfg.enabled else 'Chưa nối web', badge_tone='xong' if ok_now else 'huy' if cfg.error else 'nhap') %}{% endcall %}
+{% if err %}<p class="alert bad" role="alert">{{ err }}</p>{% endif %}
+{% if msg %}<p class="alert ok" role="status">{{ msg }}</p>{% endif %}
+{{ ui.list_tabs(ltabs) }}
+{% if rows %}<div class="kw-list">
+{% for r in rows %}{% set late = not r.done_at and r.due_at and r.due_at < now %}<section class="card kw-item{{ ' kw-late' if late }}" id="kw-{{ r.id }}">
+<div class="kw-h"><b>{{ names.get(r.customer_code) or r.name or 'Khách web' }}</b>{{ ui.badge(kinds[r.kind], 'info') }}{% if r.done_at %}{{ ui.badge(results[r.result], 'xong' if r.result == 'DA_TRA_LOI' else 'nhap') }}{% endif %}{% if see_all and r.owner_id %}<small class="mu">{{ people.get(r.owner_id, '') }}</small>{% endif %}
+<span class="kw-due{{ ' late' if late }}">{% if r.done_at %}{{ r.done_at|vn_time }} {{ r.done_at|vn_date }}{% elif r.due_at %}{{ 'Trễ · hạn ' if late else 'Hạn ' }}{{ r.due_at|vn_time }}{% endif %}</span></div>
+<p class="kw-need">{{ need(r) or 'Khách không ghi nội dung' }}</p>
+<p class="mu kw-meta">Gửi {{ r.received_at|vn_time }} {{ r.received_at|vn_date }} · mã web {{ r.ext_id }}{% if r.customer_code %} · khách cũ {{ r.customer_code }}{% endif %}{% if r.tax_code %} · MST {{ r.tax_code }}{% endif %}{% if r.campaign_code %} · chiến dịch {{ r.campaign_code }}{% endif %}{% if r.page %} · <a href="{{ r.page }}" target="_blank" rel="noopener noreferrer">trang khách xem</a>{% endif %}</p>
+<div class="kw-acts">
+{% if r.phone %}<a class="btn btn-new" href="tel:{{ r.phone }}">Gọi {{ r.phone }}</a>{% endif %}
+{% if not r.done_at %}<a class="btn btn-ghost" href="/bao-gia/moi?khach_web={{ r.id }}{{ '&customer_code=' ~ r.customer_code if r.customer_code }}">Tạo báo giá</a>
+<form method="post" action="/khach-web/{{ r.id }}/xong"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ r.version }}"><button class="btn btn-ok" name="result" value="DA_TRA_LOI">Đã trả lời</button> <button class="btn btn-ghost" name="result" value="BO">Bỏ (tin rác, trùng)</button></form>{% endif %}
+</div>
+</section>{% endfor %}
+</div>{% else %}{{ ui.empty('Chưa có yêu cầu nào đã xử lý.' if tt else 'Không có khách web nào chờ trả lời.') }}{% endif %}
+{{ ui.list_foot(page, 'yêu cầu') }}
+
+{% if director %}<section class="card kw-set" id="noi-web">
+<h2>Nối website</h2>
+{% if cfg.error %}<p class="alert bad">{{ errors.get(cfg.error, 'Web đang lỗi.') }}{% if cfg.failing_since %} Lỗi từ {{ cfg.failing_since|vn_time }} {{ cfg.failing_since|vn_date }}.{% endif %}</p>{% endif %}
+{% if cfg.ok_at %}<p class="hint">Đọc web lần gần nhất: {{ cfg.ok_at|vn_time }} {{ cfg.ok_at|vn_date }}.</p>{% endif %}
+<p class="hint">Mở wp-admin › WooCommerce › Cổng ONE, chép Địa chỉ cổng và Khóa dán vào đây. Không bấm "Tạo khóa mới": ONE đang dùng chung khóa này.</p>
+<form method="post" action="/khach-web/cai-dat" class="kw-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ cfg.version }}">
+<label>Địa chỉ cổng<input name="feed_url" type="url" value="{{ cfg.feed_url }}" placeholder="https://" maxlength="300" required></label>
+<label>Khóa<input name="key" type="password" autocomplete="off" maxlength="200" placeholder="{{ 'Đã lưu, để trống nếu không đổi' if cfg.key_enc else 'Dán khóa' }}"{{ '' if cfg.key_enc else ' required' }}></label>
+<label class="kw-on"><input type="checkbox" name="enabled" value="1"{{ ' checked' if cfg.enabled or not cfg.key_enc }}> Tự đọc khách web mỗi phút</label>
+<button class="btn btn-ok">Lưu</button></form>
+</section>{% endif %}
+<style>
+.kw-list{display:grid;gap:10px}
+.kw-item{display:grid;gap:6px}
+.kw-late{border-color:var(--bad)}
+.kw-h{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.kw-due{margin-left:auto;font-size:.85rem;color:var(--muted);white-space:nowrap}
+.kw-due.late{color:var(--bad);font-weight:600}
+.kw-need,.kw-meta{margin:0;overflow-wrap:anywhere}
+.kw-meta{font-size:.88rem}
+.kw-acts,.kw-acts form{display:flex;gap:8px;flex-wrap:wrap}
+.kw-set{margin-top:16px}
+.kw-form{display:grid;gap:10px;max-width:560px}
+.kw-form label{display:grid;gap:4px}
+.kw-form .kw-on{display:flex;gap:8px;align-items:center}
+</style>
+</div>{% endblock %}

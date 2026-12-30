@@ -193,40 +193,59 @@ def run_once(session, now=None, sender=None) -> int:
     return count
 
 
-def _loop():
+def _staff(session):
+    from . import nhan_vien_ao
+    return nhan_vien_ao.run_once(session)
+
+
+def _main_jobs():
+    from . import invoice_requests, nhom_don_hang, production_stale, weekly_zalo
+    # Nhân viên ảo chạy trước: phiếu đã tự giao thì không báo "cần giao" nữa.
+    return (_staff, run_once, nhom_don_hang.run_once, production_stale.run_once, weekly_zalo.run_once, invoice_requests.run_once)
+
+
+def _one_jobs():
+    from . import khach_web, one_bao_hong, one_chi_tieu, one_ke_hoach_cho, one_khach_hoi, one_outbox
+    return (one_outbox.run_once, one_khach_hoi.run_once, lambda session: khach_web.report_one(session, service_tickets._now()),
+            one_chi_tieu.run_once, one_bao_hong.run_once, one_ke_hoach_cho.run_once)
+
+
+def _web_jobs():
+    from . import khach_web
+    return (khach_web.run_once,)
+
+
+# Mỗi nhóm một luồng và một khóa riêng (TUẤN 30/12/2026): ONE hoặc website treo thì chỉ nhóm đó chờ, tin nhắc việc vẫn đúng giờ.
+LOOPS = (('dispatch-zalo', LOCK_ID, _main_jobs), ('one-zalo', LOCK_ID + 13, _one_jobs), ('khach-web', LOCK_ID + 14, _web_jobs))
+
+
+def _round(eng, jobs) -> None:
     from sqlalchemy.orm import Session
+    for job in jobs:
+        try:
+            with Session(bind=eng, expire_on_commit=False) as session:
+                job(session)
+        except Exception:  # noqa: BLE001 - lỗi một việc không chặn việc khác
+            log.exception('zalo job %s.%s', job.__module__, job.__name__)
+
+
+def _loop(lock_id, jobs):
     from .db import engine
     eng = engine()
     while True:
         try:
             with eng.connect() as conn:
-                locked = conn.execute(text('select pg_try_advisory_lock(:k)'), dict(k=LOCK_ID)).scalar()
+                locked = conn.execute(text('select pg_try_advisory_lock(:k)'), dict(k=lock_id)).scalar()
                 conn.commit()
                 if locked:
                     while True:
-                        from . import nhan_vien_ao
-                        try:  # Nhân viên ảo chạy trước: phiếu đã tự giao thì không báo "cần giao" nữa.
-                            with Session(bind=eng, expire_on_commit=False) as session:
-                                nhan_vien_ao.run_once(session)
-                        except Exception:  # noqa: BLE001
-                            log.exception('nhan vien ao')
-                        with Session(bind=eng, expire_on_commit=False) as session:
-                            run_once(session)
-                        from . import (invoice_requests, nhom_don_hang, one_bao_hong, one_chi_tieu, one_ke_hoach_cho, one_khach_hoi, one_outbox,
-                                       production_stale, weekly_zalo)
-                        for job in (nhom_don_hang.run_once, production_stale.run_once, weekly_zalo.run_once, one_outbox.run_once,
-                                    one_khach_hoi.run_once, one_chi_tieu.run_once, invoice_requests.run_once,
-                                    one_bao_hong.run_once, one_ke_hoach_cho.run_once):
-                            try:
-                                with Session(bind=eng, expire_on_commit=False) as session:
-                                    job(session)
-                            except Exception:  # noqa: BLE001 - lỗi một việc nhắc không chặn báo điều phối.
-                                log.exception('zalo job %s', job.__module__)
+                        _round(eng, jobs())
                         clock.sleep(EVERY)
         except Exception:  # noqa: BLE001 - vòng nền không được làm sập app; thử lại sau.
-            log.exception('dispatch zalo loop')
+            log.exception('vong nen %s', lock_id)
         clock.sleep(EVERY)
 
 
 def start():
-    threading.Thread(target=_loop, name='dispatch-zalo', daemon=True).start()
+    for name, lock_id, jobs in LOOPS:
+        threading.Thread(target=_loop, args=(lock_id, jobs), name=name, daemon=True).start()

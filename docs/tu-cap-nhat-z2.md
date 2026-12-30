@@ -22,8 +22,7 @@ Cần có trước: bot Zalo canh máy đã chạy (hướng dẫn `bat-canh-may
 
 **[Z2]**
 ```
-cd ~/THANHDUC-APP && git pull origin main
-docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.tunnel.yml --env-file deploy/.env up -d --build
+cd ~/THANHDUC-APP && scripts/tu-cap-nhat.sh --ngay
 ```
 
 ## Bước 2. Thử trước khi bật
