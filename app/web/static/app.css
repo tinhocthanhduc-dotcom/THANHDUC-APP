@@ -1816,7 +1816,7 @@ main:has(> .quote-form-page) { max-width: 1480px; }
 .qf-lines [data-line-summary] { border-color: var(--line); border-radius: 10px; padding: 10px 12px; font-weight: 600; }
 .qline { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px 10px; align-items: end; }
 .qline-item { grid-column: 1 / -1; display: grid; gap: 6px; min-width: 0; }
-.qline-item > label input { font-weight: 600; }
+.qline-item > label input, .qline-name > label input { font-weight: 600; }
 .qline .qlabel { display: block; margin: 0 0 3px; font-size: .8rem; color: var(--muted); font-weight: 500; }
 .qline label { min-width: 0; }
 .qline-code { position: relative; display: grid; gap: 2px; }
@@ -1848,7 +1848,7 @@ main:has(> .quote-form-page) { max-width: 1480px; }
   .quote-line.line-enhanced:not(.line-open) > [data-line-detail] { display: grid; }
   .qline-item { grid-column: 1; }
   .qline .qlabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .qline-item > label input, .qline-unit input, .qline-price input, .qstep input { height: 38px; min-height: 0; }
+  .qline-item > label input, .qline-name > label input, .qline-unit input, .qline-price input, .qstep input { height: 38px; min-height: 0; }
   .qline-unit input { text-align: center; padding-inline: 4px; font-size: .88rem; }
   .qline-price input { text-align: right; padding-inline: 6px; font-size: .9rem; }
   .qstep { justify-content: center; gap: 4px; }
@@ -6527,3 +6527,8 @@ form[data-walk-in] label:has(> input[name="payment_term"]:not([value="TRA_NGAY"]
 /* Dòng Khác đơn bán: gợi ý dịch vụ một giá của Bảng giá (30/12/2026). */
 .qline-item { position: relative; }
 .qline-item .svc-options:not(:empty) { position: absolute; left: 0; top: 100%; z-index: 16; width: max(100%, 360px); max-width: 90vw; max-height: 320px; overflow: auto; margin-top: 4px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 28px rgba(0,0,0,.16); }
+
+/* Dòng đơn bán: ô Tặng kèm nằm cạnh tên hàng, không chiếm một ô lưới (trước đó đẩy Kho, Tồn, SL... xuống hàng thứ hai). */
+.qline-name { display: flex; gap: 10px; align-items: flex-end; }
+.qline-name > label:first-child { flex: 1 1 auto; min-width: 0; }
+.qline-name > .qline-gift { display: flex; flex-direction: row; flex: none; white-space: nowrap; min-height: 38px; margin: 0; }
