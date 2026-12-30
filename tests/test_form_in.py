@@ -362,13 +362,13 @@ def test_sales_stock_issue_print_whole_order_with_chosen_date(client, db, setup)
     service_login(client, p['sales'])
     assert f'href="/don-ban/{o.id}/xuat-kho/in"' in client.get(f'/don-ban/{o.id}').text
     quick = client.get('/xem-nhanh', params={'u': f'/don-ban/{o.id}'})
-    assert quick.status_code == 200 and f'/don-ban/{o.id}/xuat-kho/in' in quick.text and 'In phiếu xuất kho' in quick.text
+    assert quick.status_code == 200 and f'/don-ban/{o.id}/xuat-kho/in' in quick.text and 'In phiếu bán hàng' in quick.text
     html = client.get(f'/don-ban/{o.id}/xuat-kho/in?ngay=2026-11-11').text
-    assert 'PHIẾU XUẤT KHO BÁN HÀNG' in html and 'PXK-' + o.number.removeprefix('DB-') in html and o.number in html
+    assert 'PHIẾU BÁN HÀNG' in html and 'PXK-' + o.number.removeprefix('DB-') in html and o.number in html
     assert 'Ngày 11 tháng 11 năm 2026' in html and 'value="2026-11-11"' in html and 'data-ngay-xuat-input' in html
     assert 'Mã: TD-0001' in html and '800 đồng' in html and 'Tám trăm đồng' in html and 'Thuế GTGT' in html
-    assert 'Giao giờ hành chính' in html and html.count('<td><b>') == 4
-    assert 'Nhân viên bán hàng' in html and 'Thủ kho' in html and 'Nhân viên giao hàng' in html and 'Khách hàng ký nhận' in html
+    assert 'Giao giờ hành chính' in html and html.count('<td><b>') == 3
+    assert 'Nhân viên bán hàng' in html and 'Thủ kho' not in html and 'Nhân viên giao hàng' in html and 'Khách hàng ký nhận' in html
     assert 'BẢN NHÁP' not in html and 'ĐÃ HỦY' not in html
     # Ngày sai thì về hôm nay, không lỗi; chỉ là bản in, không sinh phiếu kho.
     assert client.get(f'/don-ban/{o.id}/xuat-kho/in?ngay=abc').status_code == 200
