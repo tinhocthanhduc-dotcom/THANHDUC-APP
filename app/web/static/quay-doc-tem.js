@@ -54,16 +54,18 @@
   // Áp phần điền máy khi danh sách máy của khách đã tải (gọi lại mỗi lần danh sách đổi).
   function applyMachine() {
     if (!pending) return;
-    var serial = q('select[name=serial]');
-    if (!serial) return;
+    // Máy đã có là thẻ radio name=serial (mẫu quầy mới 31/12/2026); khung máy chỉ có sau khi chọn khách.
+    if (!q('[data-qm-old]')) return;
     if (pending.serial) {
-      var ok = Array.prototype.some.call(serial.options, function(o) { return o.value === pending.serial; });
-      if (ok && !serial.disabled) { serial.value = pending.serial; mark(serial); serial.dispatchEvent(new Event('change', {bubbles: true})); }
+      var mode = q('[name=create_machine][value=""]');
+      if (mode && !mode.checked && !mode.disabled) { mode.checked = true; mode.dispatchEvent(new Event('change', {bubbles: true})); }
+      var pickIt = Array.prototype.find.call(form.querySelectorAll('input[type=radio][name=serial]'), function(o) { return o.value === pending.serial; });
+      if (pickIt && !pickIt.disabled) { pickIt.checked = true; mark(pickIt.closest('label')); pickIt.dispatchEvent(new Event('change', {bubbles: true})); }
       pending = null;
       return;
     }
     if (pending.newSerial) {
-      var create = q('[name=create_machine]');
+      var create = q('[name=create_machine][value="1"]');
       if (!create) return;
       if (!create.checked) { create.checked = true; create.dispatchEvent(new Event('change', {bubbles: true})); }
       var ns = q('[name=new_serial]');

@@ -35,14 +35,19 @@
     var intake = document.querySelector('[data-service-form]');
     if (intake) {
       // Nhận đơn mới: chữ "(bắt buộc)" do services.js cập nhật theo loại việc đã chọn.
-      var create = intake.querySelector('[name=create_machine]');
-      var isNew = !!(create && create.checked);
+      // create_machine: ô tick (Nhận đơn mới) hoặc radio ""/"1" (Quầy nhận máy, 31/12/2026).
+      var create = intake.querySelector('[name=create_machine]:checked');
+      var isNew = !!(create && create.value === '1');
       var fields = intake.querySelector('[data-machine-new-fields]');
       if (fields) fields.hidden = fields.disabled = !isNew;
       // Quầy nhận máy (31/12/2026): tick "+ Máy mới" thì ô chọn máy cũ thôi bắt buộc, không thì trình duyệt chặn
       // "Vui lòng chọn một mục trong danh sách" dù đã nhập serial + model máy mới.
-      var old = intake.querySelector('select[name=serial]');
-      if (old) { old.disabled = isNew; old.required = !isNew; if (isNew) old.value = ''; }
+      intake.querySelectorAll('select[name=serial], input[type=radio][name=serial]').forEach(function(old) {
+        old.disabled = isNew; old.required = !isNew;
+        if (isNew) { if (old.tagName === 'SELECT') old.value = ''; else old.checked = false; }
+      });
+      var oldBox = intake.querySelector('[data-qm-old]');
+      if (oldBox) oldBox.hidden = isNew;
       intake.querySelectorAll('[data-nm-block]').forEach(function(block, i) {
         var title = block.querySelector('[data-nm-title]');
         if (title) title.textContent = 'Máy mới ' + (i + 1);
