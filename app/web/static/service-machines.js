@@ -39,6 +39,10 @@
       var isNew = !!(create && create.checked);
       var fields = intake.querySelector('[data-machine-new-fields]');
       if (fields) fields.hidden = fields.disabled = !isNew;
+      // Quầy nhận máy (31/12/2026): tick "+ Máy mới" thì ô chọn máy cũ thôi bắt buộc, không thì trình duyệt chặn
+      // "Vui lòng chọn một mục trong danh sách" dù đã nhập serial + model máy mới.
+      var old = intake.querySelector('select[name=serial]');
+      if (old) { old.disabled = isNew; old.required = !isNew; if (isNew) old.value = ''; }
       intake.querySelectorAll('[data-nm-block]').forEach(function(block, i) {
         var title = block.querySelector('[data-nm-title]');
         if (title) title.textContent = 'Máy mới ' + (i + 1);
