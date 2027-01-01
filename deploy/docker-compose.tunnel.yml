@@ -1,6 +1,7 @@
 # Chạy trên máy văn phòng, ra Internet qua Cloudflare Tunnel (không mở cổng modem, không cần IP tĩnh).
-# Dùng kèm file chính:
-#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.tunnel.yml --env-file deploy/.env up -d --build
+# Cập nhật app: scripts/tu-cap-nhat.sh --ngay
+# Chỉ bật lại: bash -c '. scripts/_compose.sh; "${DC[@]}" up -d --build'
+# Không tự ghép các file -f bằng tay: thiếu docker-compose.one.yml thì api rơi khỏi mạng của ONE (28/12/2026).
 # Trong trang Cloudflare, tên miền phụ trỏ tới dịch vụ HTTP, địa chỉ api:8000.
 services:
   # Cloudflare lo HTTPS nên không bật Caddy và không chiếm cổng 80/443 của máy.
