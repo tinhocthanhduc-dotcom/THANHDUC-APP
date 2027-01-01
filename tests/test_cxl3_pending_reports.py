@@ -15,7 +15,9 @@ from test_cxl2a_dispositions import lot, people, purchase_people, make, child, c
 from test_cxl2b_liquidation import liquidation, order, request
 from test_web import service_login
 
-START, END = date(2026, 1, 1), date(2026, 12, 31)
+# Năm hiện tại giờ VN: chứng từ thử lập hôm nay (qua 01/01/2027 thì năm cố định 2026 làm test đỏ).
+_Y = datetime.now(finance_reports.TZ).year
+START, END = date(_Y, 1, 1), date(_Y, 12, 31)
 PATH = '/bao-cao/cho-xu-ly'
 
 
@@ -141,7 +143,7 @@ def test_csv_cells_match_screen_and_links_no_writes(client,db,lot):
     p,item=lot;make(db,p,item,'HUY',1,actor='director',reason='Hàng hư')
     sent=make(db,p,item,'GUI_NCC',2,to_warehouse_code='NCC',supplier_code='NCC-0001')
     service_login(client,p['finance']);before=counts(db)
-    query='?from=2026-01-01&to=2026-12-31'
+    query=f'?from={_Y}-01-01&to={_Y}-12-31'
     response=client.get(PATH+query);assert response.status_code==200
     assert 'Tồn theo tuổi' in response.text and 'Xử lý theo tháng' in response.text and 'Theo NCC' in response.text
     assert '/cho-xu-ly?group=' in response.text and 'min_days=31' in response.text and '/cho-xu-ly?view=ncc' in response.text

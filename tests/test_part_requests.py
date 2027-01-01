@@ -24,7 +24,7 @@ def request(db, p, t, who='technician', qty=2):
 def test_create_number_step_audit_and_dispatcher_without_own_warehouse(db, held):
     p,a,b=held;t=ticket(db,p,'DANG_LAM')
     r=request(db,p,t)
-    assert r.number.startswith('YC-26-') and r.number.endswith('00001')
+    assert r.number.startswith(_ck().replace('CK', 'YC')) and r.number.endswith('00001')
     assert r.requester_id==p['technician'].id and t.status=='CHO_LINH_KIEN'
     step=db.scalars(select(ServiceStep).where(ServiceStep.ticket_id==t.id).order_by(ServiceStep.id.desc())).first()
     assert step.from_status=='DANG_LAM' and step.to_status=='CHO_LINH_KIEN' and r.number in step.note
@@ -179,7 +179,7 @@ def test_web_request_supply_history_ready_and_csrf(client, db, held):
     assert response.status_code==200
     csrf=service_login(client,p['technician'])
     response=client.get('/viec-cua-toi');assert 'Đã có linh kiện' in response.text and t.number in response.text
-    response=client.get(f'/dich-vu/{t.id}');assert 'Tiếp tục làm' in response.text and 'CK-26-' in response.text
+    response=client.get(f'/dich-vu/{t.id}');assert 'Tiếp tục làm' in response.text and _ck() in response.text
     response=client.post(f'/dich-vu/{t.id}/transition',data=dict(csrf=csrf,version=t.version,to_status='DANG_LAM'))
     assert response.status_code==200 and 'Đang làm' in response.text
 
@@ -311,3 +311,10 @@ def test_web_missing_ticket_returns_404_and_foreign_technician_403(client, db, h
     assert response.status_code==403 and db.query(PartRequest).count()==0
     response=client.post('/dich-vu/999999/yeu-cau-linh-kien',data=data)
     assert response.status_code==404 and db.query(PartRequest).count()==0
+
+
+def _ck():
+    """Tiền tố số phiếu cấp linh kiện năm nay (giờ VN), không cố định 26."""
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo
+    return f'CK-{_dt.now(ZoneInfo("Asia/Ho_Chi_Minh")).year % 100:02d}-'

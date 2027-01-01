@@ -38,7 +38,7 @@ def test_queue_supply_message_names_ck(client, db, held):
     r = ask(db, p, ticket(db, p, 'DANG_LAM'))
     csrf = service_login(client, p['warehouse'])
     page = client.post(f'/yeu-cau-linh-kien/{r.id}/cap', data=dict(csrf=csrf, version=r.version, warehouse_code='K58')).text
-    assert f'Đã cấp {r.number} từ K58' in page and 'CK-26-' in page
+    assert f'Đã cấp {r.number} từ K58' in page and _ck() in page
     done = client.get('/yeu-cau-linh-kien?status=DA_CAP').text
     assert r.number in done and 'Đã cấp từ K58' in done and '/phieu-kho/' in done
 
@@ -76,3 +76,10 @@ def test_supplier_list_overview_and_edit(client, db, purchase_people):
     service_login(client, p['sales'])
     assert client.get('/nha-cung-cap/NCC-0001').status_code == 403
     assert client.get('/nha-cung-cap/NCC-0001/sua').status_code == 403
+
+
+def _ck():
+    """Tiền tố số phiếu cấp linh kiện năm nay (giờ VN), không cố định 26."""
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo
+    return f'CK-{_dt.now(ZoneInfo("Asia/Ho_Chi_Minh")).year % 100:02d}-'

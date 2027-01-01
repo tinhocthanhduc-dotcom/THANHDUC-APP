@@ -14,6 +14,10 @@ from app.models import AuditLog, QuickQuote, RepairGroup, ServiceTicket
 from test_tk_tai_khoan import web_login
 from test_web import service_form, service_login, service_people  # noqa: F401
 
+from datetime import datetime as _dt
+from zoneinfo import ZoneInfo as _Z
+YY = f'{_dt.now(_Z("Asia/Ho_Chi_Minh")).year % 100:02d}'  # số chứng từ theo năm hiện tại
+
 
 def group(db, code):
     return db.scalar(select(RepairGroup).where(RepairGroup.code == code))
@@ -92,7 +96,7 @@ def test_create_snapshot_permissions_and_status_flow(db, make_user):
         qq.create(db, sales, model_name='Canon LBP 2900', symptoms=[], place='CUA_HANG')
     assert exc.value.code == 'BAD_SYMPTOM'
     row = qq.create(db, sales, model_name='Canon LBP 2900', symptoms=['Kẹt giấy'], place='TAN_NOI', contact='Anh Nam 0909')
-    assert row.number.startswith('HG-26-') and row.status == 'MOI' and row.model_id
+    assert row.number.startswith(f'HG-{YY}-') and row.status == 'MOI' and row.model_id
     assert [ln['name'] for ln in row.lines if not ln.get('fee')] == ['Sửa chữa bộ kéo giấy', 'Sửa chữa cụm sấy']
     # Bảng giá đổi sau: báo giá đã lập giữ nguyên giá.
     a4 = group(db, 'LASER_A4_DON')
