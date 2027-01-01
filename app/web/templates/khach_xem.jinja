@@ -36,6 +36,9 @@
 {{ ui.list_foot(page, 'dòng') }}
 </section>
 <aside class="kx-side">
+{% if recent_orders %}<section class="card kx-recent" data-recent-orders><h2 class="qf-h">Đơn gần đây</h2>
+<ul class="kx-owe kx-again">{% for o in recent_orders %}<li><span><a href="/don-ban/{{ o.id }}">{{ o.number }}</a><span class="lt-sub">{{ o.created_at|vn_date }} · {{ o.lines|length }} dòng · {{ o.total|money }} đ</span></span><form method="post" action="/don-ban/{{ o.id }}/reorder"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ o.version }}"><button class="btn btn-ghost">Mua lại</button></form></li>{% endfor %}</ul>
+<p class="hint">Mua lại tạo đơn nháp mới, giữ giá lần trước. Kiểm tra rồi chốt.</p></section>{% endif %}
 {% if can_debt %}<section class="card kx-debt" id="cong-no"><h2 class="qf-h">Công nợ · kế toán, giám đốc</h2>
 {% if debt %}<b class="kx-big{% if debt.old or debt.over %} lt-bad{% endif %}">{{ debt.total|money }} đ</b>
 <dl class="kx-kv"><dt>Hạn mức</dt><dd>{% if c.allow_debt %}{{ c.credit_limit|money }}{% if c.credit_limit > debt.total %} · còn {{ (c.credit_limit - debt.total)|money }}{% else %} · <span class="lt-bad">vượt</span>{% endif %}{% else %}Không cho nợ{% endif %}</dd>

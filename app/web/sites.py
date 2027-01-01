@@ -43,7 +43,7 @@ SITES = {
     # quantri.quanlythanhduc.com (TUẤN duyệt mẫu 19/11/2026): báo cáo, nhân sự & lương, thiết lập, hệ thống, đăng web.
     # Trang chính chỉ còn vận hành; các trang này vẫn mở được trên tên miền chính bằng link cũ.
     'quantri': dict(
-        name='Thành Đức Quản trị', sub='Báo cáo · Nhân sự · Thiết lập', mark='QT', theme='#6d28d9',
+        name='Thành Đức Quản trị', sub='Báo cáo · Nhân sự · Hồ sơ · Thiết lập', mark='QT', theme='#6d28d9',
         groups=(('Báo cáo', (('/so-lieu', 'Số liệu', ''),
                              ('/bao-cao/lai-rong', 'Lãi ròng', ''),
                              ('/bao-cao/tai-chinh', 'Báo cáo tài chính', ''),
@@ -55,6 +55,7 @@ SITES = {
                                      ('/hoa-hong/thang', 'Hoa hồng tháng', ''),
                                      ('/luong', 'Bảng lương', ''),
                                      ('/luong/chi', 'Chi lương', ''))),
+                ('Hồ sơ', (('/ho-so-cong-ty', 'Tủ hồ sơ', ''),)),
                 ('Thiết lập', (('/nhom-hang', 'Nhóm hàng', ''),
                                ('/kho', 'Danh sách kho', ''),
                                ('/ghep-tai-chinh', 'Thiết lập tài chính', ''),
@@ -74,7 +75,7 @@ SITES = {
                '/kpi/muc-tieu', '/hoa-hong/thang', '/hoa-hong/quy-tac', '/luong', '/nhom-hang', '/kho', '/ton-dau-ky',
                '/ghep-tai-chinh', '/thue-vat', '/quy', '/danh-muc-thu-chi', '/dieu-chinh', '/han-muc-duyet', '/so-quy-tac', '/nhan-su', '/tai-khoan',
                '/doi-ai', '/nhan-vien-ao', '/tro-ly-ai', '/zalo/tro-ly', '/zalo/tin-nhan', '/zalo/bao-cao-sang',
-               '/zalo/nhac-no', '/toc-do', '/ui/quy-chuan', '/dang-web'),
+               '/zalo/nhac-no', '/toc-do', '/ui/quy-chuan', '/dang-web', '/ho-so-cong-ty'),
     ),
 }
 for _s in SITES.values():  # Site menu phẳng = một nhóm không tiêu đề.

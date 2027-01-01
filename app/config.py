@@ -91,23 +91,20 @@ class Settings(BaseSettings):
     one_rate_per_day: int = Field(default=20000, ge=1, le=1000000)
     one_statement_timeout_seconds: int = Field(default=20, ge=1, le=120)
 
-    # Gửi Zalo tin anh duyệt trong ONE (TUẤN 13/12/2026, app/one_outbox.py): ONE quyết danh sách nhắc nợ/hỏi thăm,
-    # app chỉ gửi qua Zalo Bot. Trống một trong hai thì không chạy. Khóa one_app_… tạo ở ONE › App kết nối (quyền Gửi Zalo).
+    # Gửi Zalo tin anh duyệt trong ONE (TUẤN 13/12/2026, app/one_outbox.py): làn riêng "ONE giao", app vẫn tự nhắc như thường
+    # (TUẤN 29/12/2026); gửi qua Zalo Bot. Trống một trong hai thì không chạy. Khóa one_app_… tạo ở ONE › App kết nối (quyền Gửi Zalo).
     one_url: str = ''
     one_outbox_key: str = ''
     one_outbox_every_minutes: int = Field(default=2, ge=1, le=60)
     # Người lạ nhắn Zalo Bot → khách hỏi trong ONE (app/one_khach_hoi.py), cùng khóa, cần quyền "Gửi khách hỏi mới".
     one_zalo_inquiries: bool = True
-    # ONE quyết, app chỉ gửi (TUẤN 14/12/2026, app/one_outbox.py one_decides): bật khi đã nối ONE (TD_ONE_URL + khóa)
-    # thì app thôi tự nhắc nợ kế toán thứ Hai, thôi gửi danh sách "Khách lâu chưa gọi mực", không lập đợt ZNS nhắc mực,
-    # và báo cáo sáng gửi giám đốc là bản tin sáng của ONE (TUẤN chọn "Chỉ giữ bản ONE", app/morning_report.py).
-    # Khách nào được nhắc do ONE quyết và gửi qua one_outbox. Mặc định tắt: chưa nối ONE thì giữ nguyên như cũ.
-    one_quyet_nhac: bool = False
     # Chỉ tiêu doanh thu từng nhân viên kinh doanh do ONE chia (TUẤN 20/12/2026 "ONE chia, app QL nhận", app/one_chi_tieu.py):
-    # cùng khóa ONE, cần quyền "Đọc chỉ tiêu ONE chia". Tháng đã có số ONE thì ô doanh thu riêng từng người khóa sửa tay.
+    # cùng khóa ONE, cần quyền "Đọc chỉ tiêu ONE chia". Số ONE là đề xuất: giám đốc sửa được, ONE không ghi đè.
     one_chi_tieu: bool = True
     # Nhắn Zalo giám đốc khi ONE hỏng (TUẤN 25/12/2026, app/one_bao_hong.py): cùng khóa ONE, quyền "Đọc bản tin sáng".
     one_bao_hong: bool = True
+    # Nhắn Zalo giám đốc khi ONE có kế hoạch chờ duyệt (TUẤN 29/12/2026, app/one_ke_hoach_cho.py): cùng khóa, cùng quyền.
+    one_ke_hoach: bool = True
     # Giám đốc hỏi ONE qua Zalo (TUẤN 26/12/2026, app/one_hoi.py): cùng khóa ONE, quyền "Hỏi ONE thay giám đốc".
     one_hoi: bool = True
 
@@ -122,6 +119,8 @@ class Settings(BaseSettings):
     dispatch_zalo: bool = True
     # Báo cáo sáng qua Zalo cho giám đốc (TUẤN duyệt 05/11/2026). TD_MORNING_REPORT=false để tắt; giờ gửi TD_MORNING_REPORT_TIME.
     morning_report: bool = True
+    # Nhóm Zalo chung (TUẤN 28/12/2026): chào 07:30 + đơn chốt/phiếu DV mới có số thứ tự. TD_GROUP_FEED=false để tắt.
+    group_feed: bool = True
     morning_report_time: time = time(7, 30)
     # Nhắc nợ quá hạn qua Zalo cho kế toán, sáng thứ Hai (TUẤN duyệt 06/11/2026). TD_DEBT_REMINDER=false để tắt.
     debt_reminder: bool = True
@@ -171,6 +170,8 @@ class Settings(BaseSettings):
     # Thư mục làm việc chung với máy đăng web (màn Đăng web); trên Z2 là ~/THANHDUC-WEB gắn vào /web.
     web_dir: str = "/web"
     max_upload_mb: int = 15
+    # Tủ hồ sơ công ty (29/12/2026): giấy tờ scan, hợp đồng, file Office tối đa 25 MB/tệp (TD_HO_SO_MAX_MB).
+    ho_so_max_mb: int = 25
     company_name: str = 'CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ TIN HỌC THÀNH ĐỨC'
     company_address: str = 'Số 58 Đường Mã Lò, Phường Bình Trị Đông, Thành phố Hồ Chí Minh'
     company_phone: str = '028 6266 1869'

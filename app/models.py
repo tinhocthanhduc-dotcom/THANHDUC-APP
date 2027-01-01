@@ -65,6 +65,8 @@ class Customer(Base):
         Index("uq_customers_tax", "tax_code", unique=True, postgresql_where="tax_code <> '' and status <> 'DA_GOP'"),
         Index("ix_customers_search", "search_text", postgresql_using="gin", postgresql_ops={"search_text": "gin_trgm_ops"}),
         Index("ix_customers_updated_at", "updated_at", "code"),  # 0126 cổng ONE đọc tăng dần
+        # 0146 Chỉ một khách "Khách lẻ" chung của hệ thống.
+        Index("uq_customers_walk_in", "is_walk_in", unique=True, postgresql_where=text("is_walk_in")),
     )
 
     code: Mapped[str] = mapped_column(String(16), primary_key=True)
@@ -75,6 +77,10 @@ class Customer(Base):
     address: Mapped[str] = mapped_column(Text, default="")
     note: Mapped[str] = mapped_column(Text, default="")
     allow_debt: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Khách sỉ (TUẤN duyệt 29/12/2026): chỉ giám đốc tích; đơn dưới giá vốn tự ghi lý do "Khách sỉ".
+    is_wholesale: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    # Khách lẻ chung (TUẤN duyệt 29/12/2026): một bản ghi hệ thống cho khách vãng lai không lấy tên; chỉ bán Tại quầy + Trả ngay.
+    is_walk_in: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     credit_limit: Mapped[int] = mapped_column(BigInteger, default=0)
     # Số ngày nợ mặc định khi khách được nợ (TUẤN 11/11/2026): đơn bán tự điền, hạn phiếu dịch vụ / nợ đầu kỳ theo số này.
     due_days: Mapped[int] = mapped_column(Integer, default=30, server_default=text('30'))
@@ -145,6 +151,7 @@ class Product(Base):
         CheckConstraint('warranty_months between 0 and 60', name='ck_products_warranty_months'),
         CheckConstraint("code ~ '^TD-[0-9]{4,}$' or code = 'MAY-CU-CARE'", name="ck_products_code"),
         CheckConstraint("sale_price >= 0", name="ck_products_price"),
+        CheckConstraint("wholesale_price >= 0", name="ck_products_wholesale_price"),
         Index("ix_products_search", "search_text", postgresql_using="gin", postgresql_ops={"search_text": "gin_trgm_ops"}),
         Index("ix_products_updated_at", "updated_at", "code"),  # 0126 cổng ONE đọc tăng dần
     )
@@ -157,6 +164,8 @@ class Product(Base):
     # Theo dõi serial từng cái (máy in): bắt serial khi giao/nhận kho sản xuất, mỗi serial một Thiết bị. Hộp mực có bảo hành nhưng không serial.
     track_serial: Mapped[bool] = mapped_column(Boolean, default=False, server_default='false')
     sale_price: Mapped[int] = mapped_column(BigInteger, default=0)
+    # Giá sỉ một mức, chưa VAT (TUẤN duyệt 29/12/2026, migration 0148): 0 = chưa có, khách sỉ mua theo giá lẻ.
+    wholesale_price: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text('0'))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_test: Mapped[bool] = mapped_column(Boolean, default=False)
     search_text: Mapped[str] = mapped_column(Text, default="")
@@ -722,7 +731,7 @@ class Quote(Base):
         CheckConstraint('subtotal >= 0 and vat_total >= 0 and total = subtotal + vat_total', name='ck_quotes_money'),
         CheckConstraint('discount_amount >= 0', name='ck_quotes_discount'),
         Index('ix_quotes_status_valid', 'status', 'valid_until'),
-        CheckConstraint("lead_source is null or lead_source in ('WEB','GOOGLE_MAPS','FACEBOOK','ZALO','SHOPEE','TIKTOK_SHOP','KHACH_CU','GIOI_THIEU','KHAC')", name='ck_quotes_lead_source'),
+        CheckConstraint("lead_source is null or lead_source in ('WEB','GOOGLE_MAPS','FACEBOOK','ZALO','SHOPEE','TIKTOK_SHOP','KHACH_CU','GIOI_THIEU','CUA_HANG','KHAC')", name='ck_quotes_lead_source'),
         Index('ix_quotes_campaign_code', 'campaign_code', postgresql_where=text('campaign_code is not null')),
         Index('ix_quotes_updated_at', 'updated_at', 'id'),
         Index('ix_quotes_lead_ref', 'lead_ref', postgresql_where=text('lead_ref is not null')),
@@ -798,7 +807,7 @@ class SalesOrder(Base):
         Index('uq_sales_orders_active_quote', 'quote_id', unique=True,
               postgresql_where=text("quote_id is not null and status <> 'DA_HUY'")),
         Index('ix_sales_orders_status_created', 'status', 'created_at'),
-        CheckConstraint("lead_source is null or lead_source in ('WEB','GOOGLE_MAPS','FACEBOOK','ZALO','SHOPEE','TIKTOK_SHOP','KHACH_CU','GIOI_THIEU','KHAC')", name='ck_sales_orders_lead_source'),
+        CheckConstraint("lead_source is null or lead_source in ('WEB','GOOGLE_MAPS','FACEBOOK','ZALO','SHOPEE','TIKTOK_SHOP','KHACH_CU','GIOI_THIEU','CUA_HANG','KHAC')", name='ck_sales_orders_lead_source'),
         Index('ix_sales_orders_campaign_code', 'campaign_code', postgresql_where=text('campaign_code is not null')),
         Index('ix_sales_orders_updated_at', 'updated_at', 'id'),
         Index('ix_sales_orders_web_order_ref', 'web_order_ref', postgresql_where=text('web_order_ref is not null')),
@@ -838,6 +847,8 @@ class SalesOrder(Base):
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     delivered_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    # Người bán (TUẤN duyệt 29/12/2026, migration 0148): lập hộ thì khác người lập; trống = người lập. Hoa hồng, báo cáo tính theo người này.
+    seller_id: Mapped[int | None] = mapped_column(ForeignKey('users.id', name='fk_sales_orders_seller_id'))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # 0106 Nguồn khách cho Growth OS (không bắt buộc) + giờ sửa cuối để Growth OS đọc lại.
     lead_source: Mapped[str | None] = mapped_column(String(16))
@@ -880,6 +891,8 @@ class SalesOrderLine(Base):
     vat_rate: Mapped[int] = mapped_column(Integer, default=0)
     amount: Mapped[int] = mapped_column(BigInteger)
     vat_amount: Mapped[int] = mapped_column(BigInteger)
+    # Dòng tặng kèm / gắn kèm (TUẤN duyệt 29/12/2026): giá 0, vẫn xuất kho, không hỏi lý do dưới giá vốn.
+    is_gift: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     stock_doc_id: Mapped[int | None] = mapped_column(ForeignKey('stock_docs.id'))
     # Serial máy ghi sẵn trên đơn (lúc lập đơn hoặc kho bàn giao cho thợ); lúc giao app tự điền, chỉ hỏi máy còn thiếu (TUẤN 17/12/2026).
     serials: Mapped[list[str]] = mapped_column(ARRAY(String(64)), default=list, server_default='{}')
@@ -2346,6 +2359,25 @@ class ZaloChat(Base):
     invoice_notice: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     # 0141 Trợ lý Zalo đợt 3 (TUẤN duyệt 27/12/2026): nhóm nội bộ, bot trả lời khi được @. Chỉ giám đốc bật.
     bot_answer: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    # 0142 Nhóm Zalo chung (TUẤN 28/12/2026): nhận tin chào 07:30 + đơn bán chốt / phiếu DV mới có số thứ tự. Chỉ giám đốc bật.
+    order_feed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+
+
+class ZaloGroupFeed(Base):
+    """0142 Nhật ký tin nhóm Zalo chung (app/nhom_don_hang.py): mỗi tin một dòng, khóa duy nhất chống gửi trùng,
+    số thứ tự đơn/phiếu theo ngày (tin chào không có số)."""
+    __tablename__ = 'zalo_group_feed'
+    __table_args__ = (UniqueConstraint('key', name='uq_zalo_group_feed_key'), UniqueConstraint('day', 'seq', name='uq_zalo_group_feed_day_seq'),
+                      CheckConstraint("kind in ('CHAO','DON_BAN','DICH_VU','GIAO_THO','XONG','HUY','SANG','SAN_XUAT')", name='ck_zalo_group_feed_kind'))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(60))
+    kind: Mapped[str] = mapped_column(String(16))
+    day: Mapped[date] = mapped_column(Date)
+    seq: Mapped[int | None] = mapped_column(Integer)
+    ref_id: Mapped[int | None] = mapped_column(BigInteger)
+    message_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey('zalo_messages.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ZaloAutoAction(Base):
@@ -3216,8 +3248,82 @@ class OneOutbox(Base):
     zalo_message_id: Mapped[int | None] = mapped_column(ForeignKey('zalo_messages.id'))
     result: Mapped[str] = mapped_column(String(8), default='', server_default='')
     error: Mapped[str] = mapped_column(String(300), default='', server_default='')
+    # 0147: mã lý do app bỏ tin ONE giao (app_sent | app_off | over_cap), báo về ONE. Trống = không phải app bỏ.
+    reason: Mapped[str] = mapped_column(String(16), default='', server_default='')
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class OneLane(Base):
+    """0147 (TUẤN 29/12/2026): cài đặt làn "Việc ONE giao" trong app, một dòng (id=1). Công tắc nhận theo loại việc và trần tin
+    mỗi ngày, tách khỏi phần app tự làm. Chỉ giám đốc sửa (app/viec_one_giao.py)."""
+    __tablename__ = 'one_lane'
+    __table_args__ = (CheckConstraint('id = 1', name='ck_one_lane_single'),
+                      CheckConstraint('daily_max between 0 and 500', name='ck_one_lane_daily_max'))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    take_debt: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text('true'))
+    take_repurchase: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text('true'))
+    take_other: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text('true'))
+    take_targets: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text('true'))
+    daily_max: Mapped[int] = mapped_column(Integer, default=20, server_default='20')
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+
+
+class WebFormConfig(Base):
+    """0149 (TUẤN 30/12/2026): app tự đọc yêu cầu báo giá, đơn đặt trên website, một dòng (id=1). Khóa cổng web lưu mã hóa.
+    Chỉ giám đốc sửa (app/khach_web.py)."""
+    __tablename__ = 'web_form_config'
+    __table_args__ = (CheckConstraint('id = 1', name='ck_web_form_config_single'),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    feed_url: Mapped[str] = mapped_column(String(300), default='', server_default='')
+    key_enc: Mapped[str] = mapped_column(Text, default='', server_default='')
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # khách gửi trước giờ này không giao việc
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str] = mapped_column(String(20), default='', server_default='')  # mã trong khach_web.ERRORS
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+
+
+WEB_REQUEST_RESULTS = ('', 'DA_TRA_LOI', 'BO', 'TRUOC_NOI')
+
+
+class WebRequest(Base):
+    """0149: khách gửi yêu cầu báo giá hoặc đặt hàng trên website, giao một nhân viên bán hàng trả lời (app/khach_web.py)."""
+    __tablename__ = 'web_requests'
+    __table_args__ = (CheckConstraint("kind in ('quote','order')", name='ck_web_requests_kind'),
+                      CheckConstraint(_in('result', WEB_REQUEST_RESULTS), name='ck_web_requests_result'),
+                      CheckConstraint("(result = '') = (done_at is null)", name='ck_web_requests_done'),
+                      Index('ix_web_requests_open', 'owner_id', 'done_at'), Index('ix_web_requests_received', 'received_at', 'id'))
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    ext_id: Mapped[str] = mapped_column(String(60), unique=True)  # mã của web: q-<số> báo giá, o-<số> đơn
+    kind: Mapped[str] = mapped_column(String(8))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    name: Mapped[str] = mapped_column(String(200), default='', server_default='')
+    phone: Mapped[str] = mapped_column(String(20), default='', server_default='')
+    tax_code: Mapped[str] = mapped_column(String(20), default='', server_default='')
+    product: Mapped[str] = mapped_column(String(200), default='', server_default='')
+    quantity: Mapped[int | None] = mapped_column(Integer)
+    area: Mapped[str] = mapped_column(String(100), default='', server_default='')
+    note: Mapped[str] = mapped_column(Text, default='', server_default='')
+    campaign_code: Mapped[str] = mapped_column(String(40), default='', server_default='')
+    utm_source: Mapped[str] = mapped_column(String(30), default='', server_default='')
+    page: Mapped[str] = mapped_column(String(300), default='', server_default='')
+    order_number: Mapped[str] = mapped_column(String(40), default='', server_default='')
+    order_total: Mapped[int | None] = mapped_column(BigInteger)
+    customer_code: Mapped[str | None] = mapped_column(ForeignKey('customers.code'))  # khách cũ có đúng SĐT này
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result: Mapped[str] = mapped_column(String(12), default='', server_default='')
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    done_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
+    one_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # đã báo ONE giờ trả lời
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
 
 
 # 0126 cổng ONE: đọc tăng dần theo (updated_at, khóa).
@@ -3259,3 +3365,82 @@ class InvoiceRequest(Base):
     is_test: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
     __mapper_args__ = {'version_id_col': version}
+
+
+class CompanyDocFolder(Base):
+    """0144 Tủ hồ sơ công ty (TUẤN duyệt thiết kế 29/12/2026): 9 tủ gốc 01–09 khớp thư mục HỒ SƠ CÔNG TY.
+    Quyền theo tủ nằm ở app/company_docs.py (FOLDER_RULES); default_access chỉ để hiển thị mức mặc định."""
+    __tablename__ = 'company_doc_folders'
+    __table_args__ = (
+        CheckConstraint("default_access in ('gd_only','gd_kt','all_staff')", name='ck_company_doc_folders_access'),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(8), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey('company_doc_folders.id'))
+    default_access: Mapped[str] = mapped_column(String(12), default='gd_kt', server_default='gd_kt')
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default='0')
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text('true'))
+
+
+class CompanyDocument(Base):
+    """Một hồ sơ trong tủ (giấy phép, hợp đồng, tờ khai...). Không xóa: chỉ chuyển Lưu trữ kèm lý do.
+    "Hết hạn" tính từ expiry_date so với hôm nay, không lưu thành trạng thái."""
+    __tablename__ = 'company_documents'
+    __table_args__ = (
+        CheckConstraint("status in ('DANG_DUNG','LUU_TRU')", name='ck_company_documents_status'),
+        CheckConstraint("access_override in ('inherit','gd_only','gd_kt','all_staff')", name='ck_company_documents_access'),
+        CheckConstraint('remind_before_days between 0 and 365', name='ck_company_documents_remind'),
+        CheckConstraint("status <> 'LUU_TRU' or (archived_at is not null and archive_reason <> '')", name='ck_company_documents_archived'),
+        Index('ix_company_documents_folder', 'folder_id', 'status'),
+        Index('ix_company_documents_expiry', 'expiry_date'),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    folder_id: Mapped[int] = mapped_column(ForeignKey('company_doc_folders.id'))
+    doc_code: Mapped[str] = mapped_column(String(64), default='', server_default='')
+    title: Mapped[str] = mapped_column(String(255))
+    partner_name: Mapped[str] = mapped_column(String(255), default='', server_default='')
+    issued_date: Mapped[date | None] = mapped_column(Date)
+    expiry_date: Mapped[date | None] = mapped_column(Date)
+    remind_before_days: Mapped[int] = mapped_column(Integer, default=30, server_default='30')
+    access_override: Mapped[str] = mapped_column(String(12), default='inherit', server_default='inherit')
+    tags: Mapped[str] = mapped_column(Text, default='', server_default='')
+    note: Mapped[str] = mapped_column(Text, default='', server_default='')
+    search_text: Mapped[str] = mapped_column(Text, default='', server_default='')
+    status: Mapped[str] = mapped_column(String(12), default='DANG_DUNG', server_default='DANG_DUNG')
+    is_test: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
+    archive_reason: Mapped[str] = mapped_column(Text, default='', server_default='')
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+    __mapper_args__ = {'version_id_col': version}
+
+
+class CompanyDocumentFile(Base):
+    """Tệp của một hồ sơ. Tệp nằm ở files_dir/ho-so-cong-ty/ (tên UUID), bảng chỉ giữ đường dẫn.
+    Không sửa, không xóa: tải bản mới thì bản cũ is_current=false, vẫn xem lại được."""
+    __tablename__ = 'company_document_files'
+    __table_args__ = (
+        CheckConstraint("file_role in ('preview_pdf','source_doc','attachment')", name='ck_company_document_files_role'),
+        CheckConstraint('size_bytes > 0', name='ck_company_document_files_size'),
+        CheckConstraint('file_version >= 1', name='ck_company_document_files_version'),
+        Index('ix_company_document_files_doc', 'document_id', 'file_role', 'is_current'),
+        # Mỗi hồ sơ chỉ một bản PDF xem và một bản gốc đang dùng; tệp kèm thì nhiều.
+        Index('uq_company_document_files_current', 'document_id', 'file_role', unique=True,
+              postgresql_where=text("is_current and file_role <> 'attachment'")),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey('company_documents.id'))
+    file_role: Mapped[str] = mapped_column(String(16))
+    file_version: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+    original_name: Mapped[str] = mapped_column(String(255))
+    storage_rel_path: Mapped[str] = mapped_column(String(255), unique=True)
+    mime_type: Mapped[str] = mapped_column(String(100))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(String(64))
+    is_current: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text('true'))
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

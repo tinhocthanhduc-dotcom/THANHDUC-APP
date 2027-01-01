@@ -29,6 +29,8 @@ KEEP = {
     "zalo_chats", "zalo_messages", "zalo_tro_ly", "production_boms", "production_bom_lines", "virtual_agents",
     "pl_settings",  # 0089: lương giám đốc mục tiêu là cấu hình
     "quote_terms",  # 0110: điều kiện bảo hành trên báo giá là cấu hình
+    "web_form_config",  # 0149: kết nối cổng web là cấu hình
+    "one_lane",  # 0147: công tắc nhận và trần tin của việc ONE giao là cấu hình
     "awai_user_links",  # 0119: mã gắn nhân viên AWAI là cấu hình (như ai_keys)
     "zalo_oa_config", "zns_blocks",  # 0125: kết nối Zalo OA là cấu hình; số khách không nhận ZNS đi theo danh bạ khách
     "customer_not_duplicates",  # 0123: cặp khách đã xếp "không trùng" (B7 Dọn khách) đi theo danh bạ khách
@@ -36,14 +38,16 @@ KEEP = {
     "approval_limits",  # 0091: hạn mức duyệt là cấu hình giám đốc đặt
     "repair_groups", "repair_models", "price_services", "repair_prices", "repair_options", "repair_symptoms",  # 0092: bảng giá chung là cấu hình
     "repair_3cap_archive",  # 0137: bản cất giá 3 cấp cũ (để quay lại), là cấu hình
+    "company_doc_folders", "company_documents", "company_document_files",  # 0144: Tủ hồ sơ là giấy tờ thật của công ty, không phải dữ liệu chạy thử
 }
 WIPE = {
     "one_tombstones", "one_rate_hits",  # 0126: cổng ONE (bản ghi đã xóa, bộ đếm tần suất)
     "one_outbox",  # 0127: tin ONE giao gửi Zalo (lịch sử gửi)
+    "web_requests",  # 0149: khách gửi form web đã giao việc
     "awai_requests",  # 0119: lịch sử yêu cầu AWAI
     "invoice_requests",  # 0132: nhắc xuất hóa đơn
     "zns_messages", "zns_batches",  # 0125: đợt tin ZNS
-    "pl_adjustments", "virtual_agent_log", "team_tasks", "zalo_reply_drafts", "zalo_triage", "customer_messages", "quick_quotes", "contract_quotes", "repair_quote_versions", "repair_quote_groups", "repair_inspection_items", "repair_inspections", "zalo_ticket_drafts", "customer_ink_calls", "dispatch_zalo_sent", "zalo_ai_jobs", "zalo_agent_logs", "zalo_auto_actions", "ai_actions", "dot_requests", "production_orders", "production_order_lines", "production_outputs", "equipment_reports",
+    "pl_adjustments", "virtual_agent_log", "team_tasks", "zalo_reply_drafts", "zalo_triage", "customer_messages", "quick_quotes", "contract_quotes", "repair_quote_versions", "repair_quote_groups", "repair_inspection_items", "repair_inspections", "zalo_ticket_drafts", "customer_ink_calls", "dispatch_zalo_sent", "zalo_group_feed", "zalo_ai_jobs", "zalo_agent_logs", "zalo_auto_actions", "ai_actions", "dot_requests", "production_orders", "production_order_lines", "production_outputs", "equipment_reports",
     "notification_reads", "salary_advances", "payroll_lines", "payroll_months", "payroll_inputs",
     "commission_lines", "commission_months", "attendance_punches", "attendance_requests",
     "attendance_month_locks", "pending_item_moves", "pending_dispositions", "pending_items",

@@ -175,7 +175,8 @@ def build(session, user, today: date, now: datetime | None = None) -> dict:
 
     from . import below_cost
     below_rows = below_cost.recent(session, start, end) if has_role(user, 'director') else []
-    return dict(
+    from . import quotes
+    return dict(quotes_overdue=quotes.overdue(session),
         today=today, start=start, end=end, **approvals,
         revenue=int(sales['subtotal']) + svc_amount, sales_revenue=int(sales['subtotal']), service_revenue=svc_amount,
         orders=int(sales['orders']), services_done=_services_done(session, start, end),
@@ -326,6 +327,10 @@ def render_text(d: dict, base_url: str = 'https://quanlythanhduc.com') -> str:
         lines += ['', f"⚠️ ĐƠN DƯỚI GIÁ VỐN: {len(below)} đơn · lỗ {_money(sum(r['loss'] for r in below))}"]
         lines += [f"· {r['number']} {_first_name(r['by'])} lỗ {_short(r['loss'])}" + (f" – {_cut(r['reason'], 40)}" if r['reason'] else '')
                   for r in below[:5]]
+    late_quotes = d.get('quotes_overdue') or {}
+    if late_quotes.get('count'):
+        # Báo giá đã gửi mà quá hạn, chưa ai bấm đồng ý / gia hạn / từ chối (TUẤN duyệt 29/12/2026).
+        lines += ['', f"Báo giá quá hạn chưa chốt: {late_quotes['count']} cái · {_money(late_quotes['total'])}"]
     lines += ['', f"Xem đủ: {base_url}/tong-quan"]
     return '\n'.join(lines)
 
@@ -345,27 +350,6 @@ def due(session, now: datetime) -> bool:
     return s.morning_report_time <= local.time() < LATEST and is_workday(session, local.date())
 
 
-ONE_FALLBACK = time(9, 0)  # ONE quyết mà tới giờ này ONE vẫn chưa có bản tin sáng thì gửi bản của app
-FALLBACK_HEAD = 'ONE chưa có bản tin sáng hôm nay, gửi báo cáo của app:\n\n'
-
-
-def _one_text(now: datetime) -> tuple[bool, str | None]:
-    """(dùng ONE?, chữ). TUẤN 14/12/2026 "Chỉ giữ bản ONE": khi ONE quyết, báo cáo sáng là bản tin sáng của ONE.
-    ONE chưa lưu bản tin (trước 07:45) → chờ lượt sau, tới ONE_FALLBACK thì gửi bản app. Khóa thiếu quyền, mạng lỗi →
-    gửi bản app luôn để giám đốc không mất báo cáo sáng."""
-    from . import one_outbox
-    if not one_outbox.one_decides():
-        return False, None
-    try:
-        text_ = one_outbox.morning_brief()
-    except one_outbox.OneError as exc:
-        log.warning('ONE bản tin sáng: %s, gửi báo cáo của app', exc)
-        return True, None
-    if text_ is None and now.astimezone(TZ).time() < ONE_FALLBACK:
-        return True, ''  # chưa có, hỏi lại lượt sau
-    return True, text_
-
-
 def run_once(session, now=None, sender=None) -> int:
     from . import dispatch_alerts, zalo_bot
     s = get_settings()
@@ -379,25 +363,10 @@ def run_once(session, now=None, sender=None) -> int:
               if session.get(DispatchZaloSent, (mark(today), u.id)) is None]
     if not people:
         return 0
-    use_one, one_text = _one_text(now)
-    if use_one and one_text == '':
-        return 0
-    # Công tắc Tin gửi đi ở ONE (TUẤN 15/12/2026): tắt bản tin sáng = sáng nay không gửi gì; tắt bản dự phòng = ONE
-    # chưa có bản tin thì thôi, không gửi bản của app.
-    from . import one_switches
-    kind = 'morning_brief' if one_text else 'morning_brief_backup'
-    if use_one and (not one_switches.allowed('morning_brief', now) or not one_switches.allowed(kind, now)):
-        return 0
     send = sender or zalo_bot.send_text
     count = 0
-    logged = []
     for user, chat in people:
-        if one_text:
-            body = one_text
-        else:
-            body = render_text(build(session, user, today, now), dispatch_alerts.base_url())
-            if use_one:
-                body = FALLBACK_HEAD + body
+        body = render_text(build(session, user, today, now), dispatch_alerts.base_url())
         # Ghi mốc trước rồi mới gửi: gửi lỗi vẫn không gửi lại (tránh 2 tin), lỗi hiện ở Tin nhắn Zalo.
         row = DispatchZaloSent(mark=mark(today), user_id=user.id)
         session.add(row)
@@ -406,11 +375,6 @@ def run_once(session, now=None, sender=None) -> int:
         row.message_id = getattr(msg, 'id', None)
         session.commit()
         count += 1
-        if use_one:
-            failed = getattr(msg, 'status', '') == 'LOI'
-            logged.append(one_switches.item(f'brief-{today.isoformat()}-{user.id}', kind, 'zalo',
-                                            'failed' if failed else 'sent', at=now, reason='zalo_error' if failed else None))
-    one_switches.report(logged)
     return count
 
 
@@ -421,10 +385,7 @@ def send_test(session, user, now=None):
     chat = next((c for u, c in recipients(session) if u.id == user.id), None)
     if chat is None:
         return None
-    use_one, one_text = _one_text(now)
-    body = one_text or render_text(build(session, user, now.astimezone(TZ).date(), now), dispatch_alerts.base_url())
-    if use_one and not one_text:
-        body = FALLBACK_HEAD + body
+    body = render_text(build(session, user, now.astimezone(TZ).date(), now), dispatch_alerts.base_url())
     return zalo_bot.send_text(session, chat, body, None, 'bao_cao_sang', hold=False)  # gửi thử luôn gửi ngay, không vào tin gộp
 
 

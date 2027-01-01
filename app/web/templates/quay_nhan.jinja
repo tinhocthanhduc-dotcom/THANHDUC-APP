@@ -9,54 +9,67 @@
 {{ ui.steps([('Nhận máy tại quầy','cur'),('Báo giá',''),('Khách đồng ý',''),('Sửa xong',''),('Khách lấy máy','')]) }}</div>
 {% if d.get('hg') %}<div class="pnz-banner" data-hg-banner><b>Từ báo giá nhanh.</b> Đã điền sẵn mô tả lỗi{{ ' và khách' if d.customer_code }}. <a href="/hoi-gia/{{ d.hg }}">Xem báo giá nhanh ›</a></div>{% endif %}
 {% if error %}<p class="alert bad form-alert" role="alert" data-error-code="{{ error_code }}"><b>Chưa lưu được.</b> {{ error }}</p>{% endif %}
-<form id="counter-intake" method="post" action="/quay-sua/nhan" enctype="multipart/form-data" class="form quay-form" data-service-form data-choices-source="/quay-sua/chon-khach" data-busy>
+<form id="counter-intake" method="post" action="/quay-sua/nhan" enctype="multipart/form-data" class="form quay-form qm" data-service-form data-qm-form data-choices-source="/quay-sua/chon-khach" data-busy novalidate>
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="kind" value="MANG_VE">{% if d.get('hg') %}<input type="hidden" name="hg" value="{{ d.hg }}">{% endif %}
 <div class="svn-grid">
 <div class="svn-main">
-{# Chụp tem máy (TUẤN duyệt 06/11/2026): máy Z2 đọc model + serial, app điền sẵn khách/máy; nhân viên vẫn bấm Nhận máy. #}
-<section class="card qf-card tem-box" data-tem-box data-tem-start="/quay-sua/doc-tem">
-<h2 class="qf-h" data-tem-title>Chụp tem máy để điền sẵn</h2>
-<p class="hint" data-tem-intro>Chụp tem có model và serial (thường ở mặt sau hoặc trong nắp). Không bắt buộc, có thể nhập tay bên dưới.</p>
-<input type="hidden" name="tem_job" value="{{ d.get('tem_job','') }}" data-tem-job>
-<span class="photo-btns" data-tem-pick><label class="btn btn-new photo-capture">{{ cam('Chụp tem') }}<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" data-shrunk="1" data-tem-file></label><label class="btn photo-capture photo-gallery">{{ pic('Ảnh có sẵn') }}<input type="file" accept="image/jpeg,image/png,image/webp" data-shrunk="1" data-tem-file aria-label="Chọn ảnh tem có sẵn"></label></span>
-<div class="tem-body" data-tem-body hidden><img class="tem-img" alt="Ảnh tem máy" data-tem-img><div class="tem-info" data-tem-info aria-live="polite"></div></div>
-<label class="tem-chk" data-tem-chk hidden><input type="checkbox" name="tem_anh" value="1" {% if d.get('tem_anh','1')=='1' %}checked{% endif %}><span>Thêm ảnh tem vào "Ảnh máy lúc nhận" (tính 1 trong 2 ảnh)</span></label>
-<div class="tem-actions" data-tem-actions hidden><button type="button" class="btn btn-ghost" data-tem-again>{{ cam('Chụp lại') }}</button><button type="button" class="btn btn-danger" data-tem-drop>Bỏ, nhập tay</button></div>
-</section>
-<section class="card qf-card"><h2 class="qf-h">Khách hàng</h2>
+<section class="card qf-card qm-card" data-qm-sec="customer"><h2 class="qf-h qm-h"><span>1 · Khách hàng</span><span class="qm-ok" data-qm-ok="customer" hidden>✓ Đã chọn</span></h2>
 {% call picked.block(text=picked.card(customer_card), invalid=cust_bad) %}<div class="service-picker" data-picker>
   <label>Khách hàng (tìm và chọn)<input name="customer_code" value="{{ d.customer_code }}" required autocomplete="off" placeholder="Tên, mã hoặc số điện thoại" data-live=".service-options" data-source="/quay-sua/tim-khach"{% if cust_bad %} aria-invalid="true"{% endif %}></label>
   <span class="hint" data-picked-label>{{ customer_name }}</span><div class="service-options device-options" aria-live="polite"></div>
   {% if cust_bad %}<small class="field-error">{{ error }}</small>{% endif %}
   <a href="/khach-hang/moi?quay_ve=/quay-sua/nhan" class="btn" data-new-customer>+ Tạo mới khách hàng</a>
-  <p class="hint svn-cust-hint">Có thể tìm bằng tên, mã khách hàng hoặc số điện thoại.</p>
 </div>{% endcall %}
 </section>
-<section class="card qf-card"><h2 class="qf-h">Máy</h2>
-<div data-service-choices aria-live="polite">{% if d.customer_code %}{% include 'quay_chon_may.jinja' %}{% else %}<p class="svn-note">Chọn khách để xem máy.</p>{% endif %}</div>
-<label><b>Mô tả lỗi</b><textarea name="symptom" required minlength="3" maxlength="4000" placeholder="Khách báo gì, máy báo lỗi gì…">{{ d.symptom }}</textarea></label>
+<section class="card qf-card qm-card qm-machine" data-qm-sec="machine"><h2 class="qf-h qm-h"><span>2 · Máy khách mang tới</span><span class="qm-ok" data-qm-ok="machine" hidden></span></h2>
+{# Chụp tem máy (TUẤN duyệt 06/11/2026): máy Z2 đọc model + serial, app điền sẵn khách/máy; nhân viên vẫn bấm Nhận máy. #}
+<div class="tem-box qm-tem" data-tem-box data-tem-start="/quay-sua/doc-tem">
+<b class="qm-tem-title" data-tem-title>Chụp tem máy để điền sẵn</b>
+<p class="hint" data-tem-intro>Chụp tem có model và serial, app tự tìm máy hoặc điền sẵn máy mới. Không bắt buộc.</p>
+<input type="hidden" name="tem_job" value="{{ d.get('tem_job','') }}" data-tem-job>
+<span class="photo-btns" data-tem-pick><label class="btn btn-new photo-capture">{{ cam('Chụp tem') }}<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" data-shrunk="1" data-tem-file></label><label class="btn photo-capture photo-gallery">{{ pic('Ảnh có sẵn') }}<input type="file" accept="image/jpeg,image/png,image/webp" data-shrunk="1" data-tem-file aria-label="Chọn ảnh tem có sẵn"></label></span>
+<div class="tem-body" data-tem-body hidden><img class="tem-img" alt="Ảnh tem máy" data-tem-img><div class="tem-info" data-tem-info aria-live="polite"></div></div>
+<label class="tem-chk" data-tem-chk hidden><input type="checkbox" name="tem_anh" value="1" {% if d.get('tem_anh','1')=='1' %}checked{% endif %}><span>Thêm ảnh tem vào "Ảnh máy lúc nhận" (tính 1 trong 2 ảnh)</span></label>
+<div class="tem-actions" data-tem-actions hidden><button type="button" class="btn btn-ghost" data-tem-again>{{ cam('Chụp lại') }}</button><button type="button" class="btn btn-danger" data-tem-drop>Bỏ, nhập tay</button></div>
+</div>
+<div data-service-choices aria-live="polite">{% if d.customer_code %}{% include 'quay_chon_may.jinja' %}{% else %}<p class="hint">Chọn khách để xem máy.</p>{% endif %}</div>
 </section>
-<section class="card qf-card"><h2 class="qf-h">Tình trạng khi nhận</h2>
-<div class="field-group" role="group"><p class="group-label"><b>Phụ kiện kèm theo</b></p><div class="chips acc-chips">{% for code,label in accessories.items() %}<label class="chip"><input type="checkbox" name="accessories" value="{{ code }}" {% if code in d.get('accessories',[]) %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}<label class="chip"><input type="checkbox" name="accessories" value="KHONG_CO" {% if 'KHONG_CO' in d.get('accessories',[]) %}checked{% endif %}><span>Không kèm phụ kiện</span></label></div></div>
-<label><b>Ghi chú phụ kiện</b><input name="accessories_note" maxlength="2000" value="{{ d.accessories_note }}"></label>
-<label><b>Tình trạng bên ngoài</b><textarea name="condition_note" required maxlength="2000" placeholder="Vỏ trầy, nắp lỏng, thiếu ốc…">{{ d.condition_note }}</textarea></label>
-{# TUẤN 27/10: ô ảnh chuẩn như màn thợ (Chụp ảnh / Ảnh có sẵn, xem trước). #}{% import 'o_anh.jinja' as anh with context %}{{ anh.pick('Ảnh máy lúc nhận', 'photo', required=true) }}
-<div class="field-group" role="group"><p class="group-label"><b>Hẹn khách quay lại (dự kiến)</b></p><div class="seg quay-days">{% for label, day in days %}<label><input type="radio" name="expected" value="{{ day.isoformat() }}" {% if d.get('expected')==day.isoformat() %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</div></div>
-<label>Hoặc chọn ngày<input type="date" name="expected_pick" value="{{ d.get('expected_pick','') }}"></label>
-<p class="hint">Chưa phải ngày hẹn trả chính thức. Ngày hẹn trả chốt khi khách đồng ý báo giá.</p>
+<section class="card qf-card qm-card" data-qm-sec="symptom"><h2 class="qf-h qm-h"><span>3 · Lỗi khách báo</span><span class="qm-ok" data-qm-ok="symptom" hidden>✓</span></h2>
+<div class="qm-chips" data-qm-fill="symptom">{% for x in ['In lem','In mờ','Nhăn giấy','Kẹt giấy','Kéo nhiều tờ','Không lên nguồn','Báo lỗi đèn','Không nhận lệnh in','Kêu to'] %}<button type="button" class="qm-chip" data-qm-add="{{ x }}">{{ x }}</button>{% endfor %}</div>
+<label class="qm-sr-label"><span class="sr-only">Mô tả lỗi</span><textarea name="symptom" required minlength="3" maxlength="4000" rows="2" placeholder="Bấm nút ở trên hoặc gõ: khách báo gì, máy báo lỗi gì…">{{ d.symptom }}</textarea></label>
+</section>
+<section class="card qf-card qm-card" data-qm-sec="condition"><h2 class="qf-h qm-h"><span>4 · Tình trạng khi nhận</span><span class="qm-ok" data-qm-ok="condition" hidden>✓</span></h2>
+<div class="qm-two">
+<div class="qm-col">
+<div class="field-group" role="group" aria-labelledby="qm-acc"><p class="group-label" id="qm-acc"><b>Kèm theo</b></p><div class="qm-chips">{% for code,label in accessories.items() %}<label class="qm-chk"><input type="checkbox" name="accessories" value="{{ code }}" {% if code in d.get('accessories',[]) %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}<label class="qm-chk"><input type="checkbox" name="accessories" value="KHONG_CO" {% if 'KHONG_CO' in d.get('accessories',[]) %}checked{% endif %}><span>Không kèm gì</span></label></div></div>
+<label><span class="qm-small">Ghi chú phụ kiện</span><input name="accessories_note" maxlength="2000" value="{{ d.accessories_note }}" placeholder="Ví dụ: kèm cụm drum, 2 hộp mực…"></label>
+<p class="group-label"><b>Bên ngoài</b></p>
+<div class="qm-chips" data-qm-fill="condition">{% for x in ['Bình thường','Trầy vỏ','Nứt / vỡ vỏ','Thiếu ốc, nắp','Ố vàng','Bẩn mực'] %}<button type="button" class="qm-chip" data-qm-add="{{ x }}">{{ x }}</button>{% endfor %}</div>
+<label class="qm-sr-label"><span class="sr-only">Tình trạng bên ngoài</span><textarea name="condition_note" required maxlength="2000" rows="2" placeholder="Bấm nút ở trên hoặc gõ: vỏ trầy, nắp lỏng, thiếu ốc…">{{ d.condition_note }}</textarea></label>
+</div>
+<div class="qm-col">{# TUẤN 27/10: ô ảnh chuẩn như màn thợ (Chụp ảnh / Ảnh có sẵn, xem trước). #}{% import 'o_anh.jinja' as anh with context %}{{ anh.pick('Ảnh máy lúc nhận', 'photo', required=true) }}</div>
+</div>
+</section>
+<section class="card qf-card qm-card"><h2 class="qf-h qm-h"><span>Hẹn khách quay lại</span><span class="qm-muted">dự kiến</span></h2>
+<div class="qm-chips quay-days">{% for label, day in days %}<label class="qm-chk"><input type="radio" name="expected" value="{{ day.isoformat() }}" {% if d.get('expected')==day.isoformat() %}checked{% endif %}><span>{{ label }} · {{ day.strftime('%d/%m') }}</span></label>{% endfor %}</div>
+<label><span class="qm-small">Hoặc chọn ngày</span><input type="date" name="expected_pick" value="{{ d.get('expected_pick','') }}"></label>
+<p class="hint">Ngày trả chính thức chốt khi khách đồng ý báo giá.</p>
 </section>
 </div>
-<aside class="qf-side svn-side">
-<section class="card qf-card"><h2 class="qf-h">Tóm tắt</h2>
-<dl class="svn-dl"><dt>Cách nhận</dt><dd>Khách mang máy tới</dd><dt>Máy ở</dt><dd>Kho kỹ thuật</dd><dt>Người nhận</dt><dd>{{ user.full_name }}</dd></dl>
+<aside class="qf-side svn-side qm-side">
+<section class="card qf-card qm-sum"><h2 class="qf-h">Tóm tắt phiếu</h2>
+<dl class="svn-dl"><dt>Khách</dt><dd data-qm-sum="customer">{{ customer_name or '—' }}</dd><dt>Máy</dt><dd data-qm-sum="machine">—</dd><dt>Máy ở</dt><dd>Kho kỹ thuật</dd><dt>Người nhận</dt><dd>{{ user.full_name }}</dd></dl>
 </section>
-<section class="card next-box" aria-label="Bước tiếp"><span class="nb-who">Bước tiếp · quầy</span>
-<button class="btn btn-new">Nhận máy · In phiếu nhận máy</button>
-<p class="hint">Phiếu vào hàng chờ sửa ở xưởng của điều phối. In phiếu nhận máy đưa khách giữ để lấy máy.</p></section>
+<section class="card next-box qm-next" aria-label="Bước tiếp"><span class="nb-who">Bước tiếp · quầy</span>
+<ul class="qm-checks" data-qm-checks><li data-qm-check="customer">Khách hàng</li><li data-qm-check="machine">Máy</li><li data-qm-check="symptom">Lỗi khách báo</li><li data-qm-check="condition">Phụ kiện + tình trạng bên ngoài</li><li data-qm-check="photo">Ảnh máy lúc nhận</li></ul>
+<p class="qm-missing" data-qm-missing aria-live="polite" hidden></p>
+<button class="btn btn-new qm-go">Nhận máy · In phiếu</button>
+<p class="hint qm-after">Phiếu vào hàng chờ sửa ở xưởng của điều phối. In phiếu nhận máy đưa khách giữ để lấy máy.</p></section>
 </aside>
 </div>
 </form>
 <script src="{{ asset('picked.js') }}" defer></script>
 <script src="{{ asset('services.js') }}" defer></script>
 <script src="{{ asset('service-machines.js') }}" defer></script>
-<script src="{{ asset('quay-doc-tem.js') }}" defer></script>{% endblock %}
+<script src="{{ asset('quay-doc-tem.js') }}" defer></script>
+<script src="{{ asset('quay-nhan.js') }}" defer></script>{% endblock %}

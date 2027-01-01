@@ -569,6 +569,7 @@ def _customer_form(request: Request, user: User, c: dict, session=None, **ctx) -
         can_site_write=has_role(user, *site_svc.WRITERS),
         can_write=has_role(user, *CUSTOMER_WRITERS),
         can_credit=has_role(user, *customer_svc.CREDIT_ROLES),
+        can_wholesale=has_role(user, "director"),
         return_labels=RETURN_LABELS,
         **{"field_errors": {}, **ctx},
     )
@@ -594,7 +595,7 @@ def _customer_where(exc) -> dict:
 def _blank_customer() -> dict:
     return {
         "code": "", "kind": "CA_NHAN", "name": "", "tax_code": "", "phones": [], "email": "", "address": "", "note": "",
-        "contacts": [], "allow_debt": False, "credit_limit": 0, "due_days": 30, "status": "DANG_DUNG", "old_codes": [], "is_test": False, "version": 0,
+        "contacts": [], "allow_debt": False, "is_wholesale": False, "credit_limit": 0, "due_days": 30, "status": "DANG_DUNG", "old_codes": [], "is_test": False, "version": 0,
     }
 
 
@@ -618,6 +619,7 @@ def _customer_from_form(form) -> dict:
         "note": str(form.get("note", "")),
         "contacts": contacts,
         "allow_debt": form.get("allow_debt") == "1",
+        "is_wholesale": form.get("is_wholesale") == "1",
         "credit_limit": _digits(form.get("credit_limit")),
         "due_days": _digits(form.get("due_days")) if str(form.get("due_days", "")).strip() else 30,
         "status": str(form.get("status", "DANG_DUNG")),
@@ -707,6 +709,8 @@ def customer_create(request: Request, form=Depends(checked_form), session: Sessi
     shown = {**_blank_customer(), **data}
     if not has_role(user, *customer_svc.CREDIT_ROLES):
         data.pop("allow_debt"), data.pop("credit_limit"), data.pop("due_days")
+    if not has_role(user, "director"):
+        data.pop("is_wholesale")  # ô Khách sỉ chỉ giám đốc thấy và gửi
     data.pop("status")
     try:
         body = CustomerCreate(customer=CustomerIn(**data), confirmation=_confirmation(form))
@@ -725,6 +729,10 @@ from .customer_ink import router as customer_ink_router  # noqa: E402
 router.include_router(customer_ink_router)
 from .zalo_oa import router as zalo_oa_router  # noqa: E402  Zalo OA + ZNS (TUẤN 11/12/2026)
 router.include_router(zalo_oa_router)
+from .khach_web import router as khach_web_router  # noqa: E402  Khách gửi form trên website (TUẤN 30/12/2026)
+router.include_router(khach_web_router)
+from .viec_one_giao import router as viec_one_giao_router  # noqa: E402  Việc ONE giao (TUẤN 29/12/2026)
+router.include_router(viec_one_giao_router)
 from .customer_cleanup import router as customer_cleanup_router  # noqa: E402
 
 router.include_router(customer_cleanup_router)
@@ -763,6 +771,9 @@ def customer_update(request: Request, code: str, form=Depends(checked_form), ses
     # Người không có quyền công nợ không gửi các trường đó, để không bị chặn khi chỉ sửa tên hay số điện thoại.
     if not has_role(user, *customer_svc.CREDIT_ROLES):
         data.pop("allow_debt"), data.pop("credit_limit"), data.pop("due_days"), data.pop("status")
+    if not has_role(user, "director"):
+        data.pop("is_wholesale")  # người khác lưu khách không đổi dấu Khách sỉ
+        shown["is_wholesale"] = customer_svc.load(session, code, resolve_merged=False).is_wholesale
     try:
         body = CustomerPatch(version=_digits(form.get("version")), confirmation=_confirmation(form), **data)
         c, warnings = customer_svc.update(session, user, code, body)
@@ -789,6 +800,7 @@ def _product_from_form(form) -> dict:
         "group_name": str(form.get("group_name", "")),
         "unit": str(form.get("unit", "")).strip() or "cái",
         "sale_price": _digits(form.get("sale_price")),
+        "wholesale_price": _digits(form.get("wholesale_price")),
         **({"warranty_months": int(str(form.get("warranty_months") or "0")) if re.fullmatch(r"[0-9]+", str(form.get("warranty_months") or "0")) else form.get("warranty_months")} if "warranty_months" in form else {}),
         **({"track_serial": str(form.get("track_serial") or "") == "1"} if "track_serial_shown" in form else {}),
     }
@@ -810,7 +822,7 @@ def product_list(
 def product_new(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
     if not has_role(user, *product_svc.WRITERS):
         raise BusinessError("FORBIDDEN", "Chỉ Kho được tạo mã hàng.", status=403)
-    p = {"code": product_svc.suggest_code(session), "name": "", "group_name": "", "unit": "cái", "sale_price": 0, "active": True, "version": 0}
+    p = {"code": product_svc.suggest_code(session), "name": "", "group_name": "", "unit": "cái", "sale_price": 0, "wholesale_price": 0, "active": True, "version": 0}
     return _product_form(request, user, session, p, is_new=True, error=None)
 
 
@@ -822,6 +834,7 @@ def product_create(request: Request, form=Depends(checked_form), session: Sessio
     data = {"code": str(form.get("code", "")).strip().upper(), **_product_from_form(form)}
     if not has_role(user, "director"):
         data["sale_price"] = 0  # giá bán do giám đốc đặt
+        data["wholesale_price"] = 0
     try:
         p = product_svc.create(session, user, ProductIn(**data))
     except ValidationError as exc:
@@ -845,6 +858,7 @@ def product_update(request: Request, code: str, form=Depends(checked_form), sess
     data = {**_product_from_form(form), "active": form.get("active") == "1"}
     if not has_role(user, "director"):
         data.pop("sale_price")  # ô giá chỉ đọc, giám đốc sửa
+        data.pop("wholesale_price")
     shown = {**product_svc.snapshot(product_svc.load(session, code)), **data, "version": _digits(form.get("version"))}
     try:
         p = product_svc.update(session, user, code, ProductPatch(version=_digits(form.get("version")), **data))
@@ -1153,6 +1167,8 @@ from .nhan_vien_ao import router as nhan_vien_ao_router  # noqa: E402
 router.include_router(nhan_vien_ao_router)
 from .han_muc_duyet import router as han_muc_duyet_router  # noqa: E402
 router.include_router(han_muc_duyet_router)
+from .company_docs import router as company_docs_router  # noqa: E402
+router.include_router(company_docs_router)
 from .rulebook import router as rulebook_router  # noqa: E402
 router.include_router(rulebook_router)
 from .price_book import router as price_book_router  # noqa: E402

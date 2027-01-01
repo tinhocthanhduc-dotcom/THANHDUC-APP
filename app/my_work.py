@@ -10,7 +10,7 @@ from .errors import BusinessError
 from .models import AuditLog, PendingDisposition, PendingItem, StockBalance, StockMinLevel, Product, Attachment, Equipment, EquipmentCustody, Customer, CustomerOpeningDebt, PartRequest, PurchaseOrder, PurchaseOrderLine, PurchaseReceipt, Quote, SalesDeliveryAttempt, SalesOrder, SalesOrderLine, SalesReceipt, SalesRefund, ServiceTicket, ServiceExpense, ServiceRecoveredPart, StockReservation, Warehouse, Supplier, SupplierOpeningDebt, TechnicianReturn, TechnicianReturnLine, ServiceStep, User
 from sqlalchemy import String
 from . import production
-from .models import CustomerMessage, EquipmentReport, ProductionOrder, StockDoc, ZaloMessage, ZaloTicketDraft, ZaloTriage
+from .models import CustomerMessage, EquipmentReport, ProductionOrder, StockDoc, ZaloMessage, ZaloTicketDraft, ZaloTriage, WebRequest
 from .security import has_role
 
 LIMIT = 20
@@ -222,7 +222,8 @@ def _specs(user, today, now, session=None):
     if has_role(user,'warehouse'):
         add('delivery_handover','Đơn chờ bàn giao cho thợ',sales_deliveries.where(SalesOrder.delivery_assignee_id.is_not(None),select(StockReservation.id).join(Warehouse).where(StockReservation.order_id==SalesOrder.id,StockReservation.status=='GIU',Warehouse.kind=='KHO',*([StockReservation.warehouse_code.in_(kho)] if kho else [])).exists()).order_by(SalesOrder.id),'delivery','/viec-cua-toi?nhom=delivery_handover')
     if has_role(user, 'sales'):
-        q = docs(Quote, Customer.name).join(Customer, Customer.code==Quote.customer_code).where(Quote.status.in_(('NHAP','DA_GUI')))
+        # Báo giá đã gửi mà quá hạn hiện đỏ để người lập gọi lại khách (TUẤN duyệt 29/12/2026).
+        q = docs(Quote, Customer.name, overdue=(Quote.status=='DA_GUI') & (Quote.valid_until < today)).join(Customer, Customer.code==Quote.customer_code).where(Quote.status.in_(('NHAP','DA_GUI')))
         if not director:q=q.where(Quote.created_by==user.id)
         # Khách đã đồng ý nhưng chưa có đơn còn hiệu lực: báo giá không được rời hàng đợi.
         accepted_at=func.coalesce(select(func.max(AuditLog.at)).where(AuditLog.entity=='quote',AuditLog.action=='quote.accept',
@@ -234,7 +235,7 @@ def _specs(user, today, now, session=None):
         add('quotes_accepted','Báo giá đã đồng ý · chưa tạo đơn',accepted.order_by(accepted_at,Quote.id),'quote','/bao-gia')
         add('quotes_open', 'Báo giá chờ kết quả', q.order_by(Quote.created_at, Quote.id), 'quote', '/bao-gia')
         orders = docs(SalesOrder, Customer.name).join(Customer, Customer.code==SalesOrder.customer_code)
-        if not director:orders=orders.where(SalesOrder.created_by==user.id)
+        if not director:orders=orders.where(func.coalesce(SalesOrder.seller_id,SalesOrder.created_by)==user.id)
         add('orders_cancel_requested', 'Thợ đề nghị hủy đơn', orders.where(SalesOrder.status=='DA_CHOT',last_fail=='DE_NGHI_HUY')
             .order_by(SalesOrder.id), 'order', '/don-ban')
         add('orders_draft', 'Đơn nháp chưa chốt', orders.where(SalesOrder.status=='NHAP').order_by(SalesOrder.created_at, SalesOrder.id), 'order', '/don-ban')
@@ -243,7 +244,7 @@ def _specs(user, today, now, session=None):
         deposit_gap=func.least(SalesOrder.deposit_amount,SalesOrder.total-sales_orders.returned_total_sql())-(func.coalesce(SalesOrder.receivable,0)-_available(SalesOrder))
         deposits=docs(SalesOrder,Customer.name,deposit_gap).join(Customer,Customer.code==SalesOrder.customer_code).where(
             SalesOrder.payment_term=='DAT_COC',SalesOrder.status.in_(('DA_CHOT','GIAO_MOT_PHAN','DA_GIAO')),deposit_gap>0)
-        if not director:deposits=deposits.where(SalesOrder.created_by==user.id)
+        if not director:deposits=deposits.where(func.coalesce(SalesOrder.seller_id,SalesOrder.created_by)==user.id)
         add('orders_deposit','Chưa thu cọc',deposits.order_by(SalesOrder.confirmed_at,SalesOrder.id),'order','/don-ban')
         rejected = select(SalesReceipt.id, SalesReceipt.number, SalesReceipt.status, Customer.name.label('customer'),
             SalesReceipt.amount, literal(False).label('overdue'), SalesReceipt.order_id, SalesReceipt.ticket_id,
@@ -261,8 +262,8 @@ def _specs(user, today, now, session=None):
         # Đơn chỉ có dòng không lấy hàng kho vẫn hiện cho mọi thủ kho.
         in_kho=or_(line_kho(SalesOrderLine.warehouse_code.in_(kho)),~line_kho())
         waiting = docs(SalesOrder, Customer.name).join(Customer, Customer.code==SalesOrder.customer_code).where(SalesOrder.status.in_(('DA_CHOT','GIAO_MOT_PHAN')))
-        if not director and not has_role(user, 'warehouse'):waiting=waiting.where(SalesOrder.created_by==user.id)
-        if kho:waiting=waiting.where(or_(SalesOrder.created_by==user.id,in_kho))
+        if not director and not has_role(user, 'warehouse'):waiting=waiting.where(func.coalesce(SalesOrder.seller_id,SalesOrder.created_by)==user.id)
+        if kho:waiting=waiting.where(or_(func.coalesce(SalesOrder.seller_id,SalesOrder.created_by)==user.id,in_kho))
         # Đợt 6: thủ kho thấy đơn hẹn sớm nhất trước.
         waiting = waiting.order_by(SalesOrder.promised_date.asc().nulls_last(), SalesOrder.confirmed_at, SalesOrder.id) if has_role(user, 'warehouse') else waiting.order_by(SalesOrder.confirmed_at, SalesOrder.id)
         add('orders_waiting', 'Đơn đã chốt · chờ giao hàng', waiting, 'warehouse_order' if has_role(user,'warehouse') else 'order', '/don-ban')
@@ -270,8 +271,8 @@ def _specs(user, today, now, session=None):
             SalesOrder.fulfillment=='KHACH_LAY_SAU',SalesOrder.status.in_(('DA_CHOT','GIAO_MOT_PHAN')),
             # Đơn cũ trống ngày hẹn: nhắc khi đã chốt quá PICKUP_NO_DATE_DAYS ngày (TUẤN 10/12/2026).
             or_(SalesOrder.promised_date<today,and_(SalesOrder.promised_date.is_(None),SalesOrder.confirmed_at<now-timedelta(days=PICKUP_NO_DATE_DAYS))))
-        if not director and not has_role(user,'warehouse'):pickups=pickups.where(SalesOrder.created_by==user.id)
-        if kho:pickups=pickups.where(or_(SalesOrder.created_by==user.id,in_kho))
+        if not director and not has_role(user,'warehouse'):pickups=pickups.where(func.coalesce(SalesOrder.seller_id,SalesOrder.created_by)==user.id)
+        if kho:pickups=pickups.where(or_(func.coalesce(SalesOrder.seller_id,SalesOrder.created_by)==user.id,in_kho))
         add('orders_pickup_late','Khách hẹn lấy quá ngày',pickups.order_by(SalesOrder.promised_date.asc().nulls_first(),SalesOrder.id),'order','/don-ban')
     if has_role(user, 'warehouse'):
         requests = select(PartRequest.id, PartRequest.number, PartRequest.status, func.coalesce(Customer.name, 'Thợ xin mang theo').label('customer'),
@@ -374,6 +375,13 @@ def _specs(user, today, now, session=None):
             zm,zm.id==zt.message_id).outerjoin(Customer,Customer.code==zt.customer_code).where(
             zt.owner_id==user.id,zt.done_at.is_(None),zt.status.in_(('XONG','LOI'))).order_by(zt.due_at,zt.id)
         add('zalo_inbox','Tin Zalo cần trả lời',inbox,'zalo_inbox','/tin-zalo')
+    if has_role(user, 'sales', 'director'):  # khách gửi form trên website (TUẤN 30/12/2026, app/khach_web.py)
+        w=WebRequest
+        web=select(w.id,literal('Web ').concat(w.ext_id).label('number'),literal('CHO').label('status'),
+            func.coalesce(Customer.name,func.nullif(w.name,''),'Khách web').label('customer'),literal(0).label('amount'),
+            (w.due_at<now).label('overdue'),w.due_at.label('due_at'),w.received_at,w.product.label('reason')).outerjoin(
+            Customer,Customer.code==w.customer_code).where(w.owner_id==user.id,w.done_at.is_(None)).order_by(w.due_at,w.id)
+        add('web_requests','Khách web cần trả lời',web,'web_request','/khach-web')
     # Đợt 4 rà soát (TUẤN duyệt 16/11/2026): việc chờ duyệt của giám đốc ở trang Chờ anh duyệt, không lặp ở đây.
     if 'director' in user.roles and 'finance' not in user.roles:
         for key in DIRECTOR_APPROVALS:
@@ -407,7 +415,7 @@ def _group(session, spec, page=1):
                 # Đợt 4: mở Sắp hết lọc đúng mã để thấy Đang về, Nên đặt rồi bấm Lập đơn mua.
                 link='/ton-kho?'+urlencode({'canh-bao':'1','kho':row['warehouse_code'],'q':row['product_code']}))
         else:
-            prefix = {'production':'/san-xuat', 'supplier_debt':'/cong-no-ncc', 'pending_supplier_return':'/cho-xu-ly/duyet-tra-ncc#xl-', 'pending_disposition':'/cho-xu-ly/duyet-huy#xl-', 'service':'/dich-vu', 'quote':'/bao-gia', 'order':'/don-ban', 'warehouse_order':'/kho/giao', 'purchase':'/don-mua', 'receipt':'/bao-thu', 'part':'/yeu-cau-linh-kien', 'custody':'/giu-may', 'delivery':'/giao-don', 'refund':'/hoan-tien', 'technician_return':'/tho-tra-hang', 'stock_doc':'/phieu-kho', 'expense':'/chi-phi-tho#cp-', 'device_report':'/thiet-bi', 'zalo_draft':'/phieu-nhap-zalo', 'customer_message':'/tin-gui-khach', 'zalo_inbox':'/tin-zalo#tz-', 'invoice':'/hoa-don-can-xuat#hd-'}[kind]
+            prefix = {'production':'/san-xuat', 'supplier_debt':'/cong-no-ncc', 'pending_supplier_return':'/cho-xu-ly/duyet-tra-ncc#xl-', 'pending_disposition':'/cho-xu-ly/duyet-huy#xl-', 'service':'/dich-vu', 'quote':'/bao-gia', 'order':'/don-ban', 'warehouse_order':'/kho/giao', 'purchase':'/don-mua', 'receipt':'/bao-thu', 'part':'/yeu-cau-linh-kien', 'custody':'/giu-may', 'delivery':'/giao-don', 'refund':'/hoan-tien', 'technician_return':'/tho-tra-hang', 'stock_doc':'/phieu-kho', 'expense':'/chi-phi-tho#cp-', 'device_report':'/thiet-bi', 'zalo_draft':'/phieu-nhap-zalo', 'customer_message':'/tin-gui-khach', 'zalo_inbox':'/tin-zalo#tz-', 'web_request':'/khach-web#kw-', 'invoice':'/hoa-don-can-xuat#hd-'}[kind]
             row['link'] = f"{prefix}/{row['id']}"
             if kind=='production': row['link']='/san-xuat/'+row['number']
             if kind=='device_report': row['link']='/thiet-bi/'+quote(row['number'],safe='')+'#bao-sai'
@@ -430,6 +438,7 @@ def _group(session, spec, page=1):
                                '/cong-no-khach-hang/dau-ky/'+quote(row['opening_customer'],safe='')+'#thu-tien' if row.get('opening_customer') else f"/dich-vu/{row['ticket_id']}#thu-tien")
             if kind == 'part':row['link'] = f"/yeu-cau-linh-kien#yc-{row['id']}"
             if kind == 'zalo_inbox':row['link'] = f"/tin-zalo#tz-{row['id']}";row['reason']=str(row.get('reason') or '')[:160]
+            if kind == 'web_request':row['link'] = f"/khach-web#kw-{row['id']}"
             if kind == 'invoice':row['link'] = f"/hoa-don-can-xuat#hd-{row['id']}"
             if kind == 'expense':row['link'] = ('/chi-phi-tho?tab=cho-hoan#cp-' if row['status']=='DA_DUYET' else '/chi-phi-tho#cp-')+str(row['id'])
             row['amount'] = int(row['amount'] or 0)

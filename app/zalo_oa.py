@@ -58,6 +58,7 @@ MAKERS = ('sales', 'director')
 HOI_THAM_MIN, HOI_THAM_MAX = 2, 7
 PRICE = {'HOI_THAM': 800}  # 0129: phí Zalo mẫu hỏi thăm 684281; nhắc mực chưa có mẫu duyệt
 GAP_DAYS = 7          # một khách tối đa 1 tin ZNS mỗi 7 ngày, mọi loại
+FOLLOWUP_DAYS = 90  # hỏi thăm sau sửa: mỗi khách tối đa một lần trong từng này ngày
 BATCH_MAX = 200
 SEND_HOURS = (8, 20)  # gửi từ 8:00 tới trước 20:00 giờ Việt Nam
 NAME_MAX = 30         # Zalo giới hạn tham số tên khách 30 ký tự
@@ -341,6 +342,33 @@ def _one_recent(session: Session, codes: list[str], now: datetime) -> set:
         OneOutbox.customer_code.in_(codes), OneOutbox.result.in_(('', 'sent')), OneOutbox.created_at >= now - timedelta(days=GAP_DAYS))))
 
 
+def _asked_recently(session: Session, codes: list[str], now: datetime) -> set:
+    """Khách đã được hỏi thăm (ZNS hoặc tin soạn sẵn) trong FOLLOWUP_DAYS ngày: mỗi khách tối đa một lần. Luật này trước
+    29/12/2026 do ONE giữ, nay app tự giữ."""
+    since = now - timedelta(days=FOLLOWUP_DAYS)
+    zns = select(ZnsMessage.customer_code).outerjoin(ZnsBatch, ZnsMessage.batch_id == ZnsBatch.id).where(
+        ZnsMessage.customer_code.in_(codes), ZnsMessage.status.in_(('CHO', 'DANG', 'DA_GUI')), ZnsMessage.created_at >= since,
+        func.coalesce(ZnsBatch.kind, ZnsMessage.kind) == 'HOI_THAM')
+    hand = select(CustomerMessage.customer_code).where(CustomerMessage.customer_code.in_(codes), CustomerMessage.kind == 'HOI_THAM',
+                                                       CustomerMessage.status == 'DA_GUI', CustomerMessage.decided_at >= since)
+    return set(session.scalars(zns)) | set(session.scalars(hand))
+
+
+def care_sent(session: Session, code: str, now: datetime) -> bool:
+    """App đã gửi khách này một tin chăm sóc trong GAP_DAYS ngày: ZNS hỏi thăm/nhắc mực, hoặc tin nhắc nợ/hỏi thăm nhân viên gửi
+    (kể cả bằng Zalo cá nhân). Tin giao dịch (đơn hàng, sửa xong, báo giá) không tính. one_outbox hỏi trước khi gửi tin ONE giao."""
+    since = now - timedelta(days=GAP_DAYS)
+    zns = session.scalar(select(ZnsMessage.id).where(
+        ZnsMessage.customer_code == code, ZnsMessage.status.in_(('DANG', 'DA_GUI')),
+        func.coalesce(ZnsMessage.sent_at, ZnsMessage.created_at) >= since,
+        ZnsMessage.batch_id.is_not(None) | (ZnsMessage.kind == 'HOI_THAM')).limit(1))
+    if zns:
+        return True
+    return session.scalar(select(CustomerMessage.id).where(
+        CustomerMessage.customer_code == code, CustomerMessage.kind.in_(('NHAC_NO', 'HOI_THAM')), CustomerMessage.status == 'DA_GUI',
+        CustomerMessage.decided_at >= since).limit(1)) is not None
+
+
 def _name(customer: Customer) -> str:
     name = ' '.join((customer.name or '').split())
     return name if len(name) <= NAME_MAX else name[:NAME_MAX - 1].rstrip() + '…'
@@ -372,7 +400,7 @@ def candidates_hoi_tham(session: Session, today: date, now: datetime) -> list[di
     customers = {c.code: c for c in session.scalars(select(Customer).where(Customer.code.in_(codes)))}
     phones = _phones(session, codes)
     blocked, opted = _blocked(session, codes)
-    recent = _recent(session, codes, now)
+    recent = _recent(session, codes, now) | _asked_recently(session, codes, now)
     out, seen = [], set()
     for t in tickets:
         if t.id in done_ids or t.id in asked or t.customer_code in seen:
@@ -427,7 +455,6 @@ def create_batch(session: Session, user: User, kind: str, today: date | None = N
         raise BusinessError('FORBIDDEN', 'Chỉ kinh doanh hoặc giám đốc lập đợt tin ZNS.', status=403)
     if kind not in KINDS:
         raise BusinessError('BAD_KIND', 'Chọn loại tin.')
-    check_kind_allowed(kind)
     cfg = config(session)
     template = getattr(cfg, TEMPLATE_FIELD[kind])
     if not template:
@@ -436,10 +463,7 @@ def create_batch(session: Session, user: User, kind: str, today: date | None = N
         raise BusinessError('OPEN_BATCH', f'Đang có một đợt "{KINDS[kind]}" chưa xong. Duyệt hoặc bỏ đợt đó trước.', status=409)
     now = now or _now()
     today = today or now.astimezone(TZ).date()
-    if kind == 'HOI_THAM':
-        pick = candidates_hoi_tham_one if one_picks_followups() else candidates_hoi_tham
-    else:
-        pick = candidates_nhac_muc
+    pick = candidates_hoi_tham if kind == 'HOI_THAM' else candidates_nhac_muc
     rows = pick(session, today, now)[:BATCH_MAX]
     if not rows:
         raise BusinessError('EMPTY', f'Hôm nay không có khách nào cần tin "{KINDS[kind]}".')
@@ -448,38 +472,21 @@ def create_batch(session: Session, user: User, kind: str, today: date | None = N
     session.flush()
     for r in rows:
         session.add(ZnsMessage(batch_id=batch.id, customer_code=r['customer_code'], ticket_id=r['ticket_id'], phone=r['phone'],
-                               params=r['params'], tracking_id=f'td-{batch.id}-{secrets.token_hex(8)}', one_ref=r.get('one_ref')))
+                               params=r['params'], tracking_id=f'td-{batch.id}-{secrets.token_hex(8)}'))
     audit.record(session, user, 'zns.batch_create', 'zns_batch', str(batch.id), None, dict(kind=kind, count=len(rows), template_id=template))
     session.commit()
     return batch
 
 
-def one_owned(kind: str) -> bool:
-    """Loại tin do ONE quyết danh sách (TUẤN 14/12/2026): nhắc mực. Hỏi thăm sau sửa ONE chưa làm nên app giữ."""
-    from . import one_outbox
-    return kind == 'NHAC_MUC' and one_outbox.one_decides()
+# Loại tin ZNS của app → tên loại tin trong nhật ký gửi báo ONE (one_switches.report). Chỉ để ONE biết, không hỏi ONE được gửi không.
+ONE_KIND = {'HOI_THAM': 'zns_followup', 'NHAC_MUC': 'repurchase', 'DON_HANG': 'zns_order_confirm', 'SUA_XONG': 'zns_repair_done'}
 
-
-ONE_NOTE = 'Office AI ONE quyết nhắc mực, đợt này không gửi tiếp.'
-
-
-# Loại tin ZNS của app → loại tin ở công tắc Tin gửi đi của ONE. Nhắc mực do ONE quyết (one_owned) nên không có ở đây.
-# DON_HANG/SUA_XONG là tin tự gửi (zns_tu_gui, 0129); ONE có sẵn công tắc zns_order_confirm (ONE-164) và zns_repair_done.
-ONE_KIND = {'HOI_THAM': 'zns_followup', 'DON_HANG': 'zns_order_confirm', 'SUA_XONG': 'zns_repair_done'}
-
-# ---------- hỏi thăm do Office AI ONE chọn khách (0130, TUẤN 16/12/2026) ----------
-# ONE (review_asks ONE-164) giữ luật ai được hỏi thăm + mời đánh giá Google: không hỏi trùng khách vừa được nhân viên xin
-# đánh giá, mỗi khách tối đa 1 lần/90 ngày, ≤30/ngày. App lấy danh sách qua POST /ext/v1/followups/take, gửi ZNS, rồi báo
-# kết quả từng lượt (POST /ext/v1/followups/{id}/result). Chưa nối ONE thì app tự chọn như cũ (candidates_hoi_tham).
-ONE_REF = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+# ---------- lượt hỏi thăm ONE đã giao trước 29/12/2026 (0130) ----------
+# Từ 29/12/2026 (TUẤN: "2 app chạy độc lập tất cả chức năng") app tự chọn khách hỏi thăm, không lấy danh sách của ONE nữa.
+# Tin còn mang one_ref từ trước vẫn báo kết quả về ONE cho xong.
 BLOCKED_ERRORS = ('Khách đã báo không nhận tin.', 'Khách đã nhắn ngừng nhận.', 'Khách vừa nhận tin Office AI ONE trong 7 ngày.',
                   'Khách đã có tin chăm sóc trong 7 ngày.')
 NO_PHONE_ERRORS = ('Không có số di động.',)
-
-
-def one_picks_followups() -> bool:
-    from . import one_outbox
-    return one_outbox.one_decides()
 
 
 def _one_report(ref: str, result: str) -> bool:
@@ -493,60 +500,6 @@ def _one_report(ref: str, result: str) -> bool:
         log.warning('ONE báo hỏi thăm: %s', exc)
         return False
     return True
-
-
-def candidates_hoi_tham_one(session: Session, today: date, now: datetime, *, raise_paused: bool = True) -> list[dict]:
-    """Khách Office AI ONE chọn để hỏi thăm + mời đánh giá. Khách app không gửi được thì báo ONE ngay.
-    ONE tạm dừng: raise_paused → lỗi cho người lập đợt; không thì trả [] (vòng tự gửi)."""
-    from . import one_outbox, service_warranty
-    from .tin_gui_khach import _machine
-    try:
-        data = one_outbox._request('POST', '/ext/v1/followups/take', {}, timeout=15)
-    except one_outbox.OneError as exc:
-        if not raise_paused:
-            log.warning('ONE lấy khách hỏi thăm: %s', exc)
-            return []
-        raise BusinessError('ONE_ERROR', f'Không lấy được danh sách khách từ Office AI ONE ({exc}). Thử lại sau.', status=503) from None
-    if not isinstance(data, dict) or data.get('paused'):
-        if not raise_paused:
-            return []
-        raise BusinessError('ONE_PAUSED', 'Anh đang tạm dừng "Hỏi thăm + mời đánh giá" ở Office AI ONE (Khách hàng › Tin gửi đi).',
-                            status=409)
-    items = [i for i in data.get('items') or [] if isinstance(i, dict) and ONE_REF.match(str(i.get('id', '')))]
-    ticket_ids = {int(i['ticket_external_id']) for i in items if str(i.get('ticket_external_id', '')).isdigit()}
-    tickets = {t.id: t for t in session.scalars(select(ServiceTicket).where(ServiceTicket.id.in_(ticket_ids)))} if ticket_ids else {}
-    codes = sorted({t.customer_code for t in tickets.values()})
-    customers = {c.code: c for c in session.scalars(select(Customer).where(Customer.code.in_(codes), Customer.is_test.is_(False),
-                                                                            Customer.status == 'DANG_DUNG'))}
-    phones = _phones(session, codes)
-    blocked, opted = _blocked(session, codes)
-    recent = _recent(session, codes, now)
-    taken = set(session.scalars(select(ZnsMessage.one_ref).where(ZnsMessage.one_ref.in_([str(i['id']) for i in items])))) if items else set()
-    out, seen = [], set()
-    for item in items:
-        ref = str(item['id'])
-        if ref in taken:
-            continue  # ONE giao lại lượt app đã xếp (báo kết quả chưa tới): giữ tin cũ, không gửi lần hai
-        raw = str(item.get('ticket_external_id', ''))
-        t = tickets.get(int(raw)) if raw.isdigit() else None
-        if t is None or t.customer_code != item.get('customer_code') or t.customer_code not in customers or t.customer_code in seen:
-            _one_report(ref, 'dropped')
-            continue
-        code = t.customer_code
-        phone = phones.get(code)
-        if not phone:
-            _one_report(ref, 'no_phone')
-            continue
-        if zalo_phone(phone) in blocked or phone in blocked or code in opted or code in recent:
-            _one_report(ref, 'blocked')
-            continue
-        stamp, _ = service_warranty.completion(session, t)
-        day = stamp.astimezone(TZ).date() if stamp is not None else today
-        seen.add(code)
-        machine = _machine(session, t) or 'Máy in'
-        out.append(dict(customer_code=code, ticket_id=t.id, phone=phone, one_ref=ref, done=day,
-                        params=dict(customer_name=_name(customers[code]), ma_phieu=t.number, ten_may=machine[:80], ngay_xong=_d(day))))
-    return out
 
 
 def report_one(session: Session, limit: int = 200) -> int:
@@ -584,12 +537,6 @@ def _log(logged: list, one_kind: str | None, msg: ZnsMessage, status: str, reaso
     if one_kind:
         logged.append(one_switches.item(f'zns-{msg.id}', one_kind, 'zns', status, customer_code=msg.customer_code,
                                         reason=reason))
-
-
-def check_kind_allowed(kind: str) -> None:
-    if one_owned(kind):
-        raise BusinessError('ONE_DECIDES', 'Nhắc mực do Office AI ONE quyết khách và gửi qua Zalo, app không lập đợt riêng '
-                            'để khách không nhận 2 tin. Tắt TD_ONE_QUYET_NHAC nếu muốn app tự lập lại.', status=409)
 
 
 def _open_batch(session: Session, batch_id: int) -> ZnsBatch:
@@ -640,17 +587,12 @@ def drop_batch(session: Session, user: User, batch_id: int, version=None) -> Zns
         raise BusinessError('FORBIDDEN', 'Chỉ kinh doanh hoặc giám đốc bỏ đợt tin.', status=403)
     batch = _open_batch(session, batch_id)
     _version(batch, version)
-    # Đợt nhắc mực tạm dừng không gửi tiếp được khi ONE quyết (approve chặn) nên cho đóng, khỏi treo khách trong luật 7 ngày.
-    stop_paused = batch.status == 'TAM_DUNG' and one_owned(batch.kind)
-    if batch.status != 'CHO_DUYET' and not stop_paused:
+    if batch.status != 'CHO_DUYET':
         raise BusinessError('BAD_STATUS', 'Chỉ bỏ được đợt đang chờ duyệt.', status=409)
-    if stop_paused:  # đợt đã duyệt: đóng XONG, tin chưa gửi thành Không gửi (DA_BO chỉ cho đợt chưa duyệt)
-        batch.status, batch.done_at, batch.note = 'XONG', _now(), ONE_NOTE
-    else:
-        batch.status = 'DA_BO'
+    batch.status = 'DA_BO'
     batch.version += 1
     session.execute(update(ZnsMessage).where(ZnsMessage.batch_id == batch.id, ZnsMessage.status == 'CHO')
-                    .values(status='BO', error=ONE_NOTE if stop_paused else ''))
+                    .values(status='BO', error=''))
     audit.record(session, user, 'zns.batch_drop', 'zns_batch', str(batch.id), None, None)
     session.commit()
     return batch
@@ -667,7 +609,6 @@ def approve(session: Session, user: User, batch_id: int, version=None, now: date
     _version(batch, version)
     if batch.status not in ('CHO_DUYET', 'TAM_DUNG'):
         raise BusinessError('BAD_STATUS', 'Đợt này không ở bước chờ duyệt.', status=409)
-    check_kind_allowed(batch.kind)  # đợt nhắc mực lập trước khi bật ONE quyết: không gửi nữa, bỏ đợt
     if not in_hours(now or _now()):
         raise BusinessError('OUT_OF_HOURS', f'Chỉ gửi tin khách từ {SEND_HOURS[0]}:00 tới trước {SEND_HOURS[1]}:00. Anh duyệt lại trong giờ.', status=409)
     if not any(m.status == 'CHO' for m in batch.messages):
@@ -706,17 +647,10 @@ def send_batch(session: Session, batch_id: int, sender=None, now_fn=None) -> Zns
     session.refresh(batch)
     if batch.status != 'DANG_GUI':
         return batch
-    if one_owned(batch.kind):  # review #524 M1: đợt nhắc mực duyệt trước khi bật ONE quyết thì không gửi tiếp
-        session.execute(update(ZnsMessage).where(ZnsMessage.batch_id == batch.id, ZnsMessage.status == 'CHO')
-                        .values(status='BO', error=ONE_NOTE))
-        session.commit()
     ids = list(session.scalars(select(ZnsMessage.id).where(ZnsMessage.batch_id == batch.id, ZnsMessage.status == 'CHO').order_by(ZnsMessage.id)))
     stop = ''
     one_kind = ONE_KIND.get(batch.kind)
     logged = []
-    if one_kind and ids and not one_switches.allowed(one_kind, now_fn()):
-        # Công tắc Tin gửi đi ở ONE đang tắt (hoặc không hỏi được ONE): tạm dừng đợt, tin giữ nguyên chờ Gửi tiếp.
-        ids, stop = [], one_switches.reason_off(one_kind)
     for mid in ids:
         if not in_hours(now_fn()):
             stop = f'Hết giờ gửi ({SEND_HOURS[1]}:00). Giám đốc bấm Gửi tiếp trong giờ.'

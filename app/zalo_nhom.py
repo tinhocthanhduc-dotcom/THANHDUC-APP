@@ -11,7 +11,7 @@ from .errors import BusinessError
 from .models import User, ZaloChat, ZaloMessage
 from .security import has_role
 
-MONEY_TOOLS = {'no_khach', 'doanh_thu', 'phan_tich_doanh_thu', 'hoi_one', 'truy_van_sql'}
+MONEY_TOOLS = {'no_khach', 'doanh_thu', 'phan_tich_doanh_thu', 'hoi_one', 'tong_hop', 'truy_van_sql'}
 RULE = ('- Đang trả lời trong NHÓM Zalo nhiều người đọc. Trả lời ngắn, gọi đúng tên người hỏi. Không nói công nợ, doanh thu, lãi, '
         'tiền thu trong câu trả lời nhóm trừ khi đã tra bằng công cụ (hệ thống tự gửi riêng câu đó cho người hỏi). '
         'Người hỏi không có quyền thì nói rõ không có quyền và nên hỏi ai.\n')

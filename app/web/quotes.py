@@ -196,7 +196,7 @@ def listing(request: Request,q: str='',status: str='',han: int=0,phan: int=0,ngu
     won = session.execute(select(func.count(),func.coalesce(func.sum(Quote.total),0)).where(Quote.status=='CHAP_NHAN',
         Quote.created_at>=func.date_trunc('month',func.timezone('Asia/Ho_Chi_Minh',func.now())).op('AT TIME ZONE')('Asia/Ho_Chi_Minh'))).one()
     decided = recent.get('CHAP_NHAN',0)+recent.get('TU_CHOI',0)
-    stats = dict(counts=counts,total=sum(counts.values()),waiting=waiting[0],waiting_sum=waiting[1],soon=soon,won=won[0],won_sum=won[1],
+    stats = dict(overdue=svc.overdue(session),counts=counts,total=sum(counts.values()),waiting=waiting[0],waiting_sum=waiting[1],soon=soon,won=won[0],won_sum=won[1],
                  rate=round(100*recent.get('CHAP_NHAN',0)/decided) if decided else None,accepted=recent.get('CHAP_NHAN',0),decided=decided)
     staff = session.execute(select(User.id,User.full_name).where(User.id.in_(select(Quote.created_by).distinct()))
                             .order_by(User.full_name)).all()
@@ -229,7 +229,7 @@ def new(request: Request,user: User=Depends(quote_user),session: Session=Depends
     chosen=session.get(Customer,request.query_params.get('customer_code','')[:50]) if request.query_params.get('customer_code') else None
     if chosen and chosen.status=='DANG_DUNG':
         data={**_blank(),'customer_code':chosen.code}
-    one=lead.from_one(request.query_params)  # mở từ Office AI ONE: điền sẵn nguồn khách + mã khách hỏi
+    one=lead.from_one(request.query_params) or lead.from_web(session,user,request.query_params)  # mở từ Office AI ONE: điền sẵn nguồn khách + mã khách hỏi
     if one:
         data={**(data or _blank()),**one}
     return _form(request,session,data)
@@ -278,13 +278,22 @@ def action(request: Request,quote_id: int,action: str,form=Depends(checked_form)
         version=_version(form)
         if action=='cancel':
             quote=svc.cancel(session,user,quote_id,str(form.get('reason','')),version)
-        elif action in ('send','accept','reject','revise'):
+        elif action=='reject':
+            reason=' · '.join(x for x in (str(form.get('reason','')).strip(),str(form.get('reason_more','')).strip()) if x)
+            if not reason:
+                raise BusinessError('REASON_REQUIRED','Chọn hoặc ghi lý do khách từ chối.')
+            quote=svc.reject(session,user,quote_id,version,reason)
+        elif action=='extend':
+            quote=svc.extend(session,user,quote_id,version)
+        elif action in ('send','accept','revise'):
             quote=getattr(svc,action)(session,user,quote_id,version)
         else:
             raise BusinessError('NOT_FOUND','Không tìm thấy thao tác báo giá.',status=404)
     except BusinessError as exc:
         return _form(request,session,quote=svc.load(session,user,quote_id),error=exc.message,code=exc.code,
                      status=exc.status,action_form=dict(form),action=action)
+    if form.get('back')=='ds' and action in ('reject','extend'):
+        return RedirectResponse('/bao-gia?han=1&da_luu='+action,status_code=303)
     if action=='accept' and form.get('then')=='order' and has_role(user,'sales'):
         # Đợt 5: khách đồng ý → mở ngay trang tạo đơn đã điền sẵn (chưa tạo gì, người bán vẫn bấm Tạo đơn và chốt).
         return RedirectResponse(f'/don-ban/tu-bao-gia/{quote.id}?dong_y=1',status_code=303)

@@ -16,6 +16,7 @@
   {% if chat %}<p class="tg-ok">Khách đã gắn Zalo công ty: <b>{{ chat.display_name or 'chat riêng' }}</b>{% if chat.last_message_at %} (nhắn bot lần cuối {{ chat.last_message_at|vn_date }}){% endif %}</p>
   {% else %}<p class="tg-warn">Khách <b>chưa gắn</b> Zalo công ty. Sao chép tin rồi gửi bằng Zalo cá nhân{% if phones %} tới số {{ phones|join(', ') }}{% endif %}. Muốn gửi thẳng lần sau: nhờ khách nhắn một tin cho bot Thành Đức, rồi giám đốc gắn ở Tin nhắn Zalo.</p>{% endif %}
   {% if row.facts.get('last_sent') %}<p class="tg-warn">Đã nhắc nợ khách này ngày {{ row.facts['last_sent'][8:10] }}/{{ row.facts['last_sent'][5:7] }}. Mỗi khách nên tối đa 1 tin nhắc nợ trong 7 ngày.</p>{% endif %}
+  {% if one_sent %}<p class="tg-warn">Khách vừa nhận tin <b>ONE giao</b> ngày {{ one_sent|vn_date }}. Chưa nên gửi thêm tin này trong 7 ngày.</p>{% endif %}
   {% if can_edit %}
   <label class="tg-label" for="tg-noi-dung"><b>Nội dung tin</b> <small class="mu">sửa thẳng trong khung, app lưu bản cuối khi gửi</small></label>
   <textarea id="tg-noi-dung" name="noi_dung" class="tg-box" rows="11" maxlength="{{ max_text }}" data-tg-text required>{{ text }}</textarea>

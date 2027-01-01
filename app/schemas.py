@@ -135,6 +135,7 @@ class CustomerIn(BaseModel):
     note: str = Field(default="", max_length=2000)
     contacts: list[ContactIn] = Field(default_factory=list, max_length=50)
     allow_debt: bool = False
+    is_wholesale: bool = False
     credit_limit: int = Field(default=0, ge=0)
     due_days: int = Field(default=30, ge=0, le=180)
     is_test: bool = False
@@ -160,6 +161,7 @@ class CustomerPatch(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
     contacts: list[ContactIn] | None = Field(default=None, max_length=50)
     allow_debt: bool | None = None
+    is_wholesale: bool | None = None
     credit_limit: int | None = Field(default=None, ge=0)
     due_days: int | None = Field(default=None, ge=0, le=180)
     status: Literal["DANG_DUNG", "NGUNG"] | None = None
@@ -186,6 +188,8 @@ class CustomerOut(BaseModel):
     note: str
     contacts: list[ContactOut]
     allow_debt: bool
+    is_wholesale: bool = False
+    is_walk_in: bool = False
     credit_limit: int
     due_days: int = 30
     status: str
@@ -214,6 +218,7 @@ class ProductIn(BaseModel):
     warranty_months: int = Field(default=0, ge=0, le=60, strict=True)
     track_serial: bool = False
     sale_price: int = Field(default=0, ge=0)
+    wholesale_price: int = Field(default=0, ge=0)
     is_test: bool = False
 
 
@@ -227,6 +232,7 @@ class ProductPatch(BaseModel):
     warranty_months: int | None = Field(default=None, ge=0, le=60, strict=True)
     track_serial: bool | None = None
     sale_price: int | None = Field(default=None, ge=0)
+    wholesale_price: int | None = Field(default=None, ge=0)
     active: bool | None = None
 
     @field_validator('warranty_months')
@@ -247,6 +253,7 @@ class ProductOut(BaseModel):
     warranty_months: int = 0
     track_serial: bool = False
     sale_price: int
+    wholesale_price: int = 0
     active: bool
     is_test: bool
     version: int
@@ -831,7 +838,7 @@ class OrderPricing(BaseModel):
 
 
 # Nguồn khách cho Growth OS (TUẤN duyệt 16/11/2026): không bắt buộc; chuỗi rỗng = chưa rõ (None).
-LEAD_SOURCES = ('WEB', 'GOOGLE_MAPS', 'FACEBOOK', 'ZALO', 'SHOPEE', 'TIKTOK_SHOP', 'KHACH_CU', 'GIOI_THIEU', 'KHAC')
+LEAD_SOURCES = ('WEB', 'GOOGLE_MAPS', 'FACEBOOK', 'ZALO', 'SHOPEE', 'TIKTOK_SHOP', 'KHACH_CU', 'GIOI_THIEU', 'CUA_HANG', 'KHAC')
 
 
 def _lead_text(value, upper=False):
@@ -933,6 +940,8 @@ class SalesOrderLineIn(QuoteLineIn):
     warehouse_code: str | None = Field(default=None, max_length=16)
     # Serial máy ghi sẵn (mã có theo dõi serial); lúc giao tự điền.
     serials: list[str] = Field(default_factory=list, max_length=200)
+    # Tặng kèm / gắn kèm: chỉ cho dòng hàng, đơn giá luôn 0.
+    is_gift: bool = False
 
     @field_validator('warehouse_code', mode='before')
     @classmethod
@@ -965,6 +974,8 @@ class SalesOrderIn(OrderLeadIn, SalesOrderTerms, OrderPricing, SalesOrderShipTo)
     lines: list[SalesOrderLineIn] = Field(default_factory=list, max_length=200)
     # Kèm hàng bán từ phiếu dịch vụ: nối sẵn đơn với phiếu cùng chuyến.
     service_ticket_id: int | None = Field(default=None, gt=0)
+    # Người bán khi lập hộ (TUẤN duyệt 29/12/2026); trống = người lập.
+    seller_id: int | None = Field(default=None, gt=0)
 
 
 class SalesOrderVersion(QuoteVersion):
@@ -1008,6 +1019,7 @@ class SalesOrderUpdate(OrderLeadIn, SalesOrderOptions, OrderPricing, SalesOrderS
     delivery_address: str | None = Field(default=None, max_length=2000)
     note: str | None = Field(default=None, max_length=4000)
     lines: list[SalesOrderLineIn] = Field(max_length=200)
+    seller_id: int | None = Field(default=None, gt=0)
 
 
 class SalesOrderLineOut(SalesOrderLineIn):
@@ -1026,6 +1038,7 @@ class SalesOrderOut(OrderLeadIn, SalesOrderTerms, OrderPricing):
     service_ticket_id: int | None = None
     credit_override_by: int | None
     credit_override_reason: str
+    seller_id: int | None = None
     model_config = ConfigDict(from_attributes=True)
     id: int
     number: str
@@ -1562,6 +1575,11 @@ class SalesDeliveryOut(BaseModel):
 class SalesCounterSale(SalesReceiptReport):
     delivery_lines: list[SalesDeliveryLineIn] | None = None
     below_cost_reason: str = Field(default='', max_length=500)
+
+
+class SalesDeliverNow(SalesOrderConfirm):
+    """Chốt và giao luôn đơn tại quầy ghi nợ: giao đủ mọi dòng, không báo thu."""
+    delivery_lines: list[SalesDeliveryLineIn] | None = None
 
 
 class SalesDeliveryAssign(SalesOrderVersion):

@@ -51,7 +51,7 @@ NUDGED_ELSEWHERE = ('service_assigned', 'service_accepted', 'service_today', 'se
 # Treo lâu thì báo điều phối (việc liên quan thợ, giao hàng, kho).
 DISPATCH_TRACK = ('service_', 'delivery_', 'technician_deliveries', 'orders_waiting', 'orders_pickup_late', 'parts_pending', 'machines_')
 # Việc gấp (cùng danh sách khung "Làm ngay" của Việc của tôi).
-URGENT = ('zalo_inbox', 'zalo_ticket_drafts', 'service_appointment_overdue', 'service_goods_short', 'service_today', 'service_unassigned', 'service_assigned', 'service_return_ready',
+URGENT = ('web_requests', 'zalo_inbox', 'zalo_ticket_drafts', 'service_appointment_overdue', 'service_goods_short', 'service_today', 'service_unassigned', 'service_assigned', 'service_return_ready',
           'orders_pickup_late', 'orders_cancel_requested', 'delivery_handover', 'delivery_unclaimed', 'orders_waiting',
           'parts_pending', 'machines_pending', 'machines_warehouse')
 # Quá tải (TUẤN 26/11/2026): chỉ đếm việc thợ đang phải chạy (phiếu giao mình, đơn giao, hàng sản xuất), chỉ xét người có vai
@@ -63,7 +63,7 @@ FIELD = ('service_assigned', 'service_accepted', 'service_appointment_overdue', 
 ONCE_16H = ('technician_deliveries',)
 ONCE_AT = datetime.strptime('16:00', '%H:%M').time()
 GD_NHAC = 'gd_nhac'          # việc giám đốc nhắn "nhắc X làm Y" (không có trong Việc của tôi, người làm tự bấm Xong)
-ZALO_KEYS = ('zalo_inbox', 'zalo_ticket_drafts')
+ZALO_KEYS = ('web_requests', 'zalo_inbox', 'zalo_ticket_drafts')   # khách đang chờ trả lời: nhắc ngay, 30 phút sau báo giám đốc
 AI_KEYS = ('zalo_ticket_drafts', 'customer_messages_waiting', 'zalo_inbox')   # AI đã soạn sẵn, chờ người bấm
 ROLE_LABELS = {'director': 'Giám đốc', 'dispatcher': 'Điều phối', 'technician': 'Kỹ thuật', 'warehouse': 'Kho', 'sales': 'Bán hàng',
                'finance': 'Kế toán', 'reception': 'Lễ tân', 'admin': 'Quản trị'}

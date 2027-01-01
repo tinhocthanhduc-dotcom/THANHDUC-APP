@@ -43,8 +43,8 @@ MAX_TEXT = 2000
 NHAC_LAI_GIAY = 2 * 3600
 TEN_PHAN = {'api': 'Phần app (api)', 'db': 'Database', 'cloudflared': 'Tunnel Cloudflare',
             'dang-web-may': 'Máy đăng web', 'n8n': 'n8n'}
-LENH_CAP_NHAT = ('cd ~/THANHDUC-APP && docker compose -f deploy/docker-compose.yml '
-                 '-f deploy/docker-compose.tunnel.yml --env-file deploy/.env up -d --build')
+# Đi qua _compose.sh để không rơi mạng của ONE (28/12/2026) và không chết khi ONE đã gỡ (30/12/2026).
+LENH_CAP_NHAT = "cd ~/THANHDUC-APP && bash -c '. scripts/_compose.sh; \"${DC[@]}\" up -d --build'"
 
 
 # ---------- đọc cấu hình ----------

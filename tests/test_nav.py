@@ -49,6 +49,9 @@ for _role in ('sales', 'finance', 'director'):
     EXPECTED[_role].add('/khach-hang/nhac-muc')  # Khách lâu chưa gọi mực (TUẤN duyệt 06/11/2026)
 for _role in ('sales', 'director'):
     EXPECTED[_role].add('/zalo-oa/dot')  # Tin ZNS khách (TUẤN 11/12/2026)
+EXPECTED['director'].add('/viec-one-giao')  # Việc ONE giao (TUẤN 29/12/2026)
+for _role in ('sales', 'director'):
+    EXPECTED[_role].add('/khach-web')  # Khách gửi form trên website (TUẤN 30/12/2026)
 EXPECTED['director'].add('/dang-web')  # TUẤN 01/11/2026: màn Đăng web (nhóm Bán hàng)
 EXPECTED['director'].add('/bao-cao/lai-rong')  # Lãi ròng tháng (đợt 4, TUẤN duyệt 08/11/2026)
 EXPECTED['finance'].add('/cham-cong/duyet')  # Kế toán duyệt chấm công trong hạn mức (TUẤN duyệt 11/11/2026)
@@ -394,9 +397,9 @@ def test_main_hidden_pages_still_open_and_shortcuts(client, make_user):
     assert '/don-ban' not in links and '/tong-quan' not in links
     r = client.get('/don-ban', headers={'host': 'quantri.testserver', 'sec-fetch-dest': 'document'}, follow_redirects=False)
     assert r.status_code == 303 and r.headers['location'] == 'http://testserver/don-ban'
-    # Thủ kho: menu Quản trị chỉ còn Báo cáo mua hàng, Nhóm hàng, Danh sách kho (theo quyền thật).
+    # Thủ kho: menu Quản trị chỉ còn Báo cáo mua hàng, Nhóm hàng, Danh sách kho (theo quyền thật) + Tủ hồ sơ (mọi vai, 29/12/2026).
     kho = make_user('gon.kho', 'warehouse')
     service_login(client, kho)
     q = client.get('/', headers={'host': 'quantri.testserver'}, follow_redirects=False)
     assert q.status_code == 303 and q.headers['location'] == '/bao-cao-mua-hang'
-    assert {a['href'] for a in Menu(client.get('/kho', headers={'host': 'quantri.testserver'}).text).links} == {'/bao-cao-mua-hang', '/nhom-hang', '/kho'}
+    assert {a['href'] for a in Menu(client.get('/kho', headers={'host': 'quantri.testserver'}).text).links} == {'/bao-cao-mua-hang', '/nhom-hang', '/kho', '/ho-so-cong-ty'}

@@ -100,11 +100,16 @@ def test_existing_draft_counter_and_other_terms_keep_confirm(client, db, people)
     assert client.post(f'/don-ban/{o.id}', data=form, follow_redirects=False).status_code == 303
     db.refresh(o)
     assert o.status == 'DA_GIAO' and o.total == 250000 and db.query(SalesReceipt).one().amount == 250000
-    later = draft(db, p, payment_term='CONG_NO')
+    # Tại quầy + Công nợ (TUẤN duyệt 29/12/2026): nút chính là Chốt và giao luôn; cách nhận khác vẫn Lưu và chốt.
+    debt = draft(db, p, payment_term='CONG_NO')
+    page = client.get(f'/don-ban/{debt.id}').text
+    assert Page(page).primary['value'] == 'deliver_now' and '>Chốt và giao luôn<' in page
+    assert 'data-counter-sale hidden' in page
+    later = draft(db, p, payment_term='CONG_NO', fulfillment='VAN_CHUYEN', delivery_address='Địa chỉ thử')
     page = client.get(f'/don-ban/{later.id}').text
     primary = Page(page).primary
     assert primary['value'] == 'confirm' and '>Lưu và chốt<' in page
-    assert 'data-counter-sale hidden' in page
+    assert 'data-counter-sale hidden' in page and 'data-debt-now hidden' in page
 
 
 def test_warehouse_sees_pay_due_reminder_but_can_deliver(client, db, people):

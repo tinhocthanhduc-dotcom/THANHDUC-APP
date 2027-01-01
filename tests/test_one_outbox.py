@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app import one_outbox as ob
-from app import zalo_bot
+from app import viec_one_giao, zalo_bot
 from app.config import get_settings
 from app.models import Customer, OneOutbox, ZaloChat, ZaloMessage
 
@@ -20,12 +20,17 @@ def one(db, monkeypatch):
     monkeypatch.setattr(cfg, 'one_outbox_key', 'one_app_test')
     monkeypatch.setattr(cfg, 'zalo_bot_token', 'tok')
     monkeypatch.setitem(ob._state, 'next_at', None)
-    state = dict(items=[], reports=[], zalo=[], reactions=[], fail_report=None, fail_zalo=False)
+    state = dict(items=[], reports=[], zalo=[], reactions=[], limits=[], skipped=[], old_one=False, fail_report=None, fail_zalo=False)
 
-    def fake_fetch():
+    def fake_fetch(limit=ob.MAX_ITEMS):
+        state['limits'].append(limit)
         return list(state['items'])
 
-    def fake_report(one_id, result, app_ref=None):
+    def fake_report(one_id, result, app_ref=None, reason=None):
+        if result == 'skipped' and state['old_one']:
+            raise ob.OneError('ONE trả 422', 422)
+        if reason:
+            state['skipped'].append((one_id, reason))
         if state['fail_report']:
             raise ob.OneError('mạng', state['fail_report'])
         state['reports'].append((one_id, result))
@@ -242,12 +247,81 @@ def test_duong_bao_phan_ung_va_one_ban_cu(monkeypatch):
 
 def test_compose_passes_every_one_setting():
     """Mọi biến TD_ONE_* trong deploy/env.example phải được compose truyền vào container api
-    (lỗi 15/12/2026: TD_ONE_QUYET_NHAC có trong .env nhưng container không thấy)."""
+    (lỗi 15/12/2026: có trong .env nhưng container không thấy)."""
     import pathlib
     import re
     root = pathlib.Path(__file__).resolve().parents[1] / 'deploy'
     keys = set(re.findall(r'^#?\s*(TD_ONE_[A-Z_]+)=', (root / 'env.example').read_text(), re.M))
     compose = (root / 'docker-compose.yml').read_text()
-    assert 'TD_ONE_QUYET_NHAC' in keys
+    assert 'TD_ONE_CHI_TIEU' in keys and 'TD_ONE_QUYET_NHAC' not in keys
     missing = [k for k in sorted(keys) if f'{k}: ${{{k}' not in compose]
     assert missing == []
+
+
+@pytest.mark.parametrize('status,days,sent', [('DA_GUI', 2, 0), ('DA_GUI', 8, 1), ('BO', 2, 1)])
+def test_app_da_nhan_khach_trong_7_ngay_thi_khong_gui_tin_one(db, one, status, days, sent):
+    """29/12/2026: việc của app đi trước, khách không nhận hai tin; ONE nhận lý do."""
+    from app.models import ZnsMessage
+    at = datetime.now(timezone.utc) - timedelta(days=days)
+    db.add(ZnsMessage(kind='HOI_THAM', customer_code='KTD-000001', phone='0912345678', status=status, tracking_id='td-x', created_at=at,
+                      sent_at=at if status == 'DA_GUI' else None))
+    db.commit()
+    one['items'] = [item()]
+    assert ob.run_once(db) == sent and len(one['zalo']) == sent
+    row = db.get(OneOutbox, ID1)
+    assert (row.result, row.error) == (('sent', '') if sent else ('no_chat', viec_one_giao.WHY['app_sent']))
+    assert one['reports'] == [(ID1, 'sent' if sent else 'skipped')] and one['skipped'] == ([] if sent else [(ID1, 'app_sent')])
+
+
+def test_tin_giao_dich_khong_chan_tin_one(db, one):
+    from app.models import ZnsMessage
+    db.add(ZnsMessage(kind='DON_HANG', customer_code='KTD-000001', phone='0912345678', status='DA_GUI', tracking_id='td-dh',
+                      sent_at=datetime.now(timezone.utc)))
+    db.commit()
+    one['items'] = [item()]
+    assert ob.run_once(db) == 1
+
+
+def test_hop_thu_gan_nhan_one_giao(client, db, one):
+    from app.models import User
+    from app.security import hash_password
+    from conftest import PASSWORD
+    from test_tk_tai_khoan import web_login
+    one['items'] = [item()]
+    assert ob.run_once(db) == 1
+    chat = db.query(ZaloChat).filter_by(chat_id='kh-1').one()
+    db.add(ZaloMessage(chat_pk=chat.id, zalo_message_id='tay-1', direction='OUT', kind='text', text='Tin nhân viên', status='DA_GUI',
+                       message_at=datetime.now(timezone.utc)))
+    db.commit()
+    boss = User(username='giamdoc', full_name='Giám đốc', password_hash=hash_password(PASSWORD), roles=['director'])
+    db.add(boss)
+    db.commit()
+    web_login(client, boss)
+    for path in ('/zalo/hop-thu', '/zalo/tin-nhan'):
+        html = client.get(f'{path}?chat={chat.id}').text
+        assert 'Tin nhân viên' in html and html.count('ONE giao</span>') == 1, path
+
+
+@pytest.mark.parametrize('via', ['zns_dot', 'zns_dang', 'nhan_vien'])
+def test_moi_kieu_tin_cham_soc_cua_app_deu_chan_tin_one(db, one, via):
+    """Ba nhánh của care_sent: đợt ZNS nhắc mực, tin đang gửi dở, tin nhân viên gửi (kể cả Zalo cá nhân)."""
+    from app.models import CustomerMessage, User, ZnsBatch, ZnsMessage
+    from app.security import hash_password
+    now = datetime.now(timezone.utc)
+    user = User(username='nv', full_name='Nhân viên', password_hash=hash_password('mat-khau-thu-1'), roles=['finance'])
+    db.add(user)
+    db.flush()
+    if via == 'nhan_vien':
+        db.add(CustomerMessage(number='TG-1', kind='NHAC_NO', customer_code='KTD-000001', facts={}, draft_text='x', text='x',
+                               created_by=user.id, status='DA_GUI', sent_via='CA_NHAN', decided_by=user.id, decided_at=now))
+    elif via == 'zns_dang':
+        db.add(ZnsMessage(kind='HOI_THAM', customer_code='KTD-000001', phone='0912345678', status='DANG', tracking_id='td-d'))
+    else:
+        batch = ZnsBatch(kind='NHAC_MUC', template_id='1', created_by=user.id)
+        db.add(batch)
+        db.flush()
+        db.add(ZnsMessage(batch_id=batch.id, customer_code='KTD-000001', phone='0912345678', status='DA_GUI', tracking_id='td-m', sent_at=now))
+    db.commit()
+    one['items'] = [item()]
+    assert ob.run_once(db) == 0 and one['zalo'] == []
+    assert db.get(OneOutbox, ID1).error == viec_one_giao.WHY['app_sent']

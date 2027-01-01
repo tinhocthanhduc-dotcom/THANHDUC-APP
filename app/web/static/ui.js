@@ -286,6 +286,14 @@
       var t = event.changedTouches[0];
       if (!t || box.contains(event.target) || (drag && drag.id === 't' + t.identifier)) return;
       if (!box.offsetParent) return;  // thanh đang ẩn (vd. trong mục đóng)
+      // Lỗi TUẤN 30/12 (DV-26-00297, iPhone): ô "Mua gì / chi cho việc gì" trong khung Việc khác › Chi phí phát sinh
+      // chạm vào không gõ được. Khung Việc khác phủ kín màn hình, che thanh vuốt; khi bàn phím đang mở (vừa gõ Số tiền),
+      // Safari tính chỗ của thanh vuốt (khung cố định) lệch lên giữa màn hình, trùng ô Mua gì, nên đoạn trên chặn mất
+      // cú chạm: ô không nhận con trỏ, bấm Lưu thì báo thiếu "Mua gì". Nay không giành chạm khi ngón đặt trong khung
+      // phủ (Việc khác, hộp thoại) hoặc khi đang gõ phím: lúc đó thanh vuốt bị che/nằm dưới bàn phím, không vuốt được.
+      if (event.target.closest && event.target.closest('.tho-other[open], dialog[open]')) return;
+      var focused = document.activeElement;
+      if (focused && (focused.isContentEditable || (focused.matches && focused.matches('textarea, input:not([type=radio]):not([type=checkbox]):not([type=file]):not([type=button]):not([type=submit]):not([type=hidden])')))) return;
       var r = box.getBoundingClientRect();
       if (t.clientX < r.left || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom) return;
       if (event.cancelable) event.preventDefault();  // không để phần tử phía sau nhận bấm
@@ -620,3 +628,37 @@
   document.addEventListener('input', function (event) { var fold = event.target.closest && event.target.closest('[data-report-fold]'); if (fold) reportSummary(fold); });
   window.addEventListener('load', allSummaries);  // sau khi nháp thợ được khôi phục
 })();
+
+// Lý do bấm một chạm (TUẤN duyệt 29/12/2026): nút trong [data-reason-chips] điền ô lý do của khung [data-reason-box]; "Khác…" để trống cho người dùng gõ.
+document.addEventListener('click', function (event) {
+  var chip = event.target.closest && event.target.closest('[data-reason-chips] [data-reason]');
+  if (!chip) return;
+  event.preventDefault();
+  var box = chip.closest('[data-reason-box]'), area = box && box.querySelector('textarea');
+  if (!area) return;
+  area.value = chip.dataset.reason;
+  area.dispatchEvent(new Event('input', { bubbles: true }));
+  chip.parentNode.querySelectorAll('.chip').forEach(function (b) { b.classList.toggle('on', b === chip); });
+  if (!chip.dataset.reason) area.focus();
+});
+
+// Nguồn khách một chạm trên đơn bán (TUẤN duyệt 29/12/2026): nút [data-lead-set] ghi vào ô ẩn lead_source của form đơn; bấm lại nút đang chọn để bỏ.
+document.addEventListener('click', function (event) {
+  var chip = event.target.closest && event.target.closest('[data-lead-set]');
+  if (!chip) return;
+  var box = document.querySelector('form[data-order-form] [data-lead-pick]'), input = box && box.querySelector('[name=lead_source]');
+  if (!input) return;
+  event.preventDefault();
+  input.value = input.value === chip.dataset.leadSet ? '' : chip.dataset.leadSet;
+  document.querySelectorAll('[data-lead-set]').forEach(function (b) { b.classList.toggle('on', b.dataset.leadSet === input.value); });
+  if (window.tdLeadState) window.tdLeadState();
+});
+// Lưu thành khách hàng (đơn Khách lẻ): chọn khách có sẵn từ ô tìm.
+document.addEventListener('click', function (event) {
+  var b = event.target.closest && event.target.closest('[data-walk-in-assign] [data-order-pick]');
+  if (!b) return;
+  var box = b.closest('[data-walk-in-assign]');
+  box.querySelector('input[name=customer_code]').value = b.dataset.orderPick;
+  box.querySelector('[data-walk-in-name]').textContent = 'Chuyển sang: ' + b.dataset.orderPick + ' · ' + b.dataset.name;
+  box.querySelector('.walk-in-options').replaceChildren();
+});

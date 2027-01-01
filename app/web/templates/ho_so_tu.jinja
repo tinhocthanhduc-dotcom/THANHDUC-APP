@@ -1,0 +1,13 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}{{ folder.code }} {{ folder.name }}{% endblock %}
+{% block main %}<div class="page-wide hs-page">
+{# Một tủ hồ sơ (TUẤN duyệt mẫu 29/12/2026): tab trạng thái có số, tìm không dấu, lọc năm, 25 dòng/trang. #}
+<nav class="hs-crumb" aria-label="Vị trí"><a href="/ho-so-cong-ty">Tủ hồ sơ</a> › {{ folder.code }} {{ folder.name }}</nav>
+{% call ui.page_head(folder.code ~ ' · ' ~ folder.name, sub=who, back='/ho-so-cong-ty') %}{% if can_write %}<a class="btn btn-new" href="/ho-so-cong-ty/{{ folder.code }}/them">+ Thêm hồ sơ</a>{% endif %}{% endcall %}
+{{ ui.list_tabs(tabs) }}
+{% call ui.list_bar('/ho-so-cong-ty/' ~ folder.code, q, 'Tìm tên, số hiệu, đối tác, tag (không dấu)…', 1 if year else 0) %}{% if tab != 'dang-dung' %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+<label>Năm<select name="nam"><option value="">Tất cả</option>{% for y in year_links[1:] %}<option value="{{ y.label }}"{% if y.on %} selected{% endif %}>{{ y.label }}</option>{% endfor %}</select></label>{% endcall %}
+{% if rows %}{% with show_folder=false %}{% include 'ho_so_bang.jinja' %}{% endwith %}
+{% else %}{{ ui.empty('Không có hồ sơ nào khớp.' if q or year else 'Tủ này chưa có hồ sơ ở mục này.', ('/ho-so-cong-ty/' ~ folder.code ~ '/them') if can_write and tab == 'dang-dung' and not q else '', '+ Thêm hồ sơ') }}{% endif %}
+{% call ui.list_foot(p, 'hồ sơ') %}{% if q %}{{ p.total }} hồ sơ khớp “{{ q }}”{% endif %}{% endcall %}
+</div>{% endblock %}

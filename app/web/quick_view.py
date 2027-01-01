@@ -228,7 +228,7 @@ def order(session, user, ident, path):
                 kv=kv, lines=lines, more=more, line_head='Hàng', amt_head='Thành tiền', money=money_rows, money_note=note,
                 who=nxt['who'], next=nxt['title'], links=[x for x in links if x], full_url=_full(user, path), confirm_url=confirm,
                 # Phiếu xuất kho bán hàng (10/11/2026): đơn đã chốt trở đi.
-                print_url=_full(user, path + '/xuat-kho/in') if o.status not in ('NHAP', 'DA_HUY') else None, print_label='In phiếu xuất kho')
+                print_url=_full(user, path + '/xuat-kho/in') if o.status not in ('NHAP', 'DA_HUY') else None, print_label='In phiếu bán hàng')
 
 
 def quote(session, user, ident, path):

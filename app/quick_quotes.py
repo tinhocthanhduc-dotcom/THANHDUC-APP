@@ -13,6 +13,7 @@ hạng mục ngoài bảng giá; tin ghi khoảng hoặc từng cấp + link /hg
 Bản 3 đợt 1 (TUẤN duyệt mẫu 22/12/2026): sửa từng dòng (tên in, mô tả, bảo hành, thứ tự, bỏ dòng), phụ phí/phí kiểm tra
 sửa tên, giá (giám đốc) hoặc bỏ; ghi chú in trên báo giá; tin Zalo đã sửa tay giữ nguyên khi mở Sửa phiếu.
 """
+import re
 import secrets
 from datetime import datetime, timedelta
 
@@ -775,8 +776,13 @@ def _merge_template(data: dict | None, legacy: bool = False) -> dict:
     return t
 
 
+def _with_rate(text: str, rate: int) -> str:
+    """Số % ngay sau chữ GTGT/VAT trong mẫu đã lưu theo thuế suất hiện tại ("thuế GTGT 8%" → "thuế GTGT 10%")."""
+    return re.sub(r'\b(GTGT|VAT)(\s*:?\s*)\d+\s*%', rf'\g<1>\g<2>{rate}%', text, flags=re.I)
+
+
 def template(session: Session) -> dict:
-    """Mẫu đang dùng (mẫu giám đốc đã lưu, thiếu ô nào lấy mẫu gốc). Phiếu lưu/sửa chụp lại mẫu này."""
+    """Mẫu đang dùng (mẫu giám đốc đã lưu, thiếu ô nào lấy mẫu gốc). Phiếu lưu/sửa chụp lại mẫu này cùng lúc với thuế suất."""
     import json
     from .models import QuoteTerm
     row = session.get(QuoteTerm, TEMPLATE_KEY)
@@ -784,7 +790,10 @@ def template(session: Session) -> dict:
         data = json.loads(row.text) if row and row.text else {}
     except ValueError:
         data = {}
-    return _merge_template(data if isinstance(data, dict) else {})
+    t = _merge_template(data if isinstance(data, dict) else {})
+    rate = vat_now(session)
+    return dict(t, subtitle=_with_rate(t['subtitle'], rate), table_note=_with_rate(t['table_note'], rate),
+                terms=[_with_rate(x, rate) for x in t['terms']], levels={k: _with_rate(v, rate) for k, v in t['levels'].items()})
 
 
 def row_template(row: QuickQuote) -> dict:

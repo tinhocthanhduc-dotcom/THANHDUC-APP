@@ -19,6 +19,7 @@ from .security import has_role
 
 ACTION = 'sales_order.below_cost'
 REASON_REQUIRED = 'DUOI_GIA_VON_CAN_LY_DO'
+WHOLESALE_REASON = 'Khách sỉ'
 TZ = ZoneInfo('Asia/Ho_Chi_Minh')
 
 
@@ -68,9 +69,11 @@ def line_margins(session, row):
         net = _net(row, line)
         total_cost = Decimal(cost) * Decimal(line.qty)
         margin = int((net - total_cost).to_integral_value())
+        # Dòng tặng kèm: giá vốn vẫn trừ vào lãi của phiếu, nhưng không tính là "bán dưới giá vốn" cần lý do.
+        gift = bool(getattr(line, 'is_gift', False))
         out.append(dict(line_no=line.line_no, product_code=line.product_code, description=line.description,
                         qty=line.qty, net=int(net.to_integral_value()), cost=int(total_cost.to_integral_value()),
-                        margin=margin, below=net < total_cost))
+                        margin=margin, below=net < total_cost and not gift, gift=gift))
     return out
 
 
@@ -89,6 +92,12 @@ def check_confirm(session, user, order, reason=''):
     if not below:
         return ''
     reason = (reason or '').strip()[:500]
+    if not reason:
+        # Khách sỉ (giám đốc đã tích trên khách): tự ghi lý do, nhân viên không phải gõ; nhật ký vẫn ghi để giám đốc xem lại.
+        from .models import Customer
+        customer = session.get(Customer, order.customer_code)
+        if customer is not None and customer.is_wholesale:
+            reason = WHOLESALE_REASON
     if not reason and not has_role(user, 'director'):
         first = below[0]
         raise BusinessError(REASON_REQUIRED, f"Dòng {first['line_no']} ({first['product_code']}) bán dưới giá vốn. Ghi lý do để chốt đơn.", status=409)

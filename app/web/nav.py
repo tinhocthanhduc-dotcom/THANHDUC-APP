@@ -60,6 +60,10 @@ GROUPS = (
         # Zalo OA + ZNS (TUẤN 11/12/2026): kinh doanh lập đợt tin, giám đốc duyệt; cài đặt OA chỉ giám đốc.
         {'label': 'Tin ZNS khách', 'href': '/zalo-oa/dot', 'prefixes': ('/zalo-oa/dot',), 'roles': ('sales', 'director')},
         {'label': 'Zalo OA', 'href': '/zalo-oa', 'prefixes': ('/zalo-oa',), 'roles': ('director',), 'hidden': True, 'highlight': '/zalo-oa/dot'},
+        # Khách gửi form trên website (TUẤN 30/12/2026): app tự đọc, giao kinh doanh trả lời; giám đốc xem cả đội và nối web.
+        {'label': 'Khách web', 'href': '/khach-web', 'prefixes': ('/khach-web',), 'roles': ('sales', 'director')},
+        # Việc ONE giao (TUẤN 29/12/2026): việc giám đốc duyệt bên ONE, tách khỏi phần app tự làm; công tắc nhận và trần riêng.
+        {'label': 'Việc ONE giao', 'href': '/viec-one-giao', 'prefixes': ('/viec-one-giao',), 'roles': ('director',)},
         {'label': 'Đơn nháp từ Zalo', 'href': '/don-nhap-zalo', 'prefixes': ('/don-nhap-zalo',), 'roles': ('sales',), 'hidden': True, 'highlight': '/hop-zalo'},
         # Trợ lý Zalo đợt 4 (TUẤN duyệt mẫu 06/11/2026): tin soạn sẵn gửi khách (nhắc nợ, báo giá, hỏi thăm sau sửa).
         {'label': 'Tin gửi khách', 'href': '/tin-gui-khach', 'prefixes': ('/tin-gui-khach',), 'roles': ('sales', 'finance', 'dispatcher'), 'hidden': True, 'highlight': '/hop-zalo'},
@@ -158,6 +162,10 @@ ACCOUNT_GROUPS = (
         {'label': 'Ngày lễ', 'href': '/cham-cong/ngay-le', 'prefixes': ('/cham-cong/ngay-le',), 'roles': ('director',)},
         {'label': 'Tài khoản nhân viên', 'href': '/tai-khoan', 'prefixes': ('/tai-khoan',), 'roles': ('admin',)},
         {'label': 'Hạn mức duyệt', 'href': '/han-muc-duyet', 'prefixes': ('/han-muc-duyet',), 'roles': ('director',)},
+        # Tủ hồ sơ công ty (TUẤN duyệt thiết kế 29/12/2026): mọi vai vào được, quyền từng tủ/hồ sơ ở app/company_docs.py.
+        # Menu nằm ở quantri (nhóm Hồ sơ, app/web/sites.py); trang chính chỉ có lối tắt tủ 09 ở Cá nhân (PERSONAL).
+        {'label': 'Tủ hồ sơ', 'href': '/ho-so-cong-ty', 'prefixes': ('/ho-so-cong-ty',),
+         'roles': ('sales','reception','dispatcher','warehouse','technician','finance','director','admin'), 'hidden': True},
         # C2 Sổ quy tắc (TUẤN duyệt mẫu 09/12/2026): giám đốc xem mọi luật đang chạy; nhân viên xem Quy tắc của tôi.
         {'label': 'Sổ quy tắc', 'href': '/so-quy-tac', 'prefixes': ('/so-quy-tac',), 'roles': ('director',)},
         {'label': 'Đội AI', 'href': '/doi-ai', 'prefixes': ('/doi-ai',), 'roles': ('director',)},
@@ -229,7 +237,8 @@ PERSONAL = (('/cham-cong','Chấm công','Vào ca, ra ca, xin nghỉ hoặc bổ
             ('/tam-ung','Tạm ứng','Xin tạm ứng và xem khoản đã chi.'),
             ('/kpi','KPI của tôi','Chỉ số tháng này, tạm tính.'),
             ('/hoa-hong','Hoa hồng của tôi','Hoa hồng theo quy tắc của vị trí.'),
-            ('/quy-tac-cua-toi','Quy tắc của tôi','Luật đang áp dụng cho công việc của bạn.'))
+            ('/quy-tac-cua-toi','Quy tắc của tôi','Luật đang áp dụng cho công việc của bạn.'),
+            ('/ho-so-cong-ty/09','Thông báo – Biểu mẫu','Quy định, thông báo và biểu mẫu chung của công ty.'))
 
 
 def allowed(user, path, query=None):
@@ -326,6 +335,8 @@ NAV_ICONS = {k: _NAV_ICON.format(v) for k, v in {
     '/bao-cao/lai-rong': 'M12 2v20M17 6H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6',
     'Thiết lập': 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
     'Hệ thống': 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',
+    'Hồ sơ': 'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z',
+    '/ho-so-cong-ty': 'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z',
     '/dang-web': 'M12 2a10 10 0 100 20 10 10 0 000-20zM2 12h20M12 2a15 15 0 010 20M12 2a15 15 0 000 20',
     # Menu Zalo (zalo.quanlythanhduc.com, TUẤN duyệt 19/11/2026).
     '/zalo/hop-thu': 'M21 12a8 8 0 01-11.5 7.2L4 21l1.8-5.5A8 8 0 1121 12z',
@@ -337,6 +348,8 @@ NAV_ICONS = {k: _NAV_ICON.format(v) for k, v in {
     '/zalo/bao-cao-sang': 'M4 4h16v12H5.2L4 17.2zM8 8h8M8 12h5',
     '/zalo-oa/tu-gui': 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
     '/zalo-oa/dot': 'M4 6h16M4 12h16M4 18h10',
+    '/khach-web': 'M3 5h18v14H3zM3 9h18M7 13h6M7 16h4',
+    '/viec-one-giao': 'M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2h9',
     '/zalo-oa/nhat-ky': 'M12 8v4l3 2M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
     '/zalo-oa': 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1',
 }.items()}

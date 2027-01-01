@@ -1,0 +1,61 @@
+{% extends 'base.jinja' %}{% import '_ui.jinja' as ui %}
+{% block title %}{{ doc.title }}{% endblock %}
+{% block main %}<div class="page-wide doc-view hs-page">
+{# Xem hồ sơ (TUẤN duyệt mẫu 29/12/2026): trái thông tin + tệp + ai đã xem (chỉ GĐ); phải bản PDF/ảnh xem ngay; Bước tiếp. #}
+{% set da = request.query_params.get('da', '') %}
+{% if da %}{{ ui.toast({'them': 'Đã lưu hồ sơ.', 'sua': 'Đã lưu thông tin.', 'tep': 'Đã tải tệp lên.', 'ky': 'Đã lưu bản đã ký thành bản mới.', 'luu-tru': 'Đã chuyển hồ sơ sang Lưu trữ.', 'mo-lai': 'Đã mở lại hồ sơ.'}.get(da, ''), 'ok') }}{% endif %}
+<nav class="hs-crumb" aria-label="Vị trí"><a href="/ho-so-cong-ty">Tủ hồ sơ</a> › <a href="/ho-so-cong-ty/{{ folder.code }}">{{ folder.code }} {{ folder.name }}</a> › {{ doc.title }}</nav>
+{% call ui.page_head(doc.title, back='/ho-so-cong-ty/' ~ folder.code, badge_label='Đang dùng' if doc.status == 'DANG_DUNG' else 'Lưu trữ', badge_tone='xong' if doc.status == 'DANG_DUNG' else 'nhap') %}{% if note %}{{ ui.badge(note, tone) }}{% endif %}{% endcall %}
+{% if error %}<p class="alert bad" role="alert" data-error-code="{{ error_code }}">{{ error }}</p>{% endif %}
+<div class="hs-view">
+<div class="hs-left">
+<section class="card doc-card"><dl class="doc-kv">
+{% if doc.doc_code %}<dt>Số hiệu</dt><dd>{{ doc.doc_code }}</dd>{% endif %}
+<dt>Tủ</dt><dd>{{ folder.code }} · {{ folder.name }}</dd>
+{% if doc.partner_name %}<dt>Đối tác</dt><dd>{{ doc.partner_name }}</dd>{% endif %}
+<dt>Ngày ký</dt><dd>{{ doc.issued_date|vn_date if doc.issued_date else '—' }}</dd>
+<dt>Hết hạn</dt><dd>{% if doc.expiry_date %}{{ doc.expiry_date|vn_date }} · nhắc trước {{ doc.remind_before_days }} ngày{% else %}Không có hạn{% endif %}</dd>
+{% if doc.tags %}<dt>Tag</dt><dd>{{ doc.tags }}</dd>{% endif %}
+<dt>Bảo mật</dt><dd>{{ access }}{% if doc.access_override == 'inherit' %} ({{ who }}){% endif %}</dd>
+{% if doc.note %}<dt>Ghi chú</dt><dd class="hs-note">{{ doc.note }}</dd>{% endif %}
+<dt>Người tạo</dt><dd>{{ names.get(doc.created_by, '') }} · {{ doc.created_at|vn_date }}</dd>
+{% if doc.status == 'LUU_TRU' %}<dt>Lưu trữ</dt><dd>{{ names.get(doc.archived_by, '') }} · {{ doc.archived_at|vn_date }} · {{ doc.archive_reason }}</dd>{% endif %}
+</dl></section>
+<section class="card doc-card" aria-label="Tệp"><h2 class="doc-h">Tệp</h2>
+{% if current %}<ul class="hs-files">{% for f in current %}<li data-file="{{ f.id }}"><span class="hs-kind">{{ kind_of(f) }}</span><span class="hs-fname"><b>{{ f.original_name }}{% if signed[f.id] %} <span class="badge b-xong" data-signed>Đã ký số</span>{% elif f.file_role == 'preview_pdf' and f.mime_type == 'application/pdf' %} <span class="badge b-cho">Chưa ký số</span>{% endif %}</b><span class="lt-sub">{{ roles[f.file_role] }}{% if f.file_version > 1 %} · bản {{ f.file_version }}{% endif %} · {{ size_text(f.size_bytes) }}</span></span>
+<span class="hs-facts">{% if f.mime_type in ('application/pdf','image/jpeg','image/png','image/webp') %}<a class="btn btn-ghost" href="/ho-so-cong-ty/file/{{ f.id }}" target="_blank" rel="noopener">Xem</a>{% endif %}<a class="btn btn-ghost" href="/ho-so-cong-ty/file/{{ f.id }}?tai=1">Tải về</a></span></li>{% endfor %}</ul>
+{% else %}<p class="hint">Chưa có tệp nào.</p>{% endif %}
+{% if can_write and doc.status == 'DANG_DUNG' %}<form class="hs-drop" method="post" action="/ho-so-cong-ty/ho-so/{{ doc.id }}/tep" enctype="multipart/form-data" data-hs-drop><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="ky" value="1">
+<label class="hs-drop-box"><input type="file" name="preview_pdf" accept=".pdf,application/pdf" class="sr-only" data-hs-drop-input><b data-hs-drop-text>Kéo thả hoặc bấm để tải bản đã ký</b><span class="hint">PDF · tối đa {{ max_mb }} MB · thay bản để xem, bản cũ vẫn giữ</span></label>
+<noscript><button class="btn btn-ok">Tải lên</button></noscript></form>
+<script>(()=>{const f=document.querySelector('[data-hs-drop]');if(!f)return;const i=f.querySelector('[data-hs-drop-input]'),box=f.querySelector('.hs-drop-box'),t=f.querySelector('[data-hs-drop-text]');let sent=false;const go=()=>{if(sent||!i.files.length)return;sent=true;box.classList.add('busy');t.textContent='Đang tải lên '+i.files[0].name+'…';f.submit()};i.addEventListener('change',go);['dragenter','dragover'].forEach(e=>box.addEventListener(e,ev=>{ev.preventDefault();box.classList.add('on')}));['dragleave','drop'].forEach(e=>box.addEventListener(e,()=>box.classList.remove('on')));box.addEventListener('drop',ev=>{ev.preventDefault();if(ev.dataTransfer.files.length){i.files=ev.dataTransfer.files;go()}})})()</script>{% endif %}
+{% if old %}<details class="hs-old"><summary>Bản cũ · {{ old|length }}</summary><ul class="hs-files">{% for f in old %}<li data-file="{{ f.id }}"><span class="hs-kind">{{ kind_of(f) }}</span><span class="hs-fname">{{ f.original_name }}<span class="lt-sub">Bản cũ {{ f.file_version }} · {{ f.uploaded_at|vn_date }}</span></span><span class="hs-facts"><a class="btn btn-ghost" href="/ho-so-cong-ty/file/{{ f.id }}{{ '' if f.mime_type in ('application/pdf','image/jpeg','image/png','image/webp') else '?tai=1' }}" target="_blank" rel="noopener">Xem</a></span></li>{% endfor %}</ul></details>{% endif %}
+</section>
+{% if user and 'director' in user.roles %}<section class="card doc-card" aria-label="Ai đã xem"><h2 class="doc-h">Ai đã xem <span class="hint">· chỉ giám đốc thấy</span></h2>
+{% if log %}<ul class="hs-log">{% for a, name in log %}<li><span class="lt-sub">{{ a.at|vn_date }} {{ a.at|vn_time }}</span> {{ name or 'Hệ thống' }} · {{ 'xem' if a.action == 'company_doc.view' else 'tải' }} {{ (a.after or {}).get('name', '') }}</li>{% endfor %}</ul>{% else %}<p class="hint">Chưa ai mở tệp của hồ sơ này.</p>{% endif %}
+</section>{% endif %}
+</div>
+<section class="card hs-preview" aria-label="Bản xem">
+<div class="hs-preview-head"><b>{{ roles[preview.file_role] if preview else 'Bản PDF để xem' }}</b>{% if preview %}<a class="btn btn-ghost" href="/ho-so-cong-ty/file/{{ preview.id }}" target="_blank" rel="noopener">Mở toàn màn</a><a class="btn btn-ghost" href="/ho-so-cong-ty/file/{{ preview.id }}?tai=1">Tải về</a>{% endif %}</div>
+{% if preview and preview.mime_type == 'application/pdf' %}<iframe class="hs-frame" src="/ho-so-cong-ty/file/{{ preview.id }}" title="{{ preview.original_name }}"></iframe>
+{% elif preview %}<img class="hs-img" src="/ho-so-cong-ty/file/{{ preview.id }}" alt="{{ preview.original_name }}">
+{% else %}<p class="hint hs-nopreview">Chưa có bản PDF hoặc ảnh để xem ngay. {% if can_write and doc.status == 'DANG_DUNG' %}Tải bản PDF lên ở “Tải bản mới”.{% endif %}</p>{% endif %}
+</section>
+</div>
+{% if can_write %}{% call ui.next_box('Kế toán' if doc.status == 'DANG_DUNG' else 'Giám đốc / Kế toán', ('Gia hạn trước ' ~ (doc.expiry_date|vn_date)) if note else ('Hồ sơ đang lưu trữ' if doc.status == 'LUU_TRU' else ('Theo dõi hạn: ' ~ (doc.expiry_date|vn_date) if doc.expiry_date else 'Hồ sơ không có hạn, chỉ cần cập nhật khi có bản mới'))) %}
+{% if doc.status == 'DANG_DUNG' %}<a class="btn btn-ghost" href="/ho-so-cong-ty/ho-so/{{ doc.id }}/sua">Sửa thông tin</a>
+<details class="hs-act"><summary class="btn btn-new">Tải bản mới</summary>
+<form class="form card" method="post" action="/ho-so-cong-ty/ho-so/{{ doc.id }}/tep" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}">
+<label>Bản PDF để xem (bản cũ vẫn giữ)<input type="file" name="preview_pdf" accept=".pdf,.jpg,.jpeg,.png,.webp,image/*,application/pdf"></label>
+<label>Bản gốc Word/Excel<input type="file" name="source_doc" accept=".docx,.xlsx,.doc,.xls"></label>
+<label>Tệp kèm<input type="file" name="attachment" accept="{{ accept }}" multiple></label>
+<span class="hint">PDF, Word, Excel, ảnh hoặc ZIP · tối đa {{ max_mb }} MB/tệp</span>
+<button class="btn btn-ok">Tải lên</button></form></details>
+<details class="hs-act"><summary class="btn btn-danger">Lưu trữ</summary>
+<form class="form card" method="post" action="/ho-so-cong-ty/ho-so/{{ doc.id }}/luu-tru"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ doc.version }}">
+<label>Lý do lưu trữ<input name="reason" required maxlength="1000" placeholder="Vd: hết hiệu lực, đã có bản mới"></label>
+<span class="hint">Hồ sơ không bị xóa, vẫn xem ở tab Lưu trữ và mở lại được.</span>
+<button class="btn btn-danger">Chuyển sang Lưu trữ</button></form></details>
+{% else %}<form method="post" action="/ho-so-cong-ty/ho-so/{{ doc.id }}/mo-lai"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form_key" value="{{ form_key() }}"><input type="hidden" name="version" value="{{ doc.version }}"><button class="btn btn-ok">Mở lại hồ sơ</button></form>{% endif %}
+{% endcall %}{% endif %}
+</div>{% endblock %}

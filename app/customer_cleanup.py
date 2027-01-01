@@ -62,7 +62,7 @@ def _activity(session: Session, codes=None) -> dict:
 
 def _active_customers(session: Session) -> list[Customer]:
     return list(session.scalars(select(Customer).options(selectinload(Customer.phones))
-                                .where(Customer.status == 'DANG_DUNG', Customer.is_test.is_(False)).order_by(Customer.code)))
+                                .where(Customer.status == 'DANG_DUNG', Customer.is_test.is_(False), Customer.is_walk_in.is_(False)).order_by(Customer.code)))
 
 
 def duplicate_groups(session: Session) -> list[dict]:
@@ -246,7 +246,7 @@ def preview(session: Session, source_code: str, target_code: str) -> dict:
 LABELS = {'sales_orders': 'Đơn bán', 'service_tickets': 'Phiếu dịch vụ', 'quotes': 'Báo giá', 'equipment': 'Thiết bị',
           'customer_sites': 'Địa điểm', 'cash_docs': 'Phiếu thu chi', 'stock_docs': 'Phiếu kho', 'zalo_chats': 'Hộp Zalo',
           'customer_ink_calls': 'Lịch gọi mực', 'customer_messages': 'Tin gửi khách', 'customer_opening_debts': 'Nợ đầu kỳ',
-          'quick_quotes': 'Báo giá nhanh', 'repair_quote_groups': 'Báo giá gộp', 'contract_quotes': 'Báo giá hợp đồng',
+          'web_requests': 'Khách web', 'quick_quotes': 'Báo giá nhanh', 'repair_quote_groups': 'Báo giá gộp', 'contract_quotes': 'Báo giá hợp đồng',
           'zalo_ticket_drafts': 'Phiếu nháp Zalo', 'zalo_triage': 'Tin Zalo đã phân loại', 'zalo_agent_logs': 'Nhật ký trợ lý Zalo'}
 
 
@@ -256,6 +256,8 @@ def merge(session: Session, user: User, source_code: str, target_code: str, sour
         raise BusinessError('FORBIDDEN', 'Chỉ giám đốc được gộp khách.', status=403)
     info = preview(session, source_code, target_code)
     source, target = info['source'], info['target']
+    if source.is_walk_in or target.is_walk_in:
+        raise BusinessError('WALK_IN_LOCKED', 'Khách lẻ là bản ghi chung của hệ thống, không gộp được.', status=409)
     if source.version != source_version or target.version != target_version:
         raise BusinessError('VERSION_CONFLICT', 'Khách vừa được sửa, hãy tải lại trang rồi gộp.', status=409)
     if info['blocks']:

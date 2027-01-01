@@ -139,6 +139,10 @@ def _lines(session, lines, require_warehouse=False, *, price_includes_vat=False,
                 raise BusinessError('WAREHOUSE_REQUIRED', 'Dòng hàng phải chọn kho xuất.', {'line_no': i})
         elif line.product_code or line.warehouse_code:
             raise BusinessError('BAD_LINE', 'Dòng khác không có mã hàng hoặc kho.', {'line_no': i})
+        elif line.is_gift:
+            raise BusinessError('BAD_LINE', 'Tặng kèm chỉ dùng cho dòng hàng có mã.', {'line_no': i})
+    # Dòng tặng kèm luôn giá 0, dù form gửi số nào.
+    lines = [line.model_copy(update={'unit_price': 0}) if line.is_gift else line for line in lines]
     codes = sorted({line.warehouse_code for line in lines if line.kind == 'HANG' and line.warehouse_code})
     from .pending_liquidation import supply_query
     pool=supply_query().subquery()
@@ -151,9 +155,9 @@ def _lines(session, lines, require_warehouse=False, *, price_includes_vat=False,
             if not session.scalar(select(pool.c.qty).where(pool.c.warehouse_code==line.warehouse_code,pool.c.product_code==line.product_code,pool.c.qty>0)):
                 raise BusinessError('BAD_WAREHOUSE','Mã hàng không có hồ sơ Thanh lý còn chờ ở kho đã chọn.')
     # Dùng nguyên phần tính dòng B1 (_round/_money_limit, VAT, giá bán và kiểm mã hàng).
-    priced = quotes._lines(session, [QuoteLineIn(**line.model_dump(exclude={'kind', 'warehouse_code', 'serials'})) for line in lines],price_includes_vat,discount_amount)
+    priced = quotes._lines(session, [QuoteLineIn(**line.model_dump(exclude={'kind', 'warehouse_code', 'serials', 'is_gift'})) for line in lines],price_includes_vat,discount_amount)
     serials = _line_serials(session, lines)
-    return [SalesOrderLine(kind=source.kind, warehouse_code=source.warehouse_code, serials=serials[i],
+    return [SalesOrderLine(kind=source.kind, warehouse_code=source.warehouse_code, serials=serials[i], is_gift=source.is_gift,
                           **{field: getattr(line, field) for field in ('line_no', 'product_code', 'description', 'qty',
                              'unit', 'unit_price', 'vat_rate', 'amount', 'vat_amount')})
             for i, (source, line) in enumerate(zip(lines, priced))]
@@ -227,9 +231,55 @@ def _ship_to(session, user, order, body):
         order.delivery_site_id = body.delivery_site_id
 
 
+def sellers(session):
+    """Người có thể đứng tên Người bán: tài khoản chính đang dùng có vai trò kinh doanh hoặc giám đốc."""
+    from .models import User
+    from .nhan_vien_ao import SYSTEM_USERNAME
+    rows = session.scalars(select(User).where(User.active.is_(True), User.main_user_id.is_(None), User.username != SYSTEM_USERNAME)
+                           .order_by(User.full_name, User.id)).all()
+    return [u for u in rows if {'sales', 'director'} & set(u.roles or [])]
+
+
+def _seller(session, seller_id, fallback):
+    if seller_id is None or seller_id == fallback:
+        return fallback
+    if seller_id not in {u.id for u in sellers(session)}:
+        raise BusinessError('BAD_SELLER', 'Người bán phải là nhân viên kinh doanh hoặc giám đốc đang làm việc.')
+    return seller_id
+
+
+def seller_of(order):
+    return order.seller_id or order.created_by
+
+
+def set_seller(session: Session, user, order_id, version, seller_id):
+    """Đổi người bán sau khi chốt (TUẤN duyệt 29/12/2026): chỉ giám đốc, có nhật ký. Đơn nháp thì đổi ngay trên form."""
+    if not has_role(user, 'director'):
+        raise BusinessError('FORBIDDEN', 'Chỉ giám đốc được đổi người bán trên đơn đã chốt.', status=403)
+    with _transaction(session):
+        order = _load(session, order_id, lock=True)
+        _version(order, version)
+        if order.status == 'DA_HUY':
+            raise BusinessError('BAD_STATUS', 'Đơn đã hủy, không đổi người bán.', status=409)
+        new = _seller(session, seller_id, order.created_by)
+        if new == seller_of(order):
+            return order
+        from .models import User
+        before = snapshot(order)
+        old_name, new_name = (session.get(User, i).full_name for i in (seller_of(order), new))
+        order.seller_id = new
+        order.version += 1
+        _record(session, user, order, 'seller', before, f'Đổi người bán: {old_name} → {new_name}')
+    return order
+
+
 def _new(session, user, body, quote_id=None, action='create'):
     from .pending_liquidation import check_fulfillment
     check_fulfillment(session,body)
+    from . import walk_in
+    walk_in.check_terms(session,body)
+    if quote_id is not None:
+        walk_in.forbid(session,body.customer_code,'đơn từ báo giá')
     # Save-and-confirm must take the exclusive customer lock from the start;
     # upgrading two concurrent FOR SHARE locks later would deadlock.
     customer = quotes._customer(session, body.customer_code, for_update=body.payment_term=='CONG_NO')
@@ -237,7 +287,8 @@ def _new(session, user, body, quote_id=None, action='create'):
     order = SalesOrder(number=next_number(session, 'DB', _today()), customer_code=body.customer_code,
                        quote_id=quote_id, contact_name=body.contact_name, promised_date=body.promised_date,
                        delivery_address=customer.address if body.delivery_address is None else body.delivery_address,
-                       note=body.note, status='NHAP', cancel_reason='', created_by=user.id, lines=lines,
+                       note=body.note, status='NHAP', cancel_reason='', created_by=user.id,
+                       seller_id=_seller(session, getattr(body, 'seller_id', None), user.id), lines=lines,
                        price_includes_vat=body.price_includes_vat,discount_amount=body.discount_amount,
                        **quotes.lead_values(body, ORDER_LEAD_FIELDS))
     quotes._totals(order)
@@ -316,6 +367,8 @@ def update_in_tx(session: Session, user, order_id, body: SalesOrderUpdate):
             setattr(order, field, value)
     if 'promised_date' in body.model_fields_set:
         order.promised_date = body.promised_date
+    if body.seller_id is not None:
+        order.seller_id = _seller(session, body.seller_id, order.created_by)
     _ship_to(session, user, order, body)
     quotes.apply_lead(order, body, ORDER_LEAD_FIELDS)
     order.version += 1
@@ -323,12 +376,40 @@ def update_in_tx(session: Session, user, order_id, body: SalesOrderUpdate):
     _apply_terms(order,body,partial=True)
     from .pending_liquidation import check_fulfillment
     check_fulfillment(session,order)
+    from . import walk_in
+    walk_in.check_terms(session,order)
     from .sales_receipts import balance
     paid=balance(order)['paid']
     if paid > order.total:
         raise BusinessError('BELOW_PAID', 'Tổng đơn không được thấp hơn số tiền khách đã trả.', {'paid': paid, 'total': order.total}, status=409)
     _record(session, user, order, 'update_lines', before)
     return order
+
+
+def returning_codes(session, customer_codes) -> set:
+    """Trong các mã khách này, mã nào đã là khách cũ (dùng cho ô chọn khách)."""
+    from .models import ServiceTicket
+    codes = [c for c in customer_codes if c]
+    if not codes:
+        return set()
+    done = set(session.scalars(select(SalesOrder.customer_code).where(SalesOrder.customer_code.in_(codes), SalesOrder.delivered_at.is_not(None),
+                                                                     SalesOrder.status != 'DA_HUY').distinct()))
+    done |= set(session.scalars(select(ServiceTicket.customer_code).where(ServiceTicket.customer_code.in_(codes),
+                                                                         ServiceTicket.status.in_(('HOAN_THANH', 'DA_DONG'))).distinct()))
+    return done
+
+
+def returning_customer(session, customer_code, exclude_order_id=None) -> bool:
+    """Khách cũ: đã có đơn bán giao xong hoặc phiếu dịch vụ hoàn thành trước đơn này."""
+    from .models import ServiceTicket
+    stmt = select(SalesOrder.id).where(SalesOrder.customer_code == customer_code, SalesOrder.delivered_at.is_not(None),
+                                       SalesOrder.status != 'DA_HUY')
+    if exclude_order_id is not None:
+        stmt = stmt.where(SalesOrder.id != exclude_order_id)
+    if session.scalar(stmt.limit(1)) is not None:
+        return True
+    return session.scalar(select(ServiceTicket.id).where(ServiceTicket.customer_code == customer_code,
+                                                         ServiceTicket.status.in_(('HOAN_THANH', 'DA_DONG'))).limit(1)) is not None
 
 
 def confirm(session: Session, user, order_id, version, credit_override_reason='', below_cost_reason=''):
@@ -349,6 +430,8 @@ def confirm_in_tx(session, user, order_id, version, credit_override_reason='', b
         raise BusinessError('PROMISED_DATE_REQUIRED','Đơn Khách lấy sau phải có ngày hẹn lấy hàng trước khi chốt.')
     from .pending_liquidation import check_fulfillment
     check_fulfillment(session,order)
+    from . import walk_in
+    walk_in.check_confirm(session,order)
     _lines(session, [SalesOrderLineIn.model_validate(line, from_attributes=True) for line in order.lines], require_warehouse=True,
            price_includes_vat=order.price_includes_vat,discount_amount=order.discount_amount)
     stock_posting._lock_balances(session,{(l.warehouse_code,l.product_code) for l in order.lines if l.kind=='HANG'})
@@ -360,6 +443,9 @@ def confirm_in_tx(session, user, order_id, version, credit_override_reason='', b
     from . import below_cost
     below_cost.check_confirm(session,user,order,below_cost_reason)
     _apply_terms(order,order)
+    # Nguồn khách tự điền (TUẤN duyệt 29/12/2026): khách đã từng mua / sửa thì ghi Khách cũ, không hỏi.
+    if not order.lead_source and not walk_in.is_walk_in(session,order.customer_code) and returning_customer(session,order.customer_code,order.id):
+        order.lead_source='KHACH_CU'
     credit_note=_check_credit(session,user,order,credit_override_reason)
     order.status, order.receivable = 'DA_CHOT', 0
     order.confirmed_at, order.confirmed_by = datetime.now(UTC), user.id
@@ -592,7 +678,7 @@ def deliver_in_tx(session, user, order_id, version, lines=None, receiver_name=''
 def close_remaining(session, user, order_id, reason, version):
     with _transaction(session):
         order = _load(session,order_id,lock=True)
-        if not (has_role(user,'director') or (has_role(user,'sales') and order.created_by==user.id)):
+        if not (has_role(user,'director') or (has_role(user,'sales') and user.id in (order.created_by,order.seller_id))):
             raise BusinessError('FORBIDDEN','Chỉ người lập đơn hoặc giám đốc được đóng phần còn lại.',status=403)
         _version(order,version)
         _status(order,('GIAO_MOT_PHAN',))
@@ -763,6 +849,8 @@ def change_customer(session, user, order_id, version, customer_code):
         order.contact_name, order.delivery_address = '', customer.address or ''
         order.delivery_site_id, order.recipient_phone = None, ''
         order.credit_override_by, order.credit_override_reason = None, ''
+        from . import walk_in
+        walk_in.check_terms(session, order)
         order.version += 1
         _record(session, user, order, 'change_customer', before)
     return order
@@ -924,6 +1012,8 @@ def change_options(session,user,order_id,body):
         _apply_terms(order,body,partial=True)
         from .pending_liquidation import check_fulfillment
         check_fulfillment(session,order)
+        from . import walk_in
+        walk_in.check_terms(session,order)
         if was_tech and order.fulfillment!='THO_GIAO':
             _drop_technician(session,order)
         check_pickup_date(order)
@@ -967,6 +1057,88 @@ def counter_sale(session,user,order_id,body):
         sales_receipts.report_in_tx(session,user,order.id,body.model_copy(update={'version':order.version}))
         _record(session,user,order,'counter_sale',before)
     return order
+
+
+def deliver_now(session,user,order_id,body):
+    """Chốt và giao luôn (TUẤN duyệt 29/12/2026): khách quen lấy hàng tại quầy, ghi nợ.
+
+    Một giao dịch = chốt (kiểm hạn mức, giá vốn, giữ hàng) + giao đủ mọi dòng. Không lập báo thu:
+    tiền vẫn là công nợ, chỉ Báo thu sau này mới giảm nợ.
+    """
+    check_writer(user)
+    with _transaction(session):
+        order=_load(session,order_id,lock=True)
+        _version(order,body.version)
+        _status(order,('NHAP',))
+        if order.fulfillment!='TAI_QUAY' or order.payment_term!='CONG_NO':
+            raise BusinessError('BAD_DELIVER_NOW','Chốt và giao luôn chỉ dùng cho đơn tại quầy, ghi công nợ.',status=409)
+        if body.delivery_lines is not None:
+            quantities={p.order_line_no:p.qty for p in body.delivery_lines}
+            if len(quantities)!=len(body.delivery_lines) or set(quantities)!={l.line_no for l in order.lines} or any(quantities[l.line_no]!=l.qty for l in order.lines):
+                raise BusinessError('BAD_DELIVER_NOW','Chốt và giao luôn phải giao đủ các dòng; giao một phần dùng luồng thường.',status=409)
+        before=snapshot(order)
+        stamp=datetime.now(UTC)
+        day=stamp.astimezone(ZoneInfo('Asia/Ho_Chi_Minh')).date()
+        # Cùng thứ tự khóa với Bán tại quầy: GH, XL, PX trước khi chốt giữ tồn.
+        lock_counter(session,'GH',day)
+        if any(line.kind=='HANG' and session.get(Warehouse,line.warehouse_code).kind=='LOI' for line in order.lines):
+            lock_counter(session,'XL',day)
+        if any(line.kind=='HANG' for line in order.lines):
+            lock_counter(session,'PX',day)
+        confirm_in_tx(session,user,order.id,order.version,body.credit_override_reason,body.below_cost_reason)
+        deliver_in_tx(session,user,order.id,order.version,lines=body.delivery_lines,receiver_name=order.contact_name,_stamp=stamp)
+        _record(session,user,order,'deliver_now',before)
+    return order
+
+
+REORDER_PREFIX='Mua lại từ '
+
+
+def reorder(session, user, order_id):
+    """Mua lại (TUẤN duyệt 29/12/2026): đơn Nháp mới chép khách, giao nhận, thanh toán và dòng hàng từ đơn đã chốt/đã giao.
+
+    Giữ giá lần trước của khách (màn đơn nháp cảnh báo nếu giá bán hiện tại khác). Bỏ dòng mã hàng đã ngừng dùng.
+    Không chép ghi chú, báo giá, thợ giao hay phiếu dịch vụ. Đơn cũ giữ nguyên.
+    """
+    from .schemas import SalesOrderIn
+    check_writer(user)
+    with _transaction(session):
+        old = _load(session, order_id)
+        if old.status not in ('DA_CHOT', 'GIAO_MOT_PHAN', 'DA_GIAO'):
+            raise BusinessError('BAD_STATUS', 'Chỉ mua lại từ đơn bán đã chốt hoặc đã giao.', status=409)
+        from . import walk_in
+        walk_in.forbid(session, old.customer_code, 'Mua lại')
+        def usable(line):
+            if line.kind != 'HANG':
+                return True
+            product, wh = session.get(Product, line.product_code), session.get(Warehouse, line.warehouse_code) if line.warehouse_code else None
+            # Hàng thanh lý (kho lỗi) bán theo từng lô, không chép sang đơn mới.
+            return product is not None and product.active and (wh is None or (wh.active and wh.kind == 'KHO'))
+        kept = [line for line in old.lines if usable(line)]
+        if not kept:
+            raise BusinessError('EMPTY_REORDER', 'Các mã hàng của đơn cũ đã ngừng dùng nên không chép được dòng nào.', status=409)
+        body = SalesOrderIn(customer_code=old.customer_code, contact_name=old.contact_name, delivery_address=old.delivery_address,
+                            recipient_phone=old.recipient_phone,
+                            delivery_site_id=old.delivery_site_id if old.delivery_site and old.delivery_site.active else None,
+                            # Khách lấy sau cần ngày hẹn mới; đặt cọc cần số tiền mới: đơn chép về cách đơn giản nhất, sửa được trước khi chốt.
+                            fulfillment='TAI_QUAY' if old.fulfillment == 'KHACH_LAY_SAU' else old.fulfillment,
+                            payment_term='TRA_NGAY' if old.payment_term == 'DAT_COC' else old.payment_term, due_days=old.due_days,
+                            price_includes_vat=old.price_includes_vat, discount_amount=old.discount_amount if len(kept) == len(old.lines) else 0,
+                            **quotes.lead_values(old, ORDER_LEAD_FIELDS),
+                            lines=[SalesOrderLineIn.model_validate(line, from_attributes=True).model_copy(update={'serials': []}) for line in kept])
+        order = _new(session, user, body, action='copy')
+        audit.record(session, user, 'sales_order.copy_from', 'sales_order', str(order.id), None, snapshot(order), REORDER_PREFIX + old.number)
+    return order
+
+
+def reorder_source(session, order):
+    """Đơn nháp này chép từ đơn nào bằng Mua lại; None nếu không phải."""
+    from .models import AuditLog
+    reason = session.scalar(select(AuditLog.reason).where(AuditLog.action == 'sales_order.copy_from', AuditLog.entity == 'sales_order',
+                            AuditLog.entity_id == str(order.id)).order_by(AuditLog.id.desc()).limit(1))
+    if not reason or not reason.startswith(REORDER_PREFIX):
+        return None
+    return session.scalar(select(SalesOrder).where(SalesOrder.number == reason[len(REORDER_PREFIX):]))
 
 
 

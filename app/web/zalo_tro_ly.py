@@ -10,7 +10,7 @@ from .. import zalo_agent as agent
 from .. import zalo_bot
 from .. import zalo_doc_anh as doc_anh
 from .. import zalo_phieu_nhap as pn
-from .. import zalo_nhom, zalo_quyen
+from .. import nhom_don_hang, zalo_nhom, zalo_quyen
 from . import hubs
 from ..db import get_session
 from ..errors import BusinessError
@@ -53,7 +53,9 @@ def page(request: Request, tab: str = 'gan', ngay: str = '', trang: str = '', so
                   z2=agent.z2_status(session), ticket_waiting=pn.waiting(session),
                   image_kinds=doc_anh.KINDS, read_brief=lambda read: doc_anh.brief(read) if read else '',
                   matrix=zalo_quyen.matrix(session) if tab == 'quyen' else [], roles=zalo_quyen.ROLES,
-                  groups=zalo_nhom.groups(session) if tab == 'gan' else [])
+                  groups=zalo_nhom.groups(session) if tab == 'gan' else [],
+                  greeting=nhom_don_hang.greeting(nhom_don_hang._local(nhom_don_hang._now()).date()) if tab == 'gan' else '',
+                  feed_on=agent.get_settings().group_feed)
 
 
 @router.get('/zalo/tro-ly/anh/{log_id}')
@@ -89,6 +91,19 @@ def save_rights(form=Depends(checked_form), user: User = Depends(web_user), sess
 def save_groups(form=Depends(checked_form), user: User = Depends(web_user), session: Session = Depends(get_session)):
     """Đợt 3 (TUẤN duyệt 27/12/2026): nhóm nội bộ cho bot trả lời khi được @Trợ lý."""
     zalo_nhom.set_groups(session, user, form.getlist('chat_ids'))
+    return RedirectResponse('/zalo/tro-ly?tab=gan&luu=1', status_code=303)
+
+
+@router.post('/zalo/tro-ly/nhom-don')
+def save_feed_groups(form=Depends(checked_form), user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Nhóm Zalo chung nhận tin chào 07:30 + đơn chốt (TUẤN 28/12/2026). Nút Gửi thử gửi ngay tin chào hôm nay."""
+    if str(form.get('gui_thu') or '') == '1':
+        nhom_don_hang.send_test(session, user)
+        return RedirectResponse('/zalo/tro-ly?tab=gan&luu=1', status_code=303)
+    if str(form.get('gui_toi') or '') == '1':
+        nhom_don_hang.send_sample_to_me(session, user)
+        return RedirectResponse('/zalo/tro-ly?tab=gan&luu=1', status_code=303)
+    nhom_don_hang.set_groups(session, user, form.getlist('chat_ids'))
     return RedirectResponse('/zalo/tro-ly?tab=gan&luu=1', status_code=303)
 
 

@@ -16,6 +16,7 @@ from . import repair_inspection as ri
 from . import repair_quotes as rqs
 from .errors import BusinessError
 from .models import Customer, RepairInspection, RepairQuoteGroup, RepairQuoteVersion, ServiceTicket, User
+from .vat import text_label
 
 PREFIX = 'BGG'
 MAX_MACHINES = 30
@@ -81,7 +82,7 @@ def zalo_text(session: Session, g: RepairQuoteGroup, members: list[RepairQuoteVe
         serial = f' – {s["serial"]}' if s.get('serial') else ''
         out.append(f'{i}) {s["model"]}{serial} ({s["number"]}): {_m(s["chosen"]["total"])}đ')
     tot = _totals(snaps)
-    out.append(f'Tổng cộng đã gồm VAT 8%: {_m(tot["chosen"]["total"])}đ.')
+    out.append(f'Tổng cộng đã gồm {text_label(snaps)}: {_m(tot["chosen"]["total"])}đ.')
     if tot['pa2']:
         out.append(f'Nếu chọn linh kiện chính hãng (máy có): {_m(tot["pa2"])}đ.')
     if tot['pa1']:

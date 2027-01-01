@@ -1,0 +1,7 @@
+{# Người bán trên đơn (TUẤN duyệt 29/12/2026): mặc định người đang lập; lập hộ thì bấm tên người bán thật. #}
+{% macro pick(sellers, current, me) %}{% if sellers|length > 1 %}<div class="seller-pick" data-seller-pick>
+<p class="lead-pick-head"><b>Người bán</b> <span class="hint">Lập hộ thì bấm tên người bán thật. Hoa hồng và báo cáo tính cho người này.</span></p>
+<div class="seg seller-seg">{% for u in sellers %}<label><input type="radio" name="seller_id" value="{{ u.id }}"{% if u.id==current %} checked{% endif %}><span>{{ 'Tôi' if u.id==me else u.full_name }}</span></label>{% endfor %}</div>
+</div>{% endif %}{% endmacro %}
+
+{% macro kv(o, seller_name) %}{% if seller_name %}<dt>Người bán</dt><dd data-seller-name>{{ seller_name }}{% if o.seller_id and o.seller_id!=o.created_by %} <span class="tag-gift">lập hộ</span>{% endif %}</dd>{% endif %}{% endmacro %}

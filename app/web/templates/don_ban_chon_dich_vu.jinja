@@ -1,0 +1,1 @@
+{% for row in rows %}<button type="button" data-svc-pick data-name="{{ row.name }}" data-unit="{{ row.unit }}" data-price="{{ row.price }}">{{ row.name }} · {{ row.price|money }} đồng/{{ row.unit }}</button>{% else %}<p class="hint">Bảng giá chưa có dịch vụ một giá phù hợp, gõ tay tên và giá.</p>{% endfor %}

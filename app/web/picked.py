@@ -2,7 +2,7 @@
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 from sqlalchemy import select
-from ..models import SalesOrder, SalesOrderLine
+from ..models import Customer, SalesOrder, SalesOrderLine
 from ..security import has_role
 
 
@@ -13,7 +13,9 @@ def customer_cards(session, user, customers):
     if customers and permitted:
         from ..sales_orders import credit_exposure
         exposure = credit_exposure(session, [c.code for c in customers])
-    return {c.code: dict(code=c.code, name=c.name, address=c.address,
+    from ..sales_orders import returning_codes
+    old = returning_codes(session, [c.code for c in customers])
+    return {c.code: dict(code=c.code, name=c.name, address=c.address, returning=c.code in old, walk_in=bool(c.is_walk_in),
         phone=' · '.join(p.phone for p in c.phones),
         contact=c.contacts[0].name if c.contacts else '',
         debt=exposure.get(c.code, {}).get('actual_debt', 0),
@@ -23,13 +25,21 @@ def customer_cards(session, user, customers):
         term='CONG_NO' if c.allow_debt else 'TRA_NGAY', due_days=c.due_days) for c in customers}
 
 
+def wholesale_prices(session, customer_code, products):
+    """Giá sỉ một mức (TUẤN duyệt 29/12/2026). Trả về (khách có phải khách sỉ, {mã: giá sỉ chưa VAT}); mã chưa có giá sỉ không nằm trong dict."""
+    customer = session.get(Customer, customer_code) if customer_code else None
+    if customer is None or not customer.is_wholesale:
+        return False, {}
+    return True, {p.code: int(p.wholesale_price) for p in products if p is not None and int(p.wholesale_price or 0) > 0}
+
+
 def last_prices(session, customer_code, products):
     codes = [p.code for p in products]
     if not customer_code or not codes:
         return {}
     # DISTINCT ON returns one row per visible product, ordered by actual confirmation.
     rows = session.execute(select(SalesOrderLine.product_code, SalesOrderLine.unit_price, SalesOrder.confirmed_at,
-                                  SalesOrder.price_includes_vat, SalesOrderLine.vat_rate)
+                                  SalesOrder.price_includes_vat, SalesOrderLine.vat_rate, SalesOrderLine.qty)
         .join(SalesOrder, SalesOrder.id == SalesOrderLine.order_id)
         .where(SalesOrder.customer_code == customer_code, SalesOrder.confirmed_at.is_not(None),
                SalesOrder.status.in_(['DA_CHOT', 'GIAO_MOT_PHAN', 'DA_GIAO']), SalesOrderLine.product_code.in_(codes))
@@ -37,9 +47,10 @@ def last_prices(session, customer_code, products):
         .order_by(SalesOrderLine.product_code, SalesOrder.confirmed_at.desc(), SalesOrder.id.desc(), SalesOrderLine.line_no.desc()))
     # Giá lần trước luôn trả về giá CHƯA VAT; đơn cũ nhập giá gồm VAT thì tách VAT ra.
     # Màn hình tự cộng lại VAT nếu chứng từ đang chọn "Đã gồm VAT".
-    return {code: dict(price=_ex_vat(price, rate) if inclusive else price,
+    # qty: số lượng lần mua gần nhất, để bảng soát trước khi chốt nhắc khi số lượng lệch nhiều.
+    return {code: dict(price=_ex_vat(price, rate) if inclusive else price, qty=int(qty),
                        date=stamp.astimezone(ZoneInfo('Asia/Ho_Chi_Minh')).strftime('%d/%m'))
-            for code, price, stamp, inclusive, rate in rows}
+            for code, price, stamp, inclusive, rate, qty in rows}
 
 
 def _ex_vat(price, rate):

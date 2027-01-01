@@ -14,9 +14,12 @@ services:
       - "127.0.0.1:8010:8000"
 
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    # Ghim cả số bản và mã sha256; nâng bản thì đổi cả hai.
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     restart: unless-stopped
-    command: tunnel --no-autoupdate run
+    # http2 thay QUIC mặc định: qua QUIC, tệp gửi lên >1 MB hay bị cắt giữa chừng
+    # (log "Incoming request ended abruptly", trình duyệt báo ERR_HTTP2_PROTOCOL_ERROR).
+    command: tunnel --no-autoupdate --protocol http2 run
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Đặt TUNNEL_TOKEN trong deploy/.env}
     depends_on:

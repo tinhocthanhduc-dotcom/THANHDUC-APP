@@ -49,6 +49,7 @@ def first_workday_of_week(session, day: date) -> bool:
 
 
 def build(session, user, today: date) -> dict:
+    from .tin_gui_khach import one_last_sent
     from .web.customer_debts import _rows
     with session.no_autoflush:
         finance_reports.check_reader(user)
@@ -56,7 +57,8 @@ def build(session, user, today: date) -> dict:
     old = sorted((r for r in rows if r['old']), key=lambda r: (-r['unpaid'], r['code']))
     # Quá hạn theo hạn trả của chứng từ (TUẤN 11/11/2026), cùng danh sách tab Quá hạn ở Công nợ khách hàng.
     items = [dict(name=r['name'], code=r['code'], amount=r['unpaid'], days=r['late'], phone=(r['phones'] or [''])[0],
-                  docs=[doc['number'] or doc['kind'] for doc in r['docs'] if doc['late']]) for r in old]
+                  docs=[doc['number'] or doc['kind'] for doc in r['docs'] if doc['late']],
+                  one=one_last_sent(session, r['code'])) for r in old]
     return dict(today=today, items=items, total=sum(i['amount'] for i in items),
                 oldest=max((i['days'] for i in items), default=0), pending=sum(r['pending'] for r in rows))
 
@@ -80,7 +82,9 @@ def render_text(d: dict, base_url: str = 'https://quanlythanhduc.com') -> str:
         docs = ', '.join(i['docs'][:DOCS]) + (f' +{len(i["docs"]) - DOCS}' if len(i['docs']) > DOCS else '')
         detail = ' · '.join(x for x in (f"quá {i['days']} ngày", i['phone'], docs) if x)
         lines = [f"{n}. {_cut(i['name'], 32)} – {_money(i['amount'])}", f"   {detail}"]
-        if i.get('code'):  # đợt 4 (Q10): mở thẳng màn soạn tin nhắc nợ cho khách này
+        if i.get('one'):  # khách vừa nhận tin ONE giao: không mời soạn thêm tin
+            lines.append(f"   ONE đã nhắn khách ngày {i['one'].astimezone(TZ):%d/%m}, chờ đủ 7 ngày")
+        elif i.get('code'):  # đợt 4 (Q10): mở thẳng màn soạn tin nhắc nợ cho khách này
             lines.append(f"   Soạn tin: {base_url}/tin-gui-khach/moi?loai=NHAC_NO&khach={quote(i['code'])}")
         more = len(d['items']) - n
         extra = [f'+{more} khách nữa, xem đủ trong app'] if more else []
@@ -108,11 +112,9 @@ def due(session, now: datetime) -> bool:
 
 
 def run_once(session, now=None, sender=None) -> int:
-    from . import dispatch_alerts, one_outbox, zalo_bot
+    from . import dispatch_alerts, zalo_bot
     s = get_settings()
     if not s.debt_reminder or not s.zalo_bot_token.strip():
-        return 0
-    if one_outbox.one_decides():  # ONE quyết khách nào được nhắc nợ (Thu nợ), app không gửi danh sách riêng.
         return 0
     now = now or dashboard._now()
     if not due(session, now):

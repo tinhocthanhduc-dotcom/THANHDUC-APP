@@ -1,4 +1,5 @@
 """Khách mang máy tới cửa hàng (TUẤN 26/10/2026): nhận và trả máy tại quầy, không qua thợ, tiền thành Báo thu."""
+import re
 import uuid
 from datetime import timedelta
 
@@ -130,8 +131,14 @@ def test_web_counter_flow_for_sales(client, db, shop):
     form = client.get('/quay-sua/nhan?customer_code=KTD-000001')
     assert form.status_code == 200 and 'QUAY-01' in form.text
     # TUẤN 05/11: khách chỉ có một máy cũng không chọn sẵn, quầy tự chọn đúng máy mang tới.
-    assert '<option value="QUAY-01" selected>' not in form.text
-    assert '<option value="QUAY-01" selected>' not in client.get('/quay-sua/chon-khach?customer_code=KTD-000001').text
+    # Mẫu quầy mới 31/12/2026: máy đã có là thẻ radio, không chọn sẵn; nút Máy đã có bật, Máy mới chưa bật.
+    frag = client.get('/quay-sua/chon-khach?customer_code=KTD-000001').text
+    for html in (form.text, frag):
+        radio = re.search(r'<input type="radio" name="serial" value="QUAY-01"[^>]*>', html).group(0)
+        assert 'checked' not in radio and 'disabled' not in radio and 'Máy đã có (1)' in html
+        assert re.search(r'name="create_machine" value=""\s+checked', html)
+        assert 'checked' not in re.search(r'name="create_machine" value="1"[^>]*>', html).group(0)
+    assert 'quay-nhan.js' in form.text and 'data-qm-checks' in form.text and 'novalidate' in form.text
     from test_web import csrf_of
     csrf = csrf_of(form.text)
     r = client.post('/quay-sua/nhan', data=dict(csrf=csrf, form_key=str(uuid.uuid4()), customer_code='KTD-000001', serial='QUAY-01', symptom='Kẹt giấy liên tục',

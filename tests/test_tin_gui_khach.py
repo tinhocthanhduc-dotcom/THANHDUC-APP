@@ -335,3 +335,57 @@ def test_hoi_tham_bi_chan_khi_khach_da_ngung_nhan(client, db, shop, zalo):
     r = client.post(f'/tin-gui-khach/{row.id}/gui-zalo', data=form(csrf, 30, row, noi_dung=row.text))
     assert r.status_code == 409 and 'ngừng nhận tin' in r.text
     assert zalo['sent'] == [] and fresh(db, row.id).status == 'CHO'
+
+
+def one_sent(db, days, result='sent', code='KTD-000001', one_id='11111111-1111-4111-8111-111111111111'):
+    from app.models import OneOutbox
+    db.add(OneOutbox(one_id=one_id, customer_code=code, kind='collect.remind1', result=result,
+                     created_at=datetime.now(timezone.utc) - timedelta(days=days)))
+    db.commit()
+
+
+@pytest.mark.parametrize('days,result,blocked', [(1, 'sent', True), (1, '', True), (8, 'sent', False), (1, 'no_chat', False)])
+def test_one_vua_nhan_thi_nhan_vien_chua_nhac_no(db, shop, days, result, blocked):
+    """29/12/2026: khách không nhận hai tin trong 7 ngày, tin ONE giao cũng tính."""
+    from app.errors import BusinessError
+    one_sent(db, days, result)
+    if not blocked:
+        assert tg.create(db, shop['finance'], 'NHAC_NO', customer_code='KTD-000001').status == 'CHO'
+        return
+    with pytest.raises(BusinessError) as e:
+        tg.create(db, shop['finance'], 'NHAC_NO', customer_code='KTD-000001')
+    assert e.value.code == 'TOO_SOON' and 'ONE giao' in e.value.message
+    assert tg.create(db, shop['director'], 'NHAC_NO', customer_code='KTD-000001').status == 'CHO'   # giám đốc vượt được
+
+
+def test_one_vua_nhan_thi_chua_hoi_tham_nhung_van_bao_gia(db, shop):
+    from app.errors import BusinessError
+    t = finished_ticket(db, shop['dispatcher'], shop['technician'])
+    one_sent(db, 1, code=t.customer_code)
+    with pytest.raises(BusinessError) as e:
+        tg.create(db, shop['dispatcher'], 'HOI_THAM', ref_id=t.id)
+    assert e.value.code == 'TOO_SOON'
+    tg.check_one_gap(db, shop['sales'], 'BAO_GIA', t.customer_code)                                  # tin giao dịch không chặn
+
+
+def test_one_nhan_sau_khi_soan_thi_chan_luc_gui(client, db, shop, zalo):
+    from app.errors import BusinessError
+    customer_chat(db)
+    row = tg.create(db, shop['finance'], 'NHAC_NO', customer_code='KTD-000001')
+    one_sent(db, 0)
+    with pytest.raises(BusinessError) as e:
+        tg.send_bot(db, shop['finance'], row.id, row.version, row.text)
+    assert e.value.code == 'TOO_SOON'
+    db.rollback()
+    assert fresh(db, row.id).status == 'CHO'
+    service_login(client, shop['finance'])
+    assert 'Khách vừa nhận tin <b>ONE giao</b>' in client.get(f'/tin-gui-khach/{row.id}').text
+    row = fresh(db, row.id)
+    assert tg.mark_personal(db, shop['finance'], row.id, row.version, row.text).status == 'DA_GUI'   # đã gửi thật thì phải ghi
+
+
+def test_danh_sach_nhac_no_ghi_one_da_nhan(db, shop):
+    from app import debt_reminder
+    one_sent(db, 1)
+    text = debt_reminder.render_text(debt_reminder.build(db, shop['finance'], tg._now().date()), 'https://vd.test')
+    assert 'ONE đã nhắn khách ngày' in text and 'loai=NHAC_NO&khach=KTD-000001' not in text

@@ -502,7 +502,7 @@ def _brief(result: dict) -> str:
     if 'loi' in result:
         return 'Lỗi: ' + str(result['loi'])[:200]
     if 'da_gui_nguyen_van' in result:
-        return 'ONE trả lời, gửi nguyên văn'
+        return 'ONE trả lời, gửi nguyên văn' if result['da_gui_nguyen_van'] == 'ONE' else 'App tự tính, gửi nguyên văn'
     if 'da_tao' in result:
         return 'Tạo ' + result['da_tao']
     for key in ('ket_qua', 'da_mua', 'hang_muc', 'phieu_dang_mo_theo_thu_tu'):
@@ -913,18 +913,21 @@ def _staff(session, chat, staff, msg, log, group=False):
         team_tools, team_handlers = tnc.build(session, staff, msg.text)
         tools += team_tools
         handlers.update(team_handlers)
-    from . import one_hoi
-    from_one, one_errors = [], []  # câu trả lời của ONE, gửi nguyên văn (TUẤN 26/12/2026)
-    ask_one = one_hoi.enabled(staff)
+    from . import hoi_tong_hop, one_hoi
+    from_one, one_errors = [], []  # câu trả lời của app (30/12/2026) hoặc ONE (26/12/2026), gửi nguyên văn
+    ask_app, ask_one = hoi_tong_hop.enabled(staff), one_hoi.enabled(staff)
+
+    def send_one(text):
+        from . import zalo_bot
+        from_one.append(text)
+        log.answer, log.result = '\n\n'.join(from_one), 'TRA_LOI'  # ghi trước khi gửi: AI hỏng lượt sau thì không báo "chưa trả lời được"
+        if not group:  # nhóm: số gửi riêng sau khi xong (zalo_nhom)
+            zalo_bot.send_text(session, chat, text, None, one_hoi.KIND)
+    if ask_app:
+        tools.append(hoi_tong_hop.TOOL)
+        handlers['tong_hop'] = hoi_tong_hop.handler(session, staff, send_one, from_one)
     if ask_one:
         tools.append(one_hoi.TOOL)
-        
-        def send_one(text):
-            from . import zalo_bot
-            from_one.append(text)
-            log.answer, log.result = '\n\n'.join(from_one), 'TRA_LOI'  # ghi trước khi gửi: AI hỏng lượt sau thì không báo "chưa trả lời được"
-            if not group:  # nhóm: số của ONE gửi riêng sau khi xong (zalo_nhom)
-                zalo_bot.send_text(session, chat, text, None, one_hoi.KIND)
         handlers['hoi_one'] = one_hoi.handler(send_one, one_errors)
     from . import zalo_sql  # Phân tích sâu (TUẤN duyệt 27/12/2026, Q1): giám đốc, máy Z2, SQL chỉ đọc
     deep = zalo_sql.enabled(staff, engine)
@@ -939,7 +942,7 @@ def _staff(session, chat, staff, msg, log, group=False):
                  + (['lên phiếu dịch vụ nháp'] if ticket_ok else []) + (['soạn tin gửi khách'] if message_ok else [])
                  + zalo_tra_cuu.labels(zalo_tra_cuu.rights(staff, q)) + ([zalo_phan_tich.ABILITY] if analysis_tools else [])
                  + (tnc.ABILITIES if team else [])
-                 + ([one_hoi.ABILITY] if ask_one else []) + ([zalo_sql.ABILITY] if deep else []))
+                 + ([hoi_tong_hop.ABILITY] if ask_app else []) + ([one_hoi.ABILITY] if ask_one else []) + ([zalo_sql.ABILITY] if deep else []))
     system = STAFF_PROMPT.format(
         today=_now().strftime('%d/%m/%Y'), name=staff.full_name, roles=roles, abilities=', '.join(abilities),
         secret_rule=('Không bao giờ nói lương, hoa hồng. Giá vốn, lãi chỉ nói số tổng do phan_tich_doanh_thu trả về.'
@@ -950,14 +953,14 @@ def _staff(session, chat, staff, msg, log, group=False):
         draft_rule=DRAFT_RULE if rights['draft'] else '- Không lên đơn. Nhờ lên đơn thì bảo nhắn kinh doanh.\n',
         ticket_rule=TICKET_RULE if ticket_ok else '- Không lên phiếu dịch vụ. Nhờ lên phiếu thì bảo nhắn điều phối.\n',
         message_rule=(MESSAGE_RULE if message_ok else '- Không soạn tin gửi khách.\n') + (zalo_phan_tich.RULE if analysis_tools else '')
-        + (tnc.rule(staff, _now().strftime('%d/%m/%Y')) if team else '') + (one_hoi.RULE if ask_one else '')
+        + (tnc.rule(staff, _now().strftime('%d/%m/%Y')) if team else '') + (hoi_tong_hop.RULE if ask_app else '') + (one_hoi.RULE if ask_one else '')
         + (zalo_sql.RULE if deep else '') + (zalo_nhom.RULE if group else ''))
     if engine != 'api' and not group:  # Codex/Claude trên Z2 chậm hơn API (20–60 giây): báo trước để người hỏi khỏi tưởng bot treo
         from . import zalo_bot
         zalo_bot.send_text(session, chat, Z2_WAIT_TEXT, None, 'tro_ly')
     question = f'{staff.full_name} nhắn trong nhóm: {msg.text}' if group else tnc.question(session, chat, msg, staff) if team else msg.text
     answer = _run(session, system, question, tools, handlers, log, engine)
-    if ask_one:
+    if ask_app or ask_one:
         answer = one_hoi.rest(from_one, one_errors, answer)
     if not answer and not from_one:
         answer = FAIL_TEXT

@@ -2,7 +2,7 @@
 
     python -m scripts.import_products --csv danh-muc.csv [--user giamdoc] [--apply]
 
-Cột: MA_HANG, TEN, DVT, NHOM, BAO_HANH_THANG, TRANG_THAI (DANG_BAN/NGUNG_BAN), GIA_BAN,
+Cột: MA_HANG, TEN, DVT, NHOM, BAO_HANH_THANG, TRANG_THAI (DANG_BAN/NGUNG_BAN), GIA_BAN, GIA_SI (không bắt buộc),
 và MUC_TON_<MÃ KHO> cho từng kho (ví dụ MUC_TON_K58, MUC_TON_K145; trống = không đặt).
 
 Chạy thử (không --apply) không ghi gì. Mã chưa có → TAO_MOI. Mã đã có → CAP_NHAT nếu tên, ĐVT, nhóm, bảo hành,
@@ -97,6 +97,7 @@ def import_rows(session: Session, user: User, rows: list[dict], *, apply: bool =
                 raise ValueError("TRANG_THAI phải là DANG_BAN hoặc NGUNG_BAN.")
             active = status == "DANG_BAN"
             price = _int(row.get("GIA_BAN", ""), 0)
+            wholesale = _int(row.get("GIA_SI", ""), 0)  # cột không bắt buộc; trống = giữ nguyên
             mins = {}
             for col in (k for k in row if k.startswith("MUC_TON_")):
                 q = _qty(row[col])
@@ -117,7 +118,7 @@ def import_rows(session: Session, user: User, rows: list[dict], *, apply: bool =
             if p is None:
                 result.update(status="TAO_MOI", name=name, unit=unit, group=group, warranty_months=months, active=active)
                 if apply:
-                    p = products.create(session, user, ProductIn(code=code, name=name, group_name=group, unit=unit, warranty_months=months, track_serial=bool(months) and group.lower().startswith('máy'), sale_price=price))
+                    p = products.create(session, user, ProductIn(code=code, name=name, group_name=group, unit=unit, warranty_months=months, track_serial=bool(months) and group.lower().startswith('máy'), sale_price=price, wholesale_price=wholesale))
                     if not active:
                         products.update(session, user, code, ProductPatch(version=p.version, active=False))
             else:
@@ -134,6 +135,8 @@ def import_rows(session: Session, user: User, rows: list[dict], *, apply: bool =
                     changes["active"] = [p.active, active]
                 if price and p.sale_price != price:
                     changes["sale_price"] = [p.sale_price, price]
+                if wholesale and p.wholesale_price != wholesale:
+                    changes["wholesale_price"] = [p.wholesale_price, wholesale]
                 if changes:
                     result.update(status="CAP_NHAT", changes=changes)
                     if apply:

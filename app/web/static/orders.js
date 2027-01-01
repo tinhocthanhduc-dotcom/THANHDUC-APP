@@ -32,6 +32,7 @@
   function kind(row,clear) {
     var selected=row.querySelector('[data-order-kind]:checked'), goods=!selected || selected.value==='HANG';
     row.querySelectorAll('[data-order-goods]').forEach(function(el){ el.hidden=!goods; });
+    if (!goods) { var gift=row.querySelector('[data-order-gift]'); if (gift) gift.checked=false; }
     if (goods || !clear) return;
     var input=row.querySelector('[name=product_code]'); input.value=''; input.dispatchEvent(new Event('stock-picked'));
     row.querySelector('[data-order-product-name]').textContent='';
@@ -40,13 +41,23 @@
   }
   function reindex() {
     form.querySelectorAll('[data-order-line]').forEach(function(row,index) {
-      [['kind','kind'],['warehouse','warehouse'],['vat','vat']].forEach(function(pair) {
+      [['kind','kind'],['warehouse','warehouse'],['vat','vat'],['gift','gift']].forEach(function(pair) {
         row.querySelectorAll('[data-order-'+pair[0]+']').forEach(function(input) { input.name=pair[1]+'_'+index; });
       });
     });
   }
   form.querySelectorAll('[data-order-line]').forEach(function(row) { kind(row,false); });
   form.addEventListener('input',changed);
+  // Dòng tặng kèm (TUẤN duyệt 29/12/2026): tích là đơn giá về 0 và khóa ô giá; máy chủ cũng tự ép giá 0.
+  function giftRow(row,touch) {
+    var gift=row.querySelector('[data-order-gift]'), price=row.querySelector('[name=unit_price]');
+    if (!gift || !price) return;
+    row.classList.toggle('line-gift',gift.checked); price.readOnly=gift.checked;
+    if (gift.checked && price.value!=='0') { price.value='0'; if (touch) price.dispatchEvent(new Event('input',{bubbles:true})); }
+    else if (!gift.checked && touch && price.value==='0') { price.value=''; price.dispatchEvent(new Event('input',{bubbles:true})); }
+  }
+  form.querySelectorAll('[data-order-line]').forEach(function(row){ giftRow(row,false); });
+  form.addEventListener('change',function(e){ if (e.target.matches('[data-order-gift]')) giftRow(e.target.closest('[data-order-line]'),true); });
   form.addEventListener('change',function(event) {
     changed();
     if (editable && event.target.matches('[data-order-kind]')) kind(event.target.closest('[data-order-line]'),true);
@@ -71,11 +82,14 @@
     picker.querySelector('.product-options').replaceChildren();
     if (button.dataset.kind==='customer') {
       form.querySelector('[data-order-customer-name]').textContent=button.dataset.name;
+      form.dataset.returning=button.dataset.returning==='1' ? '1' : '0'; if (window.tdLeadState) window.tdLeadState();
 
     } else applyProduct(row,button);
     changed();
   });
   function applyProduct(row,button) {
+      // Số để bảng soát trước khi chốt so sánh: giá bán, giá và số lượng lần mua trước của khách.
+      row.dataset.salePrice=button.dataset.price||''; row.dataset.lastPrice=button.dataset.lastPrice||''; row.dataset.lastQty=button.dataset.lastQty||'';
       row.dataset.pickedProduct='1'; row.querySelector('[name=description]').title=button.dataset.orderPick||button.dataset.code||'';
       var previous=row.querySelector('[data-order-warehouse]:checked'), selected=previous ? previous.value : '';
       var group=row.querySelector('[data-order-warehouse]').closest('.seg');
@@ -96,9 +110,35 @@
       var price=row.querySelector('[name=unit_price]');
       // Giá niêm yết / lần trước là giá chưa VAT; gia-vat.js cộng VAT khi đơn chọn "Đã gồm VAT".
       var shown=function(raw){ return window.tdShownPrice ? window.tdShownPrice(row,raw) : String(raw||'').replace(/\B(?=(\d{3})+(?!\d))/g,'.'); };
-      if (!price.dataset.userTyped) price.value=shown(button.dataset.lastPrice || button.dataset.price);
-      row.querySelector('[data-last-price-hint]').textContent=button.dataset.lastPrice ? 'Giá lần trước '+button.dataset.lastDate+': '+shown(button.dataset.lastPrice) : '';
+      // Khách sỉ (TUẤN duyệt 29/12/2026): mã có giá sỉ thì điền giá sỉ, ưu tiên hơn giá lần trước; mã chưa có thì dùng như cũ và nhắc.
+      var wholesale=button.dataset.wholesale==='1';
+      if (!price.dataset.userTyped) price.value=shown(wholesale ? button.dataset.price : (button.dataset.lastPrice || button.dataset.price));
+      var last=button.dataset.lastPrice ? 'Giá lần trước '+button.dataset.lastDate+': '+shown(button.dataset.lastPrice) : '';
+      row.querySelector('[data-last-price-hint]').textContent=wholesale ? 'Giá sỉ · giá lẻ '+shown(button.dataset.retail)+(last ? ' · '+last : '') : (button.dataset.noWholesale==='1' ? 'Chưa có giá sỉ, dùng giá lẻ'+(last ? ' · '+last : '') : last);
   }
+
+  // Dòng Khác: gõ/nhấn ô tên hiện dịch vụ một giá của Bảng giá (TUẤN 30/12/2026); chọn là điền tên, ĐVT, giá chưa VAT, vẫn sửa được.
+  var svcTimer, svcSeq=0;
+  function svcRow(el) { var row=el.closest && el.closest('[data-order-line]'); var k=row && row.querySelector('[data-order-kind][value=KHAC]'); return k && k.checked ? row : null; }
+  function svcLoad(input) {
+    var row=svcRow(input); if (!row || !editable) return;
+    var box=row.querySelector('[data-svc-options]'), current=++svcSeq;
+    fetch('/don-ban/tim-dich-vu?'+new URLSearchParams({q:input.value}),{credentials:'same-origin'}).then(function(r){ if (!r.ok) throw new Error(); return r.text(); })
+      .then(function(html){ if (current===svcSeq && document.activeElement===input) box.innerHTML=html; }).catch(function(){ box.replaceChildren(); });
+  }
+  form.addEventListener('input',function(e){ if (!e.target.matches('[name=description]') || !svcRow(e.target)) return; clearTimeout(svcTimer); var t=e.target; svcTimer=setTimeout(function(){ svcLoad(t); },200); });
+  form.addEventListener('focusin',function(e){ if (e.target.matches('[name=description]') && svcRow(e.target)) svcLoad(e.target); });
+  form.addEventListener('focusout',function(e){ if (!e.target.matches('[name=description]')) return; var box=e.target.closest('[data-order-line]').querySelector('[data-svc-options]'); setTimeout(function(){ if (!box.contains(document.activeElement)) box.replaceChildren(); },200); });
+  form.addEventListener('click',function(e){
+    var b=e.target.closest('[data-svc-pick]'); if (!b || !editable) return;
+    var row=b.closest('[data-order-line]'), price=row.querySelector('[name=unit_price]');
+    row.querySelector('[name=description]').value=b.dataset.name;
+    row.querySelector('[name=unit]').value=b.dataset.unit;
+    price.value=window.tdShownPrice ? window.tdShownPrice(row,b.dataset.price) : String(b.dataset.price).replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+    row.querySelector('[data-last-price-hint]').textContent='Giá Bảng giá dịch vụ';
+    b.closest('[data-svc-options]').replaceChildren();
+    price.dispatchEvent(new Event('input',{bubbles:true})); changed();
+  });
 
   // Bản 2: VAT từng dòng chỉ hiện mức đang chọn, bấm để đổi vòng; SĐT khách tự điền khi chọn khách.
   form.addEventListener('click',function(e){
@@ -350,12 +390,59 @@
       var primary=block.querySelector('[data-counter-label]');
       if (primary) {
         var counter=fulfillment.value==='TAI_QUAY' && term.value==='TRA_NGAY';
-        primary.textContent=counter ? primary.dataset.counterLabel : primary.dataset.normalLabel;
-        primary.value=counter ? 'counter' : primary.dataset.normalThen;
+        // Tại quầy + Công nợ (TUẤN duyệt 29/12/2026): nút chính thành Chốt và giao luôn (chốt + giao đủ, ghi nợ, không thu).
+        var debtNow=fulfillment.value==='TAI_QUAY' && term.value==='CONG_NO';
+        primary.textContent=counter ? primary.dataset.counterLabel : debtNow ? primary.dataset.debtLabel : primary.dataset.normalLabel;
+        primary.value=counter ? 'counter' : debtNow ? 'deliver_now' : primary.dataset.normalThen;
         block.querySelectorAll('[data-counter-sale],[data-counter-alt]').forEach(function (el) { el.hidden=!counter; });
+        block.querySelectorAll('[data-debt-now],[data-debt-alt]').forEach(function (el) { el.hidden=!debtNow; });
       }
+      var debtBox=block.querySelector('[data-debt-box]');
+      if (debtBox) { debtBox.hidden=term.value!=='CONG_NO'; debtAfter(block); }
     }
     block.addEventListener('change',update); update();
+    var sum=block.querySelector('[data-line-sum=total]');
+    if (sum && block.querySelector('[data-debt-box]') && window.MutationObserver) new MutationObserver(function () { debtAfter(block); }).observe(sum,{childList:true,characterData:true,subtree:true});
+  });
+  // Khung Công nợ của khách: "Sau đơn này" = đang nợ + đơn chốt chưa giao + tổng đơn đang gõ.
+  function debtAfter(block) {
+    var box=block.querySelector('[data-debt-box]'), sum=block.querySelector('[data-line-sum=total]');
+    if (!box || box.hidden) return;
+    var total=sum ? Number((sum.textContent.match(/[0-9.]+/)||[''])[0].replace(/\./g,''))||0 : 0;
+    var after=Number(box.dataset.debt)+Number(box.dataset.committed)+total, limit=Number(box.dataset.limit), allowed=box.dataset.allow==='1';
+    var dots=function (n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,'.'); };
+    box.querySelector('[data-debt-after]').textContent=dots(after)+' đ';
+    var bar=box.querySelector('[data-debt-bar]'); if (bar) bar.value=Math.min(after,limit);
+    var note=box.querySelector('[data-debt-note]'), over=!allowed || after>limit;
+    note.textContent=!allowed ? 'Khách chưa được nợ. Vẫn chốt được, đơn ghi dấu để theo dõi.' : over ? 'Vượt hạn mức '+dots(after-limit)+' đ. Vẫn chốt được, đơn ghi dấu vượt hạn mức.' : 'Còn trong hạn mức, còn '+dots(limit-after)+' đ.';
+    box.classList.toggle('qf-debt-over',over);
+    var days=block.querySelector('[name=due_days]'), due=box.querySelector('[data-debt-due]');
+    if (days && due) due.textContent=(days.value||'30')+' ngày';
+  }
+})();
+
+// Mua lại (TUẤN duyệt 29/12/2026): cảnh báo giá đổi / hết tồn trên đơn nháp vừa chép; bấm chip là sửa thẳng dòng tương ứng.
+(function () {
+  var box=document.querySelector('[data-reorder-box]'), lines=document.querySelector('[data-order-lines]');
+  if (!box || !lines) return;
+  var rows=Array.prototype.slice.call(lines.querySelectorAll('[data-order-line]'));
+  box.addEventListener('click', function (event) {
+    var chip=event.target.closest('button'), warn=chip && chip.closest('[data-reorder-line]');
+    if (!warn) return;
+    var row=rows[Number(warn.dataset.reorderLine)];
+    if (!row || !row.isConnected) { warn.remove(); return; }
+    if (chip.dataset.reorderSet) {
+      var price=row.querySelector('[name=unit_price]'); price.value=chip.dataset.reorderSet;
+      price.dispatchEvent(new Event('input',{bubbles:true})); price.dispatchEvent(new Event('change',{bubbles:true}));
+      warn.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on',b===chip); });
+    } else if (chip.dataset.reorderWh) {
+      var wh=row.querySelector('[data-order-warehouse][value="'+chip.dataset.reorderWh+'"]');
+      if (wh) { wh.checked=true; wh.dispatchEvent(new Event('change',{bubbles:true})); }
+      warn.remove();
+    } else if (chip.hasAttribute('data-reorder-drop')) {
+      var del=row.querySelector('[data-order-remove]'); if (del) del.click();
+      box.querySelectorAll('[data-reorder-line="'+warn.dataset.reorderLine+'"]').forEach(function (el) { el.remove(); });
+    }
   });
 })();
 
@@ -374,4 +461,83 @@
   document.querySelectorAll('[data-open-change-customer]').forEach(function (a) {
     a.addEventListener('click', function () { var d = document.getElementById('doi-khach'); if (d) d.open = true; });
   });
+})();
+
+// Soát lại trước khi chốt (TUẤN duyệt 29/12/2026). 42 lần mở lại đơn trong 90 ngày đều xảy ra trong 1 giờ sau chốt vì nhầm giá, số lượng, kho.
+// Chốt và giao luôn / Bán tại quầy (xuất kho ngay): luôn hiện. Lưu và chốt: chỉ hiện khi có điểm khác thường.
+(function () {
+  var form=document.querySelector('form[data-order-form]'), dialog=document.querySelector('[data-review]');
+  if (!form || !dialog || !dialog.showModal || !form.requestSubmit) return;
+  var list=dialog.querySelector('[data-review-list]'), flagsBox=dialog.querySelector('[data-review-flags]'), ok=dialog.querySelector('[data-review-ok]');
+  var passed=false, submitter=null, leadBox=dialog.querySelector('[data-review-lead]');
+  // Khách có đơn đầu tiên và chưa chọn nguồn: hỏi một chạm ngay trong bảng soát (không bắt buộc).
+  function askLead() { var input=form.querySelector('[data-lead-pick] [name=lead_source]'); return !!(leadBox && input && !input.value && form.dataset.returning!=='1'); }
+  function digits(text) { return String(text||'').replace(/[^0-9]/g,''); }
+  function dots(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g,'.'); }
+  function shown(row,raw) { return digits(window.tdShownPrice ? window.tdShownPrice(row,raw) : raw); }
+  function checkedText(name) { var r=form.querySelector('[name='+name+']:checked'); return r ? r.closest('label').textContent.trim() : ''; }
+  function add(label,value,flags) {
+    var dt=document.createElement('dt'), dd=document.createElement('dd'); dt.textContent=label; dd.textContent=value;
+    (flags||[]).forEach(function (f) { var s=document.createElement('span'); s.className='rv-flag'; s.textContent=f; dd.append(' ',s); });
+    list.append(dt,dd);
+  }
+  function build() {
+    list.replaceChildren(); var count=0, warehouses={}, rates={};
+    var code=form.querySelector('[name=customer_code]'), name=form.querySelector('[data-order-customer-name]');
+    var card=form.querySelector('[data-card-title]');
+    add('Khách',(card && card.textContent.trim()) || [code ? code.value : '', name ? name.textContent.trim() : ''].filter(Boolean).join(' · ') || '—');
+    var term=checkedText('payment_term'), days=form.querySelector('[name=due_days]');
+    if (form.querySelector('[name=payment_term]:checked') && form.querySelector('[name=payment_term]:checked').value==='CONG_NO' && days) term+=' '+(days.value||'30')+' ngày';
+    add('Nhận hàng · thanh toán',checkedText('fulfillment')+' · '+term);
+    form.querySelectorAll('[data-order-lines] [data-order-line]').forEach(function (row) {
+      var kind=row.querySelector('[data-order-kind]:checked'), goods=!kind || kind.value==='HANG';
+      var desc=row.querySelector('[name=description]').value || (row.querySelector('[name=product_code]')||{}).value || 'Dòng chưa có tên';
+      var qty=row.querySelector('[name=qty]').value, unit=row.querySelector('[name=unit]').value, priceBox=row.querySelector('[name=unit_price]');
+      var gift=row.querySelector('[data-order-gift]'), isGift=goods && gift && gift.checked, flags=[];
+      var price=digits(priceBox.value), wh=row.querySelector('[data-order-warehouse]:checked');
+      var vat=row.querySelector('[data-order-vat]:checked'); if (vat) rates[vat.value]=1;
+      if (goods && wh && wh.value) warehouses[wh.value]=1;
+      if (goods && !isGift) {
+        var sale=row.dataset.salePrice ? shown(row,row.dataset.salePrice) : '', last=row.dataset.lastPrice ? shown(row,row.dataset.lastPrice) : '';
+        if (price && sale && sale!=='0' && price!==sale && price!==last) flags.push('giá bán '+dots(sale));
+        var before=Number(row.dataset.lastQty||0), now=Number(String(qty).replace(',','.'));
+        if (before>0 && now>0 && Math.abs(now-before)>=3 && (now>=before*3 || now*3<=before)) flags.push('lần trước mua '+before);
+      }
+      count+=flags.length;
+      add(desc,qty+' '+unit+' × '+(isGift ? '0 (tặng kèm)' : (priceBox.value || 'giá mã hàng'))+(goods && wh && wh.value ? ' · '+wh.value : ''),flags);
+    });
+    var whs=Object.keys(warehouses), whFlags=whs.length>1 ? [whs.length+' kho'] : []; count+=whFlags.length;
+    if (whs.length) add('Kho xuất',whs.join(', '),whFlags);
+    var vats=Object.keys(rates), vatFlags=vats.length>1 ? ['nhiều mức VAT'] : []; count+=vatFlags.length;
+    add('VAT',vats.map(function (v) { return v+'%'; }).join(', ') || '—',vatFlags);
+    var total=form.querySelector('[data-line-sum=total]');
+    var dt=document.createElement('dt'), dd=document.createElement('dd'); dt.className=dd.className='tot-main'; dt.textContent='Tổng gồm VAT'; dd.textContent=(total ? total.textContent.trim() : '—')+' đ'; list.append(dt,dd);
+    flagsBox.hidden=!count; flagsBox.textContent=count ? 'Có '+count+' điểm khác thường, nhìn lại giá, số lượng và kho trước khi chốt.' : '';
+    return count;
+  }
+  form.addEventListener('submit',function (event) {
+    var by=event.submitter;
+    if (passed || event.defaultPrevented || !by || !by.hasAttribute('data-next-primary')) return;
+    var then=by.value, always=then==='deliver_now' || then==='counter';
+    if (!always && then!=='confirm') return;
+    var count=build(), ask=askLead();
+    if (leadBox) leadBox.hidden=!ask;
+    if (!always && !count && !ask) return;
+    event.preventDefault(); submitter=by;
+    ok.textContent='Đúng rồi, '+by.textContent.trim().toLowerCase();
+    dialog.showModal();
+  });
+  ok.addEventListener('click',function () { passed=true; dialog.close(); form.requestSubmit(submitter); passed=false; });
+  dialog.querySelector('[data-review-back]').addEventListener('click',function () { dialog.close(); });
+})();
+
+// Nguồn khách (TUẤN duyệt 29/12/2026): khách cũ thì hiện nhãn "app tự ghi", khách mới thì hiện gợi ý bấm nút.
+(function () {
+  var form=document.querySelector('form[data-order-form]'), box=form && form.querySelector('[data-lead-pick]');
+  if (!box) return;
+  window.tdLeadState=function () {
+    var auto=form.dataset.returning==='1' && !form.hasAttribute('data-walk-in') && !box.querySelector('[name=lead_source]').value;
+    var tag=box.querySelector('[data-lead-auto]'), hint=box.querySelector('[data-lead-hint]');
+    if (tag) tag.hidden=!auto; if (hint) hint.hidden=auto;
+  };
 })();

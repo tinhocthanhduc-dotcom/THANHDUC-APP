@@ -66,6 +66,8 @@ def work_start_after(session, at):
         workday = day.weekday() in s.work_days and session.get(AttendanceHoliday, day) is None
         start, end = datetime.combine(day, s.work_start, TZ), datetime.combine(day, s.work_end, TZ)
         if workday and local < end:
+            if s.lunch_start <= local.time() < s.lunch_end:   # giờ nghỉ trưa: tính từ đầu ca chiều
+                return datetime.combine(day, s.lunch_end, TZ)
             return max(local, start)
         local = datetime.combine(day + timedelta(days=1), s.work_start, TZ)
     return local
