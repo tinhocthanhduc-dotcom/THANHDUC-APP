@@ -169,3 +169,14 @@ def test_go_han_one_app_van_len(tmp_path, khoa, mang, daemon, co_one, luu_y):
     assert r.returncode == 0, r.stderr
     assert ('docker-compose.one.yml' in r.stdout) is co_one and r.stdout.strip().endswith('--env-file deploy/.env')
     assert ('LƯU Ý' in r.stderr) is luu_y
+
+
+def test_khong_con_lenh_bat_app_thieu_mang_one():
+    """28/12/2026: lệnh ghép tay thiếu docker-compose.one.yml làm api rơi khỏi mạng của ONE, app im lặng 19 giờ."""
+    sai = []
+    for thu_muc, duoi in (('docs', '*.md'), ('deploy', '*.yml'), ('scripts', '*.sh'), ('scripts', '*.py')):
+        for f in sorted((ROOT / thu_muc).rglob(duoi)):
+            for so, dong in enumerate(f.read_text(encoding='utf-8').splitlines(), 1):
+                if 'docker-compose.tunnel.yml' in dong and ' up -d' in dong and 'docker-compose.one.yml' not in dong:
+                    sai.append(f'{f.relative_to(ROOT)}:{so}')
+    assert not sai, 'Dùng scripts/tu-cap-nhat.sh --ngay hoặc scripts/_compose.sh: ' + ', '.join(sai)
