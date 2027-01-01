@@ -194,7 +194,8 @@ def test_shortage_rolls_back_previously_posted_warehouse_and_numbers(db, stocked
             supplier_code='NCC-0001',lines=[dict(product_code='TD-0001',qty='1',unit_cost=100000)]))
     stock_posting.post(db,stocked['warehouse'],doc.id,doc.version)
     svc.deliver(db,stocked['sales'],o.id,o.version)
-    assert set(db.scalars(select(StockDoc.number).where(StockDoc.kind=='PX'))) == {'PX-26-00001','PX-26-00002'}
+    yy=f"{__import__('datetime').datetime.now(__import__('zoneinfo').ZoneInfo('Asia/Ho_Chi_Minh')).year % 100:02d}"
+    assert set(db.scalars(select(StockDoc.number).where(StockDoc.kind=='PX'))) == {f'PX-{yy}-00001',f'PX-{yy}-00002'}
 
 
 def test_cancel_delivered_restores_stock_and_keeps_history(db, stocked):

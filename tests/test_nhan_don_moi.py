@@ -7,6 +7,10 @@ from sqlalchemy import select
 from app.models import CustomerSite, Equipment, ServiceTicket
 from test_web import service_form, service_login, service_people  # noqa: F401
 
+from datetime import datetime as _dt
+from zoneinfo import ZoneInfo as _Z
+YY = f'{_dt.now(_Z("Asia/Ho_Chi_Minh")).year % 100:02d}'  # số chứng từ theo năm hiện tại
+
 
 def _site(db):
     return db.scalar(select(CustomerSite).where(CustomerSite.customer_code == 'KTD-000001', CustomerSite.name == 'Văn phòng'))
@@ -42,7 +46,7 @@ def test_many_machines_one_intake_split_with_own_symptoms(client, db, service_pe
     assert r.headers['location'].startswith(f'/dich-vu/{root.id}?da_luu=1&nhan=')
     assert r.headers['location'].endswith(','.join(t.number for t in rows))
     assert root.split_from_id is None and all(k.split_from_id == root.id for k in kids)
-    assert [t.serial for t in rows[:3]] == ['AB123', 'CD456', 'NJXA280148'] and re.fullmatch(r'MT-26-\d{5}', rows[3].serial)
+    assert [t.serial for t in rows[:3]] == ['AB123', 'CD456', 'NJXA280148'] and re.fullmatch(rf'MT-{YY}-\d{{5}}', rows[3].serial)
     assert {t.assignee_id for t in rows} == {p['technician'].id} and {t.status for t in rows} == {'DA_GIAO'}
     assert {(t.site_id, t.kind, t.appointment_at, t.appointment_slot) for t in rows} == {(root.site_id, 'MANG_VE', root.appointment_at, root.appointment_slot)}
     assert [t.symptom for t in rows] == ['Kẹt giấy khay 1', 'Kẹt giấy, in mờ', 'Kẹt giấy, in mờ', 'Không lên nguồn']

@@ -36,6 +36,7 @@ GROUPS = {
                     cells=dict(dispatcher=True)),
     'tong_hop': dict(name='Câu tổng hợp công ty', hint='Ai nợ nhiều nhất, cần nhập gì, hàng tồn lâu, việc quá hạn: app tự tính, chỉ giám đốc', cells={}),
     'hoi_one': dict(name='Hỏi ONE', hint='Câu tổng hợp theo danh mục ONE, chỉ giám đốc', cells={}),
+    'phan_tich_sau': dict(name='Phân tích sâu', hint='Bot tự viết truy vấn chỉ đọc trên máy Z2, chỉ giám đốc', cells={}),
 }
 GRANTS = {('cong_no', 'sales'), ('doanh_thu', 'dispatcher'), ('doanh_thu', 'warehouse'), ('ra_lenh', 'dispatcher')}
 
